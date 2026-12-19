@@ -187,3 +187,19 @@ def test_quality_input_rejects_invalid_rates_timestamps_and_counters(device):
     invalid["link_error_count"]=-2
     assert device["client"].post(ROOT+"/status",json=invalid,
                                  headers=device["headers"]).status_code==422
+
+
+def test_sensor_kind_and_source_kind_enumerations_do_not_drift():
+    """#68: additive GNSS/IMU classification stays identical in spec and runtime."""
+    schemas = CONTRACT["components"]["schemas"]
+    live = RUNNING["components"]["schemas"]
+    spec_kind = schemas["ProfileRevisionRequest"]["properties"]["sensor_kind"]["enum"]
+    run_kind = live["ProfileRevision"]["properties"]["sensor_kind"]["anyOf"][0]["enum"]
+    assert set(spec_kind) == set(run_kind) == {"ecu", "gnss", "imu"}
+    assert "sensor_kind" not in schemas["ProfileRevisionRequest"]["required"]
+    for reference, actual in (("ObservationRecord", "Observation"),
+                              ("EventRecord", "Event"), ("GapRecord", "Gap")):
+        spec = set(schemas[reference]["properties"]["source_kind"]["enum"])
+        assert spec == set(live[actual]["properties"]["source_kind"]["enum"]), reference
+    assert "device_sensor" in schemas["ObservationRecord"]["properties"]["source_kind"]["enum"]
+    assert "device_sensor" not in schemas["EventRecord"]["properties"]["source_kind"]["enum"]
