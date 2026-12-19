@@ -12,6 +12,8 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import httpx
 import jwt
 import pytest
+
+pytest.importorskip("fastmcp", reason="candidate B needs its own venv (requirements-fastmcp.txt)")
 from key_value.aio.stores.memory import MemoryStore
 from mcp.server.auth.provider import AccessToken
 from oidc_provider_mock import run_server_in_thread
@@ -113,6 +115,7 @@ def run_flow(env):
         cb = urlparse(r.headers["location"])
         obs["final_redirect"] = f"{cb.scheme}://{cb.netloc}{cb.path}"
         cbq = parse_qs(cb.query)
+        obs["callback_iss"] = cbq.get("iss")
         assert cbq["state"] == [state]
     tok = httpx.post(asm["token_endpoint"], data={
         "grant_type": "authorization_code", "code": cbq["code"][0], "redirect_uri": CHATGPT_CB,
@@ -130,6 +133,8 @@ def test_full_flow_and_rejections(env):
     assert "S256" in obs["asm"]["code_challenge_methods_supported"]
     assert obs["asm"].get("registration_endpoint")
     assert obs["asm"].get("client_id_metadata_document_supported") is True
+    assert obs["asm"].get("authorization_response_iss_parameter_supported") is True
+    assert obs["callback_iss"] == [obs["asm"]["issuer"]]  # RFC 9207 iss on the client callback
     assert obs["consent_shown"] is True
     assert obs["final_redirect"] == CHATGPT_CB
     assert obs["token_status"] == 200, tok

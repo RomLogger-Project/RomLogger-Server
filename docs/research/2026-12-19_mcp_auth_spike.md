@@ -70,15 +70,15 @@ cd research/s3a_mcp_auth && /tmp/s3a-b/bin/python -m pytest -v -p no:cacheprovid
 | 試験 | 結果 |
 | --- | --- |
 | 認証なし → 401、PRM の resource が `/mcp` | PASS |
-| AS metadata：`code_challenge_methods_supported=["S256"]`、`registration_endpoint`、`client_id_metadata_document_supported=true`、`authorization_response_iss_parameter_supported=true` | PASS |
+| AS metadata：`code_challenge_methods_supported=["S256"]`、`registration_endpoint`、`client_id_metadata_document_supported=true`、`authorization_response_iss_parameter_supported=true`、およびクライアントへのコールバックに `iss`（= AS metadata の issuer）が付くこと（RFC 9207） | PASS（レビュー指摘を受け `e25221f` 後に assert 追加） |
 | DCR（redirect `https://chatgpt.com/connector_platform_oauth_redirect`）→ 同意画面（CSRF付き）→ 上流認可 → 最終リダイレクトがChatGPTのURIに戻り state 一致 | PASS |
 | トークン交換（PKCE verifier＋resource）→ 200。発行JWTの `aud` = MCP URL（resource結合） | PASS |
 | 発行トークンで initialize → tools/list → tools/call（合成データ） | PASS |
 | 改ざんトークン／ランダム（上流トークン相当の転送）／別鍵署名 → 401 | PASS |
 | 期限切れ（試験用TTL 4秒）→ 401 | PASS |
 | `AzureProvider` オフライン形状：上流リダイレクト先 `login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize`、**`resource` を送らない**、スコープは `api://{client_id}/telemetry.read` に前置、redirect は固定 `{base}/auth/callback`、S256 転送 | PASS |
-| 合計 | **2 passed**（8.46s、上記を2関数で検証） |
-| スコープ外トークンの403（候補B） | NOT RUN（プロキシ署名鍵での偽造が必要。拒否ロジックは候補Aと同じSDK層） |
+| 合計 | **2 passed**（9.02s、上記を2関数で検証） |
+| スコープ外トークンの403（候補B） | NOT RUN（試験用上流verifierはスコープを扱わず、候補Aとは `mcp` のメジャー版も異なる。候補Aの結果から推定して保証扱いしない） |
 
 観察：DCRで登録されたクライアントはプロキシ内で public client（`token_endpoint_auth_method=none`、PKCE必須）に正規化される。発行JWTは既定TTL 3600秒、refresh token も発行。上流（Entra）トークンはクライアントへ渡らずサーバー側ストアに保持。
 
@@ -138,3 +138,9 @@ pip install --dry-run "fastmcp==4.2.10" "mcp>=1.20,<2"
 3. 検証済みトークンからの利用者特定と車両スコープ／ツール単位の権限判定、403応答。
 4. #69 の製品DB参照層に対する最小6ツール、過大query拒否、位置情報非公開。
 5. 上記 6. の人間操作後に ChatGPT 実接続試験を行い、#70 の受入条件「ChatGPT対応のOAuth等を実接続で確認」を判定。
+6. 本番前ゲート（すべて実環境で確認）：実Entra＋ChatGPT認証、スコープ外403と車両スコープ認可、別アカウントの拒否、プロセス再起動後の永続性とrefresh tokenによる更新。
+
+## 9. 試作テストの運用上の注意
+
+- 候補A・Bは依存が衝突するため、必ず別venvでファイルを指定して実行する。一方のvenvで `research/` を含むルートから `pytest` を自動収集しない。候補Bのテストは `fastmcp` が無い環境では `importorskip` でスキップする。
+- 既存CIはテストファイルを明示指定しており、本試作は収集されない。
