@@ -41,6 +41,9 @@ class ProfileRevision(StrictModel):
     profile_revision_id: UUID
     logger_definition_fingerprint: str = Field(min_length=1, max_length=256)
     parameters: list[ProfileParameter] = Field(min_length=1, max_length=200)
+    # Issue #68: optional; absent means a legacy ECU profile. Omitted from the
+    # stored payload/hash when absent so existing profiles re-register unchanged.
+    sensor_kind: Literal["ecu", "gnss", "imu"] | None = None
 
 
 class CapabilityParameter(StrictModel):
@@ -95,7 +98,9 @@ class RecordCommon(StrictModel):
 class Observation(RecordCommon):
     kind: Literal["observation"]
     segment_id: UUID
-    source_kind: Literal["ecu", "synthetic"]
+    # ecu/synthetic keep their original ECU meaning; GNSS/IMU never reuse them.
+    source_kind: Literal["ecu", "synthetic", "gnss", "synthetic_gnss",
+                         "imu", "synthetic_imu"]
     sequence: int = Field(ge=0)
     profile_revision_id: UUID
     values: list[MeasurementValue] = Field(min_length=1, max_length=200)
@@ -330,7 +335,7 @@ def put_profile(profile_revision_id: UUID, request: ProfileRevision, response: R
                 device=Depends(require_device)):
     if profile_revision_id != request.profile_revision_id:
         raise fail(422, "PROFILE_ID_MISMATCH", "URL and body profile IDs differ")
-    result = store.register_profile(device,request.model_dump(mode="json"))
+    result = store.register_profile(device,request.model_dump(mode="json",exclude_none=True))
     response.status_code = 201 if result["status"] == "registered" else 200
     return result
 
@@ -355,9 +360,12 @@ def post_status(request: DeviceStatus, device=Depends(require_device)):
 
 
 @app.get("/api/agent/v1/telemetry/recent")
-def recent(limit: int = Query(100, ge=1, le=500), device=Depends(require_device)):
+def recent(limit: int = Query(100, ge=1, le=500),
+           source_kind: Literal["ecu", "synthetic", "gnss", "synthetic_gnss",
+                                "imu", "synthetic_imu"] | None = None,
+           device=Depends(require_device)):
     """Temporary authenticated readback for the Server-first phase, NOT public MCP."""
-    return store.recent_records(device,limit)
+    return store.recent_records(device,limit,source_kind)
 
 @app.post("/api/agent/v1/reconcile")
 def agent_reconcile(request: ReconcileRequest, device=Depends(require_device)):

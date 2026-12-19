@@ -99,10 +99,19 @@ def test_restricted_action_and_state_enumerations_do_not_drift():
     for schema_name, runtime, field in (
         ("CommandReportRequest","CommandReportRequest","state"),
         ("ParameterCapability","CapabilityParameter","availability"),
+        ("ObservationRecord","Observation","source_kind"),
+        ("EventRecord","Event","source_kind"),
+        ("ProfileRevisionRequest","ProfileRevision","sensor_kind"),
     ):
         reference = CONTRACT["components"]["schemas"][schema_name]["properties"][field]
         live = RUNNING["components"]["schemas"][runtime]["properties"][field]
+        if "anyOf" in live:  # optional field: enum | null
+            live = next(x for x in live["anyOf"] if "enum" in x)
         assert set(reference["enum"]) == set(live["enum"])
+    # Issue #68: observation source kinds map 1:1 onto sensor/provenance axes.
+    from product_v1 import sensors
+    observation = CONTRACT["components"]["schemas"]["ObservationRecord"]["properties"]
+    assert set(observation["source_kind"]["enum"]) == set(sensors.OBSERVATION_SOURCES)
 
 
 def assert_matches(schema_name, value):

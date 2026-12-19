@@ -15,6 +15,7 @@
 | `POST /api/agent/v1/status` | 最小実装 |
 | `GET /api/agent/v1/telemetry/recent` | **Phase 1の認証付き診断専用**。公開MCPではない |
 | Agent端末・車両登録 | 最小CLI |\n| ECU/Logger能力スナップショットの登録 | 実装：不変SnapshotをPostgreSQLへ保存。実ECU自動発見は車載側の後続工程 |
+| GNSS/IMU観測（合成／実測の区別、カタログ・範囲検証） | 実装（#68）：合成PG16試験のみ。Android実機は未検証。[wire §4.5](../docs/interfaces/server_agent_wire_v1.md) |
 | MCP認証／柔軟な生データ検索 | **未実装**。Phase 4で実装 |
 | Windows RRBridgeと実ECU結合 | **未実装・未検証**。Phase 2–3 |
 | AI計測操作・Supervisor・走行中切替 | **未実装・未検証**。安全確認前に有効化しない |
@@ -47,7 +48,7 @@ PoCの`api`、`mcp`、`proxy`はこのCompose起動で置き換わらない。`a
 
 ### DBの明示的マイグレーション
 
-`compose.product-v1.yaml`には`product-v1-migrate`サービスがあり、DBがhealthyになったらAlembicで`0001_initial`へupgradeします。**この処理が完了するまで`api-v1`は起動しません**。APIや登録CLIがアクセス時にCREATE TABLEすることはありません。
+`compose.product-v1.yaml`には`product-v1-migrate`サービスがあり、DBがhealthyになったらAlembicで最新版（現在`0004_gnss_imu`）へupgradeします。**この処理が完了するまで`api-v1`は起動しません**。APIや登録CLIがアクセス時にCREATE TABLEすることはありません。
 
 ```bash
 docker compose -f compose.yaml -f compose.product-v1.yaml run --rm product-v1-migrate

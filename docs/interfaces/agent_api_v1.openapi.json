@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RomLogger Server–Agent API",
-    "version": "1.0.0-draft",
-    "description": "Product v1 API design contract. Documentation only (not proof of implementation/test). Event/gap may predate a segment and omit its ID; observation MUST specify one. See docs/interfaces/server_agent_wire_v1.md for semantics."
+    "version": "1.1.0-draft",
+    "description": "Product v1 API design contract. Documentation only (not proof of implementation/test). Event/gap may predate a segment and omit its ID; observation MUST specify one. See docs/interfaces/server_agent_wire_v1.md for semantics. 1.1.0 (Issue #68): additive GNSS/IMU observation source kinds and optional profile sensor_kind; existing values keep their meaning (wire §4.5)."
   },
   "servers": [
     {
@@ -97,6 +97,15 @@
             "items": {
               "$ref": "#/components/schemas/ProfileParameter"
             }
+          },
+          "sensor_kind": {
+            "type": "string",
+            "enum": [
+              "ecu",
+              "gnss",
+              "imu"
+            ],
+            "description": "Optional (Issue #68). Absent = legacy ECU profile; omitted from the stored content hash when absent. gnss/imu profiles may only use the server catalogue parameter IDs and exact units (wire §4.5)."
           }
         }
       },
@@ -170,9 +179,13 @@
             "type": "string",
             "enum": [
               "ecu",
-              "synthetic"
+              "synthetic",
+              "gnss",
+              "synthetic_gnss",
+              "imu",
+              "synthetic_imu"
             ],
-            "description": "Actual ECU or synthetic self-test observations."
+            "description": "ecu = actual ECU, synthetic = synthetic ECU self-test (meaning unchanged). gnss/imu = actual device sensor, synthetic_gnss/synthetic_imu = synthetic sensor test (Issue #68). Must match the referenced profile's sensor_kind."
           },
           "sequence": {
             "type": "integer",

@@ -2,6 +2,19 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [M1-68] GNSS/IMU観測の受信（Issue #68、2026-12-19）
+
+### Added
+- 観測 `source_kind` に `gnss`／`synthetic_gnss`／`imu`／`synthetic_imu` を追加（既存の `ecu`／`synthetic`＝ECUの意味は不変）。任意のProfile `sensor_kind`（`ecu|gnss|imu`）
+- `product_v1/sensors.py`：GNSSの緯度・経度・高度・速度・方位・水平/垂直精度、IMUの3軸加速度・3軸角速度のparameter_id／単位／範囲カタログ。プロファイル登録時と受信時に検証（値・位置は応答に出さない）
+- Alembic `0004_gnss_imu`：`v1_records` のsource_kind関連CHECK制約2件だけを置換（行・列・索引は不変、ベースラインと異なる場合は失敗）
+- 診断 `telemetry/recent` に `source_kind` 絞込みと `sensor_kind`／`provenance`／`segment_id`／`profile_revision_id`／`device_id`
+- `tests/test_product_v1_gnss_imu.py`（実PG16、混在・異周期・後着・欠測・再送/重複/並列・不正値・偽装・他端末/他車両・DB制約・0003→0004移行）。OpenAPI 1.1.0-draft、wire §4.5
+
+### Compatibility
+- 旧Agentの本文・プロファイル内容ハッシュ・ACKは不変（`sensor_kind`未指定時は保存本文に含めない）。pinned Java Agent→PostgreSQL E2Eで確認
+- Android実機・実車GNSS/IMUは未検証
+
 ## [2.1-D2a] Phase 2.1-D2a — incremental Agent/PostgreSQL E2E（2026-10-13）
 
 ### Added

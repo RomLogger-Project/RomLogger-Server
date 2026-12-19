@@ -8,6 +8,10 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from . import sensors
+
+SCHEMA_VERSION = "0004_gnss_imu"
+
 
 class DomainError(Exception):
     def __init__(self, status: int, code: str, message: str, details: dict | None = None):
@@ -31,7 +35,7 @@ def require_schema():
             raise RuntimeError(
                 "Product v1 schema is not migrated; run python -m product_v1.migrate upgrade"
             ) from exc
-    if row is None or row["version_num"] != "0003_commands":
+    if row is None or row["version_num"] != SCHEMA_VERSION:
         raise RuntimeError(
             "Incompatible product-v1 schema version; migrate before starting the API"
         )
@@ -55,6 +59,10 @@ def register_profile(device: dict, payload: dict):
     names = [p["parameter_id"] for p in params]
     if len(names) != len(set(names)):
         raise DomainError(422, "DUPLICATE_PARAMETER", "Repeated parameter ID")
+    problem = sensors.profile_problem(payload)
+    if problem:
+        raise DomainError(422, problem[0], "GNSS/IMU profile does not match the sensor catalogue",
+                          {"parameter_id": problem[1]})
     signature = digest(payload)
     with connect() as db:
         db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE", (vehicle,))
@@ -182,6 +190,14 @@ def ingest_batch(device: dict, payload: dict):
                 if len(fields) != len(set(fields)) or not set(fields).issubset(supported):
                     raise DomainError(422, "PARAMETER_MISMATCH", "Invalid or duplicate parameter",
                                       {"record_id": rec["record_id"]})
+                problem = sensors.observation_problem(rec["source_kind"], p["payload"], rec["values"])
+                if problem:
+                    # Details carry IDs only: never echo a measured value or position.
+                    details = {"record_id": rec["record_id"]}
+                    if problem[1]:
+                        details["parameter_id"] = problem[1]
+                    raise DomainError(422, problem[0], "Observation does not match its sensor profile",
+                                      details)
                 collision = db.execute("""SELECT record_id FROM v1_records
                      WHERE run_id=%s AND kind='observation' AND sequence=%s""",
                       (payload["run_id"],rec["sequence"])).fetchone()
@@ -224,12 +240,23 @@ def update_status(device, payload):
     return {"status":"recorded","server_received_at":ts.isoformat()}
 
 
-def recent_records(device, limit: int = 100):
+def recent_records(device, limit: int = 100, source_kind: str | None = None):
+    """Authenticated diagnostic readback, scoped to the caller's vehicle only."""
     with connect() as db:
-        rows=db.execute("""SELECT record_id,run_id,sequence,captured_at,source_kind,
-                 payload,ingest_seq FROM v1_records WHERE vehicle_id=%s AND kind='observation'
-                 ORDER BY ingest_seq DESC LIMIT %s""",(device["vehicle_id"],limit)).fetchall()
-    return {"rows":[{"record_id":str(r["record_id"]), "run_id":str(r["run_id"]),
-                      "sequence":r["sequence"],"captured_at":r["captured_at"].isoformat(),
-                      "source_kind":r["source_kind"],"values":r["payload"]["values"],
-                      "ingest_seq":r["ingest_seq"]} for r in rows],"returned":len(rows)}
+        rows=db.execute("""SELECT record_id,device_id,run_id,segment_id,sequence,captured_at,
+                 source_kind,profile_revision_id,payload,ingest_seq
+                 FROM v1_records WHERE vehicle_id=%s AND kind='observation'
+                   AND (%s::text IS NULL OR source_kind=%s::text)
+                 ORDER BY ingest_seq DESC LIMIT %s""",
+                 (device["vehicle_id"],source_kind,source_kind,limit)).fetchall()
+    out = []
+    for r in rows:
+        sensor, provenance = sensors.OBSERVATION_SOURCES[r["source_kind"]]
+        out.append({"record_id":str(r["record_id"]), "device_id":str(r["device_id"]),
+                    "run_id":str(r["run_id"]), "segment_id":str(r["segment_id"]),
+                    "sequence":r["sequence"],"captured_at":r["captured_at"].isoformat(),
+                    "source_kind":r["source_kind"],"sensor_kind":sensor,
+                    "provenance":provenance,
+                    "profile_revision_id":str(r["profile_revision_id"]),
+                    "values":r["payload"]["values"],"ingest_seq":r["ingest_seq"]})
+    return {"rows":out,"returned":len(out)}

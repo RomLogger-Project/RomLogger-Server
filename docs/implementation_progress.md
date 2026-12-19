@@ -48,11 +48,19 @@
 | 2.1-D2b-2c-4b-2d-2b-2 | fsync watermark / 原本prefix検証PoC | **PR #28 merged / Linux成立、Windows BLOCKED（安全拒否CI PASS）** | [Agent PR #28](https://github.com/zawa356/RomRaider_agent/pull/28) |
 | 2.1-D2b-2c-4b-2d-2b-3 | 新writer/reader/SQLite結合・rotation | **BLOCKED/未実装（両OS成立ゲート未達）、境界設計のみ** | [夜間報告](https://github.com/zawa356/RomRaider_agent/blob/main/docs/handoff/codex_overnight_report.md) |
 | 2.1-D3 | X270 Zulu8 32-bit／電源断／disk-full／実車耐久 | 未着手 | [Issue #7](https://github.com/zawa356/RomRaiderServer/issues/7) |
+| M1-68 | GNSS/IMU観測の受信契約・実装（source_kind拡張、カタログ検証、0004） | **実装・合成PG16試験（PR作成時点、CI結果はPR本文）／Android実機・実車未検証** | [Issue #68](https://github.com/zawa356/RomRaiderServer/issues/68) |
 | 3 | 実ECU全経路の停車試験 | 未着手 | [Issue #8](https://github.com/zawa356/RomRaiderServer/issues/8) |
 | 4 | 本番MCP認証、生データ検索・anchor | 未着手 | [Issue #9](https://github.com/zawa356/RomRaiderServer/issues/9) |
 | 5–6 | 安全Supervisor・数値監視・解析履歴 | 未着手 | [Issue #10](https://github.com/zawa356/RomRaiderServer/issues/10) |
 
 ## 変更履歴
+
+## 2026-12-19 — M1 #68 GNSS/IMU受信（S1指示書）
+
+- 基準: main `b9f97cd`。指示書 `docs/instructions/2026-12-19_S1_ingest_gps_imu.md`
+- 観測 `source_kind` に gnss/synthetic_gnss/imu/synthetic_imu を追加、任意のProfile `sensor_kind`、parameter_id/単位/範囲カタログ、Alembic `0004_gnss_imu`（CHECK制約2件の置換のみ）。設計判断は [wire §4.5](interfaces/server_agent_wire_v1.md)
+- 試験: ローカル実PG16（16.15）で製品テスト71件PASS（既存48＋新規23）、pinned Java Agent→FastAPI→PG16 E2E PASS。GitHub ActionsのURLはPR本文に記録
+- 未実施: Android実機、実車GNSS/IMU、#69検索、#70認証MCP
 
 ### 2026-10-13 — Agent Phase 2.1-D2b-2c-4b-2d-2a：read-onlyライブ診断とWindows FileLock阻害の確定
 

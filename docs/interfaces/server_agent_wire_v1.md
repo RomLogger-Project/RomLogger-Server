@@ -132,7 +132,7 @@ IDは仕様上UUID文字列であり、その具体的生成ライブラリは�
 | record.record_id | UUID | ○ | 変化しない原本ID |
 | record.segment_id | UUID／null | 観測のみ必須 | 観測区間識別。event/gapは最初のsegment開始前等では未指定可 |
 | record.captured_at | RFC3339 | ○ | 車載観測／発生時刻 |
-| record.source_kind | enum | ○ | 観測: `ecu`／`synthetic`。イベント・gap: `agent`／`ecu`／`synthetic` |
+| record.source_kind | enum | ○ | 観測: `ecu`／`synthetic`（＋§4.5の `gnss`／`synthetic_gnss`／`imu`／`synthetic_imu`）。イベント・gap: `agent`／`ecu`／`synthetic` |
 | record.sequence | integer | 観測のみ | run内の取得順、非負 |
 | record.profile_revision_id | UUID | 観測のみ | 先行登録済み定義 |
 | record.values | array | 観測のみ | `parameter_id`、`value`を持つ要素、同一IDは重複不可 |
@@ -206,6 +206,44 @@ Agentは422で同じバッチを永久再送せず、**エラーのrecord_idを�
 ### 4.4 欠番・未着
 
 Serverは連続したsequenceを前提に到着を待たず、欠番は「未着」とする。後着で解消できる。車載でspool書込失敗・ロガー取得停滞などが確定した場合は、event/gapレコードで範囲と原因を報告する。sequenceが欠けた事実だけで、データ消失確定と判断しない。
+
+### 4.5 GNSS/IMU観測（Issue #68、protocol v1の後方互換拡張）
+
+> 2026-12-19 追加（OpenAPI 1.1.0-draft）。実装: `product_v1/sensors.py`、Alembic `0004_gnss_imu`。合成PG16試験のみ。Android実機・実車の取得は**未検証**。
+
+**決定:** センサー種別（`ecu`/`gnss`/`imu`）と出所（実測／合成）を独立した2軸として扱い、観測の `source_kind` に次の新しい値を**追加**する。既存値の意味は変えない。
+
+| observation.source_kind | センサー | 出所 | 備考 |
+| --- | --- | --- | --- |
+| `ecu` | ECU | 実測 | 従来どおり |
+| `synthetic` | ECU | 合成 | 従来どおり（合成**ECU**自己試験の意味のまま） |
+| `gnss` / `synthetic_gnss` | GNSS | 実測／合成 | 新規 |
+| `imu` / `synthetic_imu` | IMU | 実測／合成 | 新規 |
+
+採用理由: (1) `synthetic` を「合成全般」に読み替えると既存の合成ECUデータの意味が変わる。(2) 別フィールド（sensor_kind＋provenance）を観測に必須化すると旧Agentの本文が変わり、内容ハッシュ・冪等性に影響する。(3) 値追加だけなら旧Agentの本文・ハッシュ・ACKは不変で、DBは列追加や行の書換えなしにCHECK制約の置換だけで済む。未知の値は従来どおり422で拒否する。event/gapの `source_kind` は `agent|ecu|synthetic` のまま（GNSS喪失等のアプリ事象は `agent`）。
+
+**プロファイル:** `ProfileRevision.sensor_kind`（任意、`ecu|gnss|imu`）を追加。未指定は従来のECUプロファイル。未指定時は保存本文・内容ハッシュに含めないため、既存プロファイルの再登録結果は変わらない。`gnss`/`imu` プロファイルは下表のparameter_idと**単位の完全一致**のみ許可（未知ID 422 `SENSOR_PARAMETER_UNKNOWN`、単位違い 422 `SENSOR_UNIT_MISMATCH`）。観測の `source_kind` のセンサーと参照プロファイルの `sensor_kind` が異なる場合は 422 `SOURCE_PROFILE_MISMATCH`（GNSS/IMUをECUと偽装、またはその逆を拒否）。
+
+| parameter_id | 単位 | 範囲（有限数に加えて） | 意味・座標系 |
+| --- | --- | --- | --- |
+| `gnss.latitude` | `deg` | −90〜90 | WGS84緯度 |
+| `gnss.longitude` | `deg` | −180〜180 | WGS84経度 |
+| `gnss.altitude` | `m` | — | WGS84楕円体高（端末の生値） |
+| `gnss.speed` | `m/s` | ≥0 | 対地速度 |
+| `gnss.bearing` | `deg` | 0以上360未満 | 真北基準・時計回りの進行方位 |
+| `gnss.horizontal_accuracy` | `m` | ≥0 | 水平測位精度（端末報告値、Androidは68%半径） |
+| `gnss.vertical_accuracy` | `m` | ≥0 | 垂直測位精度 |
+| `imu.accel_x/y/z` | `m/s^2` | — | **端末（センサー）座標系**、重力込みの生値 |
+| `imu.gyro_x/y/z` | `rad/s` | — | 端末座標系の角速度 |
+
+- 範囲外は 422 `VALUE_OUT_OF_RANGE`、緯度・経度の片方のみは 422 `INCOMPLETE_POSITION`。いずれもバッチ全体を保存せず、`details` は `record_id`／`parameter_id` のみで**測定値・位置を応答に含めない**。
+- 欠測は値要素の省略で表す（0・直近値・補間で埋めない）。姿勢、車両座標系への変換、横G算出、異周期データの整列・補間はServerでは行わない（後続）。
+- 時刻は各観測の `captured_at`（端末時刻）をそのまま保存し、到着順（`ingest_seq`）と取得順（`sequence`）を区別する。
+- `sequence` はrun内で**全センサー共通**の取得順通番（既存の一意制約 run_id+sequence を維持）。1つのsegmentは1つのプロファイル＝1種類のセンサーに属するため、同一run内でECU・GNSS・IMUは別segmentを並行に使う。
+- run・プロファイルは端末に属する。スマートフォンを別端末として同じ車両に登録した場合、そのGNSS/IMUは同じ `vehicle_id` で関連付き、ECU端末のrun・プロファイルには書き込めない（409）。
+- バッチ上限（128件・512KiB）は変更しない。高周期IMUは複数バッチに分ける。
+- 能力スナップショット（IF-004）は変更なしで上表のparameter_idを登録できる。
+- 診断用 `GET /api/agent/v1/telemetry/recent` は呼出し端末の車両のみを返し、`source_kind` での絞込みと `sensor_kind`／`provenance`／`segment_id`／`profile_revision_id`／`device_id` を返す（7つのwire操作外の暫定診断IF）。柔軟検索は #69。
 
 ## 5. スプールの抽象契約
 
@@ -295,6 +333,7 @@ HTTP契約の基本的意味論とURIをv1設計選択として置いたが、**
 | 日付 | 版 | 内容 |
 | --- | --- | --- |
 | 2026-10-12 | 0.2.0 | 委任を受け、通信の初版設計選択を具体化。HTTP/JSON、原子的バッチACK、UUID、定義先行同期、初版トークン認証、誤ACK防止と結合試験を明文化 |\n| 2026-10-12 | 1.0.0 | OpenAPIおよび詳細設計との整合を確認し設計ベースライン化。機能実装は別工程 |
+| 2026-12-19 | 1.1.0 | §4.5 GNSS/IMU観測の後方互換拡張（source_kind値追加、任意のprofile sensor_kind、カタログ・範囲検証）。Issue #68 |
 
 ## Agent-local RLC2 integration candidate
 

@@ -11,6 +11,8 @@ on:
       - 'tests/test_product_v1_commands.py'
       - 'tests/test_product_v1_ingest_resilience.py'
       - 'tests/test_product_v1_wire_contract.py'
+      - 'tests/test_product_v1_gnss_imu.py'
+      - 'docs/interfaces/agent_api_v1.openapi.json'
       - '.github/workflows/product-v1-ci.yml'
       - 'requirements.txt'
       - 'Dockerfile'
@@ -24,6 +26,8 @@ on:
       - 'tests/test_product_v1_commands.py'
       - 'tests/test_product_v1_ingest_resilience.py'
       - 'tests/test_product_v1_wire_contract.py'
+      - 'tests/test_product_v1_gnss_imu.py'
+      - 'docs/interfaces/agent_api_v1.openapi.json'
       - '.github/workflows/product-v1-ci.yml'
       - 'requirements.txt'
       - 'Dockerfile'
@@ -76,7 +80,7 @@ jobs:
           python -m product_v1.migrate upgrade
           python -m product_v1.migrate check
       - name: Run PostgreSQL integration and contract tests
-        run: python -m pytest -v tests/test_product_v1.py tests/test_product_v1_credentials.py tests/test_product_v1_capabilities.py tests/test_product_v1_commands.py tests/test_product_v1_ingest_resilience.py tests/test_product_v1_wire_contract.py
+        run: python -m pytest -v tests/test_product_v1.py tests/test_product_v1_credentials.py tests/test_product_v1_capabilities.py tests/test_product_v1_commands.py tests/test_product_v1_ingest_resilience.py tests/test_product_v1_wire_contract.py tests/test_product_v1_gnss_imu.py
 
   isolated-image:
     name: Product API container build
