@@ -61,7 +61,8 @@ def upgrade():
             AND profile_revision_id IS NOT NULL AND segment_id IS NOT NULL
             AND (
               (COALESCE(sensor_kind,'ecu')='ecu' AND source_kind IN ('ecu','synthetic'))
-              OR (sensor_kind IN ('gnss','imu')
+              -- IS NOT NULL is required: NULL IN (...) is UNKNOWN and would pass CHECK.
+              OR (sensor_kind IS NOT NULL AND sensor_kind IN ('gnss','imu')
                   AND source_kind IN ('device_sensor','synthetic'))
             ))
           OR (kind IN ('event','gap') AND sequence IS NULL

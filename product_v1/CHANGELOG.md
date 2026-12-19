@@ -12,6 +12,10 @@
 
 ### Compatibility
 - 旧Agentのprofile登録本文と内容ハッシュは不変（`exclude_none`）。旧ECU観測の要求・応答・保存は不変
+- 0004以前に保存済みのprofileが`gnss.`/`imu.`接頭辞を使っていても、同一ID・同一内容・同一所有者の再登録は`already_registered`（新規・内容違いは新規則で422）
+
+### Fixed（レビュー指摘、未配備の0004を修正）
+- P1：GNSS/IMU分岐のCHECKが`sensor_kind IS NULL`でUNKNOWNとなり`device_sensor`行を通していた。`sensor_kind IS NOT NULL`を追加し、実PGの直接INSERTでNULL＋device_sensor拒否、NULL＋ecu/synthetic維持を試験
 - OpenAPI 1.1.0-draft（追加のみ）。wire仕様§4.5、ADR-032
 
 ## [2.1-D2a] Phase 2.1-D2a — incremental Agent/PostgreSQL E2E（2026-10-13）

@@ -12,6 +12,7 @@ import hashlib
 import os
 
 import psycopg
+from psycopg.types.json import Jsonb
 import pytest
 from fastapi.testclient import TestClient
 
@@ -391,3 +392,63 @@ def test_migration_0004_preserves_legacy_rows_in_isolated_schema(monkeypatch):
     finally:
         with psycopg.connect(base, autocommit=True) as admin:
             admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
+
+
+def _direct_observation(db, dev, run, prof_id, seq, source, sensor):
+    seg = uuid4()
+    db.execute("INSERT INTO v1_segments(segment_id,run_id,profile_revision_id) VALUES (%s,%s,%s)",
+               (seg, run, prof_id))
+    db.execute("""INSERT INTO v1_records(record_id,device_id,vehicle_id,run_id,segment_id,
+        kind,sequence,captured_at,source_kind,profile_revision_id,content_hash,payload,
+        ingest_seq,sensor_kind) VALUES (%s,%s,%s,%s,%s,'observation',%s,now(),%s,%s,
+        repeat('0',64),'{"values":[]}',%s,%s)""",
+               (uuid4(), dev["device"], dev["vehicle"], run, seg, seq, source, prof_id,
+                10**9 + uuid4().int % 10**9, sensor))
+
+
+@pytest.mark.parametrize("source,sensor", [
+    ("device_sensor", None),       # NULL IN (...) must not let the CHECK pass
+    ("device_sensor", "ecu"),
+    ("ecu", "gnss"), ("ecu", "imu"),
+    ("synthetic", "lidar"),
+    ("agent", None),               # agent is never an observation source
+])
+def test_db_check_rejects_invalid_sensor_source_combinations(env, source, sensor):
+    dev, _ = env
+    ecu, _, _ = registered(dev)
+    run = uuid4()
+    assert post(dev, run, [obs(ecu, 0, uuid4(), {"P8": 1.0})]).status_code == 200
+    with pytest.raises(psycopg.errors.CheckViolation):
+        with store.connect() as db:
+            _direct_observation(db, dev, run, ecu["profile_revision_id"], 7, source, sensor)
+
+
+@pytest.mark.parametrize("source", ["ecu", "synthetic"])
+def test_db_check_keeps_pre_0004_null_sensor_rows_valid(env, source):
+    dev, _ = env
+    ecu, _, _ = registered(dev)
+    run = uuid4()
+    assert post(dev, run, [obs(ecu, 0, uuid4(), {"P8": 1.0})]).status_code == 200
+    with store.connect() as db:
+        _direct_observation(db, dev, run, ecu["profile_revision_id"], 8, source, None)
+    recent = dev["client"].get(f"{ROOT}/telemetry/recent?limit=500", headers=dev["headers"]).json()
+    legacy = [r for r in recent["rows"] if r["run_id"] == str(run) and r["sequence"] == 8]
+    assert legacy and legacy[0]["sensor_kind"] == "ecu" and legacy[0]["source_kind"] == source
+
+
+def test_pre_existing_profile_with_reserved_id_replays_idempotently(env):
+    dev, _ = env
+    legacy = profile(dev, params=(("gnss.latitude", "deg"), ("P8", "rpm")))
+    # Simulate a revision stored by 0003 code, before gnss./imu. were reserved.
+    with store.connect() as db:
+        db.execute("""INSERT INTO v1_profile_revisions(profile_revision_id,device_id,vehicle_id,
+            payload,content_hash) VALUES (%s,%s,%s,%s,%s)""",
+                   (legacy["profile_revision_id"], dev["device"], dev["vehicle"],
+                    Jsonb(legacy), store.digest(legacy)))
+    replay = register(dev, legacy)
+    assert replay.status_code == 200 and replay.json()["status"] == "already_registered", replay.text
+    # Different content for the same ID, or a new ID, gets the new rules.
+    changed = dict(legacy, logger_definition_fingerprint="changed")
+    assert register(dev, changed).json()["error"]["code"] == "RESERVED_PARAMETER_ID"
+    fresh = dict(legacy, profile_revision_id=str(uuid4()))
+    assert register(dev, fresh).json()["error"]["code"] == "RESERVED_PARAMETER_ID"

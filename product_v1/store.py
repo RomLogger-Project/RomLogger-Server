@@ -60,10 +60,18 @@ def register_profile(device: dict, payload: dict):
     if len(names) != len(set(names)):
         raise DomainError(422, "DUPLICATE_PARAMETER", "Repeated parameter ID")
     problem = sensors.profile_problem(payload.get("sensor_kind", "ecu"), params)
-    if problem:
-        raise DomainError(422, problem[0], problem[1], {"parameter_id": problem[2]})
     signature = digest(payload)
     with connect() as db:
+        if problem:
+            # Exact replay of a revision stored before the #68 rules (e.g. a legacy
+            # ECU profile using a now-reserved gnss./imu. ID) stays idempotent.
+            # Any new or different registration gets the new definition rules.
+            old = db.execute("""SELECT device_id,vehicle_id,content_hash
+                  FROM v1_profile_revisions WHERE profile_revision_id=%s""",(ident,)).fetchone()
+            if not (old and old["content_hash"] == signature
+                    and old["device_id"] == device["device_id"] and old["vehicle_id"] == vehicle):
+                raise DomainError(422, problem[0], problem[1], {"parameter_id": problem[2]})
+            return {"status": "already_registered", "profile_revision_id": ident}
         db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE", (vehicle,))
         inserted = db.execute("""INSERT INTO v1_profile_revisions
             (profile_revision_id,device_id,vehicle_id,payload,content_hash)
