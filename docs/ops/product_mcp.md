@@ -56,7 +56,7 @@ ChatGPT ──HTTPS──> 既存TLS入口(Caddy等) ──> 127.0.0.1:18090  pr
 | `MCP_ACCESS_TOKEN_TTL` | | MCPトークン寿命秒（既定3600）。期限後は refresh |
 | `MCP_CLIENT_REGISTRATION_TTL` | | 動的登録（未認証の `/register`）の保持秒（既定 604800=7日）。token取得・refreshのたびに延長、放置された登録は失効 |
 | `MCP_ENABLE_CIMD` | | CIMD（URL形式 client_id をサーバーが取得）を有効化。既定 off（DCR のみ）。ChatGPT 実接続で CIMD が必須と判明した場合のみ on |
-| `MCP_DATABASE_URL` | | compose 用。MCP 専用の DB 接続（未設定なら `DATABASE_URL`）。read＋draft のみの専用ロールは後続 |
+| `MCP_DATABASE_URL` | | compose 用。MCP 専用の DB 接続（未設定なら `DATABASE_URL`）。本番の `compose.production.yaml` では read＋draft のみの専用ロール `romlogger_mcp` を使う（[本番運用の最小準備 §4](production_readiness.md)） |
 | `MCP_MAX_RESPONSE_BYTES` | | ツール応答上限（既定 1 MiB）。超過は `limit_exceeded` |
 
 秘密は `.env`（コミット禁止）またはホストの秘密ストアから注入する。compose は `env_file` を使わず上表の変数だけをコンテナへ渡す（旧PoCの `INGEST_TOKEN` 等は渡らない）。
