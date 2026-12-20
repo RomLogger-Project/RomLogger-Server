@@ -98,7 +98,7 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 
 1つでも NG／未確認なら**公開 BLOCKED**。公開・DNS・Firewall の変更はオーナーの個別承認後に行う。
 
-> **2026-12-20 注記（S6）**：入口は [deploy/ingress](../../deploy/ingress/README.md)（nginx＋Cloudflare named tunnel）として実装済み。専用本番VPSでの結果（PR #118、合成データ限定）は次のとおり：#2 の待受（127.0.0.1 の 18080・18083・18090 のみ）、#4、#5 の HTTP→HTTPS（308）、#6、#9 の `/register` 429、#16 の `check_ingress_log.sh` exit 0 が PASS。#11 の日次バックアップと VM 外複製、#13 の管理経路、#14 の監視タイマー、#15 の残余リスク確認は証跡がなく未確認。以下の「現状」列は S5-B 時点の記録として残す。
+> **2026-12-20 注記（S6）**：入口は [deploy/ingress](../../deploy/ingress/README.md)（nginx＋Cloudflare named tunnel）として実装済み。専用本番VPSでの結果（PR #118、合成データ限定）は次のとおり：#2 の待受（127.0.0.1 の 18080・18083・18090 のみ。Firewall／ufw 部分は未確認、VPS 証跡 O-14）、#4、#5 の HTTP→HTTPS（308）、#6、#9 の `/register` 429、#16 の `check_ingress_log.sh` exit 0 が PASS。#7・#8 の実接続（D1・D6 相当）は報告のみ。#10 の入口の受信上限（約2.2 MB の応答）、#12 の本番での再起動保持（D5 相当）、#11 の日次バックアップと VM 外複製、#13 の管理経路、#14 の監視タイマー、#15 の残余リスク確認は本番の証跡がなく未確認。以下の「現状」列は S5-B 時点の記録として残す。
 
 | # | 項目 | 確認方法 | 現状 |
 | --- | --- | --- | --- |

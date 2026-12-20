@@ -37,7 +37,7 @@
 
 1. ChatGPT（Web のみ）Plugins →「＋」→「Add custom MCP server」（2026-12 時点の画面。旧画面は 設定 → Apps → Create）。公式ヘルプの対象は Business・Enterprise/Edu で、個人 Plus/Pro では Settings → Security の Developer mode が必要／表示されない報告がある（受入シート U0）。
 2. URL：`https://<host>/mcp`、認証：OAuth。クライアント情報は空欄（DCR でプロキシに自動登録。CIMD は既定 off）。
-3. 画面に表示された redirect URI を確認（この URI は MCP 側の許可リスト `MCP_ALLOWED_REDIRECTS` の対象で、Entra には登録しない。F.2）。プロキシは RFC 9207 の `iss` 応答を広告するため `https://chatgpt.com/connector_platform_oauth_redirect` になる見込み。`https://chatgpt.com/connector/oauth/...` も既定で許可済み（違えば `MCP_ALLOWED_REDIRECTS` に追加し再起動）。
+3. 画面に表示された redirect URI を確認（この URI は MCP 側の許可リスト `MCP_ALLOWED_REDIRECTS` の対象で、Entra には登録しない。F.2）。プロキシは RFC 9207 の `iss` 応答を広告するため `https://chatgpt.com/connector_platform_oauth_redirect` になる見込み。`https://chatgpt.com/connector/oauth/...` も既定で許可済み（違えば既定の2種も含めて `MCP_ALLOWED_REDIRECTS` を設定し（F.3）、`up -d product-mcp` でコンテナを作り直す（F.5））。
 4. 接続 → プロキシの同意画面で承認 → Entra サインイン（本人アカウント）。
 
 ## D. 付与と動作確認（利用者＋VPS管理者）
@@ -63,7 +63,7 @@ D1〜D6 が PASS した後に限り、`MCP_BACKEND=product` と実データ車�
 1. Claude の設定 → コネクタ → カスタムコネクタを追加。URL は `https://<host>/mcp`。クライアント ID・シークレットは空欄（本サーバーは CIMD を広告しないため、Claude は DCR で自動登録する）。
 2. 事前に VPS 側で `MCP_ALLOWED_REDIRECTS` に Claude の callback を追加しておく（F.3）。
 3. 接続 → プロキシの同意画面 → Entra サインイン。以後の付与と確認は D と同じ（`get_my_access` の `subject` は ChatGPT と同じ Entra アカウントなら同じ値）。
-4. Claude Code は `http://localhost:<port>/callback` 形式の loopback redirect を使うため、https のみ許可する本サーバーでは接続できない。対象は claude.ai（Web・Desktop・モバイル）。
+4. Claude Code は `http://localhost:<port>/callback` 形式の loopback redirect を使う。本番 Compose は `MCP_ALLOW_INSECURE_LOOPBACK` を渡さず https の redirect だけを許可するため、本番では接続できない。対象は claude.ai（Web・Desktop・モバイル）。
 
 ## E. 判定
 
@@ -103,7 +103,7 @@ Claude の callback は Claude 公式の開発者資料（Authentication for con
 - 利用者は `get_my_access` で自分の `subject`（`<issuer>|<sub>`）を確認し、管理者に伝える。`subject` は Entra のテナントと利用者ごとに固定。
 - 役割は MCP では `reader`（参照）と `planner`（計画の下書き）だけが効く。`approver`／`admin` は付与表に入れても MCP では無視される。車両は `grant-vehicle` で1台ずつ付与し、付与外の車両は `not_found`（存在しない車両と区別しない）。
 - 付与・失効は owner 接続の `mcp-admin` で行う（`--profile ops run --rm mcp-admin …`）。即時停止は `disable`（次の呼び出しから拒否、トークン期限を待たない）、復帰は `enable`、個別の取り消しは `revoke-role`／`revoke-vehicle`。
-- Entra 側でエンタープライズアプリケーションのユーザー割り当てを外すと、以後の新しいサインインは拒否される（`AADSTS50105`）。即時に止めたいときは `disable` を併用する。
+- Entra 側でエンタープライズアプリケーションのユーザー割り当てを外すと、以後の新しいサインインは拒否される（A.5「割り当てが必要」= はい の場合。`AADSTS50105`）。即時に止めたいときは `disable` を併用する。
 
 ### F.5 よくある失敗の切り分け
 

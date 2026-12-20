@@ -165,6 +165,6 @@ planner は D6 の後で付与する（D6 は planner なしで判定するた�
 | Entra で AADSTS65001／同意要求 | U1-7 | 管理者同意を付与して再接続 |
 | Entra で AADSTS50011（redirect 不一致） | U1-1 の URI と `MCP_BASE_URL` | `https://<host>/auth/callback` に完全一致させる |
 | 接続後すぐ 401 | U1-4、時計ずれ、`MCP_BASE_URL` と実ホストの不一致 | マニフェスト修正後は ChatGPT 側で再接続 |
-| redirect が許可リスト外 | 表示された URI | `MCP_ALLOWED_REDIRECTS` に https の URI を追加して再起動（ワイルドカードの拡大はしない） |
+| redirect が許可リスト外 | 表示された URI | `MCP_ALLOWED_REDIRECTS` に https の URI を追加して再起動（2026-12-20 注記：既定を置き換えるため既定2種も含めて設定し、`restart` ではなく `up -d product-mcp` で作り直す。[接続手順 F.3・F.5](product_mcp_entra_chatgpt_setup.md)）（ワイルドカードの拡大はしない） |
 | DCR 登録が拒否される | 入口のレート制限が厳しすぎないか | 制限値を一時的に緩め、試験後に戻す（無効化はしない） |
 | CIMD が必須と表示される | ChatGPT の画面表示 | `MCP_ENABLE_CIMD=1` を検討（S3-A 報告の代替）。変更は記録して再試験 |
