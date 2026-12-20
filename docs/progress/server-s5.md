@@ -44,6 +44,10 @@ main: `a38ec19`（S5指示書 #89 統合後）
 | 本番候補VMの選定・公開許可 | ユーザー | 未依頼（A/B完了後に依頼） |
 | 実Entra/ChatGPT A〜D（D1〜D6） | S5-C＋ユーザー操作 | BLOCKED（公開承認待ち）。#70/#72 OPEN |
 
+## 他タスクとの調整
+
+- #101 端末ペアリング（PR #103、base=main）：migration 0008_device_enrollment（down=0007）。統合順は #88 → S5 → #103。db_roles POLICY（v1_enrollment_codes / v1_enrollment_attempts、app の v1_devices INSERT）と本番 compose の ROMLOGGER_ENROLLMENT_SECRET / ROMLOGGER_TRUSTED_PROXIES は #103 側で追加（#103 が先に main へ入った場合は S5 統括が取り込み時に追加）。
+
 ## オーナー確認点
 
 - DBロール（S5-B）：`romlogger_app` に `v1_vehicles.created_at` の列単位 UPDATE を許可（行ロック用）。owner ロールはスーパーユーザーのまま（初期化ユーザー）。残余リスクは docs/ops/production_readiness.md。
