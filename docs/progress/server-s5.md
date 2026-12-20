@@ -1,7 +1,7 @@
 # Server S5 進捗台帳（統括所有）
 
 指示書: [docs/instructions/2026-12-20_S5_production_readiness.md](../instructions/2026-12-20_S5_production_readiness.md)
-main: `a38ec19`（S5指示書 #89 統合後）
+main: `40058fd`（#88 統合後。当初 `a38ec19`）
 統合ブランチ: `sprint/server-s5-readiness`（暫定基準 = PR #88 HEAD `84ae580` → 2026-12-20 `e21d459`（#88 レビュー修正、共有契約 v0.4）を取り込み済み。#88 の main マージ後に main を取り込み、固定SHAで要点を再確認する）
 統合ゲート: PR #88（`sprint/server-s2-s4` → main）レビュー待ち。S5での重複実装・別統合PRは作らない。
 
@@ -26,6 +26,7 @@ main: `a38ec19`（S5指示書 #89 統合後）
 | 2026-12-20 | 統合ブランチ作成（#88 HEAD 起点、暫定）、本台帳追加 | `96601fe` | 文書のみ。#88 CI 全11 job 成功（#88 側記録） |
 | 2026-12-20 | #96 S5-D Issue番号追記 | `9f6d845` | NOT RUN（文書のみ） |
 | 2026-12-20 | #97 S5-C 統合（受入シート U0〜U4/D1〜D6、差異 G1〜G14、setup.md 管理者同意・mock車両登録、preflight試験） | `6644fa1` | tests/product_mcp 50 passed（S5-C、PG16）、CI 4 job 成功 @0689115 |
+| 2026-12-20 | main `40058fd`（#88 統合、#101 指示書）を取り込み。以後の基準は最終 main | （本コミットの親） | push CI で確認 |
 | 2026-12-20 | #104 S5-C P2 追補（オーナーレビュー：受入シート §8・D6・U2 を合成データの期間/項目へ、include_synthetic 明示） | — | CI 成功 @524b2d0（文書のみ） |
 | 2026-12-20 | #100 S5-B P2 追補（healthcheck の .partial 除外、SCRAM 検証子送信、app ロール列単位 UPDATE、backup 名ナノ秒＋mv -n） | — | CI 10 check 成功 @433253a、ローカル受入 32 passed（S5-B） |
 | 2026-12-20 | #99 S5-C 追補（受入シート U2・setup.md B を compose.production.yaml＋合成専用新DBへ） | — | CI 成功 @4ad71cc（文書のみ） |
@@ -37,7 +38,7 @@ main: `a38ec19`（S5指示書 #89 統合後）
 
 | 項目 | 担当 | 状態 |
 | --- | --- | --- |
-| PR #88 レビュー・main統合 | オーナー/ChatGPT | 最終再レビュー P0/P1 なし・main 統合可（e21d459）、マージ待ち |
+| PR #88 レビュー・main統合 | オーナー/ChatGPT | PASS（2026-12-20 main `40058fd` に統合） |
 | HTTPS・未認証401・別車両拒否・OAuth redirect/scope・DCR rate limit・実バインド・PoC非公開 | S5-B（手順）/S5-A（Lab再現） | NOT RUN |
 | backup→別DB restore・再起動保持 | S5-B（CI production-compose で PASS）/S5-A（Lab） | CI PASS、Lab NOT RUN |
 | 容量目安（1日/1か月概算） | S5-A | NOT RUN |
