@@ -10,7 +10,7 @@ Conventions
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from .config import Settings
@@ -279,6 +279,10 @@ def run_detail(conn, vid: UUID, run_id: UUID, tz: str) -> dict | None:
         return {"run_id": str(run_id), "device_id": str(dev["device_id"]), "empty": True,
                 "segments": [], "markers": [], "parameters": []}
     item = _run_item(agg, dev["device_id"], tz)
+    # Same overlap rule as the run list: other runs with records inside this run's span.
+    others = runs(conn, vid, agg["first"], agg["last"] + timedelta(microseconds=1), "all", tz, 200, 0)
+    item["overlaps_with"] = next((x["overlaps_with"] for x in others["items"]
+                                  if x["run_id"] == str(run_id)), [])
     profs = profiles(conn, vid)
     segs = conn.execute(
         """SELECT s.segment_id, s.profile_revision_id, min(r.captured_at) AS first,
@@ -337,6 +341,10 @@ def _scope(data: str) -> str:
 def series(conn, s: Settings, vid: UUID, pids: list[str], lo: datetime, hi: datetime,
            data: str, run_id: UUID | None, basis: str, max_points: int) -> dict:
     profs = profiles(conn, vid)
+    if run_id is not None:
+        used = {r["profile_revision_id"] for r in conn.execute(
+            "SELECT DISTINCT profile_revision_id FROM v1_segments WHERE run_id=%s", (run_id,))}
+        profs = {k: p for k, p in profs.items() if k in used}
     xcol = "r.received_at" if basis == "received" else "r.captured_at"
     out, notes = [], []
     for pid in pids:
@@ -352,8 +360,7 @@ def series(conn, s: Settings, vid: UUID, pids: list[str], lo: datetime, hi: date
                         "data": data, "points": [], "raw_count": 0, "downsampled": False,
                         "stats": None, "missing_reason": "not_defined"})
             continue
-        if len(groups) > 1:
-            notes.append(f"unit_conflict:{pid}")
+        produced = []
         for unit, g in groups.items():
             params = {"v": vid, "lo": lo, "hi": hi, "run": run_id, "prids": g["prids"], "pid": pid}
             sc = _scope(data)
@@ -395,7 +402,14 @@ def series(conn, s: Settings, vid: UUID, pids: list[str], lo: datetime, hi: date
                     {**params, "e0": e0, "e1": e1, "nb": nb}).fetchall()
                 item["points"] = _bucket_points(rows, (e1 - e0) / nb, s.series_break_seconds)
                 item["downsampled"] = True
-            out.append(item)
+            produced.append(item)
+        # A unit group with no values in range is noise when another unit has data.
+        with_data = [i for i in produced if i["raw_count"]]
+        if with_data and len(with_data) < len(produced):
+            produced = with_data
+        if len(produced) > 1:
+            notes.append(f"unit_conflict:{pid}")
+        out.extend(produced)
     return {"series": out, "markers": markers(conn, vid, run_id=run_id, lo=lo, hi=hi),
             "window": {"from": _iso(lo), "to": _iso(hi)}, "time_basis": basis, "data": data,
             "notes": notes}
