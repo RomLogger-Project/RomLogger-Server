@@ -1,9 +1,10 @@
-# S5-D Issue案（下書き・未起票）
+# S5-D Issue案（2026-12-20 起票済み）
 
 | 項目 | 内容 |
 | --- | --- |
 | 根拠 | [S5-D 設計メモ](2026-12-20_S5D_data_utilization_design.md)（§番号は同メモ） |
-| 状態 | 下書き。**起票は統括の確認後**（S5指示書 §2 S5-D／統括指示）。起票時は本書の該当節を本文に使い、本書へ Issue 番号を追記する |
+| 状態 | 2026-12-20 統括承認により起票済み（下表）。方針決定（D-1 の L0/L2 等）はオーナー判断として未決 |
+| 起票 | D-1 [#91](https://github.com/zawa356/RomRaiderServer/issues/91)、D-2 [#92](https://github.com/zawa356/RomRaiderServer/issues/92)、D-3 [RomLogger_AndroidApp#23](https://github.com/zawa356/RomLogger_AndroidApp/issues/23)、D-4 [#93](https://github.com/zawa356/RomRaiderServer/issues/93)、D-5 [#94](https://github.com/zawa356/RomRaiderServer/issues/94)、D-6 [#95](https://github.com/zawa356/RomRaiderServer/issues/95) |
 | 共通の範囲外 | ECU書込み・車両制御、実車・実位置データの取得、Server MVP（#69〜#72）の完了条件への追加 |
 
 既存Issueとの関係：#73（Android・GPS/IMU活用）、#76（表示プロファイル）、#9（anchor・時系列検索）。重複を避け、D-2/D-3 は #73、D-5 は #76 の子として扱う案。
@@ -11,6 +12,8 @@
 ---
 
 ## D-1 [Server] MCPでの位置情報の扱い（自動選択からの除外・明示指定）
+
+- 起票：#91
 
 - ラベル案：enhancement、privacy　／ 優先：実GNSSデータを ChatGPT 接続へ付与する前に必須
 - 背景：`get_vehicle_status` の自動選択（`parameter_ids=[]`）は直近に観測された項目を選ぶため、GNSS実測がある車両では生の緯度・経度が応答に入る。MCP経由の応答は外部LLMへ送られる（設計 §1 F3、§2.4）。
@@ -23,6 +26,8 @@
 - 範囲外：地図表示、住所変換
 
 ## D-2 [Server/Android] IMU取付キャリブレーションと車両基準G
+
+- 起票：#92
 
 - ラベル案：enhancement　／ 親：#73　／ 優先：実データ蓄積後
 - 背景：IMU は端末座標系・重力込み（設計 §1 F4）。取付姿勢が確定するまで横G・前後Gとして扱えない（§3.1 の運用規則）。
@@ -37,6 +42,8 @@
 
 ## D-3 [Android] 端末内センサーの時刻基準の統一と時計品質イベント
 
+- 起票：RomLogger_AndroidApp#23
+
 - ラベル案：enhancement（Android リポジトリで起票する案）　／ 親：#73　／ 優先：Android 実機・実車検証の前
 - 背景：同じ端末内で ECU・IMU はシステム時計、GNSS は `Location.getTime()`（測位時刻）を `captured_at` にしている（設計 §1 F6）。システム時計の誤差・段差がそのままセンサー間のずれになる。
 - 範囲：
@@ -47,6 +54,8 @@
 - 範囲外：Server での自動補正
 
 ## D-4 [Server] センサー間の時刻整合読み出し（as-of 結合・ずれ推定）
+
+- 起票：#93
 
 - ラベル案：enhancement　／ 関連：#9　／ 優先：実データ蓄積後（D-3 の決定後が望ましい）
 - 背景：ECU・GNSS・IMU は周期も時計も異なり、Windows Agent と Android の併用では run も別（設計 §4.1）。現状の参照層は単一系列の読み出しのみ。
@@ -59,6 +68,8 @@
 - 範囲外：captured_at の書き換え、既定での補間
 
 ## D-5 [Server/Android] 表示プリセットの配信契約（#76 の具体化）
+
+- 起票：#94
 
 - ラベル案：enhancement　／ 親：#76　／ 優先：Android メーターの実機安定後。Server MVP の非ブロッカー
 - 背景：Android は宣言JSON（schemaVersion 1）の表示プリセットを持つが、Server に契約がない。Android の受け口はフラグOFFで、対象・期限・重複の検査は契約と同時に追加とされている（設計 §1 F9、§5）。
@@ -73,6 +84,8 @@
 - 範囲外：自由レイアウト編集、テーマ、波形グラフ
 
 ## D-6 [Server] 帰宅後解析の補助（走行区間・時間ビン集計・分位点）
+
+- 起票：#95
 
 - ラベル案：enhancement　／ 関連：#9　／ 優先：実データ蓄積後、実際の使い勝手を見て
 - 背景：帰宅後は過去run の把握と時系列・統計が主経路だが、統計は count/min/max/mean のみで、走行区間単位の一覧や時間ビン集計がない。長い run の全件取得は応答が大きい（設計 §1 F1、§2.2）。
