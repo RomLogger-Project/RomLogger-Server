@@ -55,4 +55,15 @@ nginx -t、loopback バインド、Host 別振り分け、未認証 401、許可
 4. 起動：`docker compose -f compose.ingress.yaml --env-file .env.ingress --profile tunnel up -d cloudflared`
 5. 公開直後に [production_readiness §5](../../docs/ops/production_readiness.md) の #5〜#10・#16 を実 HTTPS 経路で確認（`check_ingress_log.sh` は nginx ログを `docker compose logs nginx` でファイルに取り、cloudflared のログも対象に含める）。偽装した `CF-Connecting-IP` を付けた `/register` 連打で 429 になること（エッジが上書きすること）も実経路で確認する。
 
+### 実経路ゲートの判定（偽 PASS 防止）
+
+`check_ingress_log.sh` は HTTP 応答があれば「到達」とみなすため、Cloudflare の Challenge・429・5xx・エッジのエラーページで止まっても exit 0 になりうる。実経路では次をすべて満たしたときだけ PASS とする（どれか欠ければ BLOCKED）：
+
+1. `https://<MCPホスト>/healthz` が 200 で、本文が product-mcp のもの（Cloudflare の HTML ではない）。応答ヘッダーに `cf-mitigated` が無い。
+2. 検査時間内の nginx アクセスログ（`docker compose -f compose.ingress.yaml --env-file .env.ingress logs --since 10m nginx`）に、MCP ホストの `/auth/callback`・`/authorize`・`/consent`・`/mcp`・`/token`・`/register` の各行がある＝全リクエストが nginx まで届いた。
+3. 各パスの状態が製品側の拒否であること：`/auth/callback` は 400（合成 state は未知の transaction）、他は製品が返す 4xx（`/register` は 429 でないこと）。同じ合成リクエストをローカル（`http://127.0.0.1:18080` に Host ヘッダー付き）でも送り、状態コードが実経路と一致すること。Cloudflare 由来の 403/429/5xx が混じれば BLOCKED。
+4. product-mcp ログに `IdP callback with invalid transaction ID: <redacted>` が出ており（callback が製品に届いた証拠）、マーカーが無い。cloudflared のログ（loglevel info）にもマーカーが無い。
+
+ローカル試験（`local_ingress_test.sh`）の PASS は入口設定の確認であり、この実経路ゲートの代わりにはならない。
+
 停止（公開を止める）：`docker compose -f compose.ingress.yaml --env-file .env.ingress --profile tunnel stop cloudflared`。トンネル自体の削除・DNS の削除はダッシュボードで行う。
