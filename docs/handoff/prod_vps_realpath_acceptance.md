@@ -43,3 +43,19 @@
 判定：実施した項目に重大な問題なし。D2 が NOT RUN、D3 が自動試験による代替のため、#70 は受入シートの規定どおり「条件付き」とし、完全な PASS とはしない。実車データ・実位置の投入は別承認（#91 のゲートを維持）。
 
 観察（別 Issue 候補、今回は変更しない）：`mcp-admin show` は `--actor` を省くと、コンテナに uid 10001 の passwd エントリが無いため `getpwuid` で失敗する。`list_vehicles` の `last_received_at` は合成データしか無い車両では null（既定で合成を除外する仕様と整合）。
+
+## ペアリング（#101/#103）の本番有効化（Android 本番結合の準備）
+
+オーナー承認のもと、`ROMLOGGER_ENROLLMENT_SECRET`（値を表示せず生成、48 バイト相当の URL-safe）と `ROMLOGGER_TRUSTED_PROXIES`（製品 Compose ネットワークの bridge gateway /32）を設定し、api-v1 のみ再作成した（DB・Tunnel は変更なし）。合成車両A で確認。
+
+| 確認 | 結果 |
+| --- | --- |
+| api-v1 healthy、実経路 `/health` 200 | PASS |
+| 管理 CLI でコード発行（8桁、期限 5分） | PASS |
+| api-v1 ポートへ直接 HTTP で交換 → 403 `HTTPS_REQUIRED` | PASS |
+| 実 HTTPS 経路で交換 → 201（device_id・vehicle_id・トークン。vehicle は発行時の車両と一致）、新トークンで端末 API 200 | PASS |
+| 同じコードの再利用 → 400 `ENROLLMENT_CODE_REJECTED`、コード状態 consumed | PASS |
+| 試験で発行した端末トークンは直後に失効、試行カウンタはリセット | 実施 |
+| api-v1・nginx ログにコード・トークンなし | PASS（0件） |
+
+観察：Cloudflare 側で User-Agent `Python-urllib/*` の要求が 403 になる（両ホスト）。`okhttp`・`Dalvik`・`Ktor`・`Java`・curl・UA なしは通る。Android（okhttp/Dalvik）には影響しない見込み。実車両の登録・実データ投入は別承認。
