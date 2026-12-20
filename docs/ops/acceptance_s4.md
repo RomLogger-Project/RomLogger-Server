@@ -65,7 +65,7 @@ python -m pytest -v -rs tests/acceptance
 | --- | --- | --- | --- |
 | F1 | 参照層: 許可車両のみ一覧、最新値（captured_at 順）・短期統計・過去検索、合成は既定除外・明示時のみ `synthetic=true`、他車両/権限外は `not_found`、役割不足は `forbidden` | `test_read_model_latest_stats_and_search`（契約§3 v0.2 で記述済み、S2 統合で自動実行） | NOT RUN |
 | F2 | 計画: 能力の検証済/未検証区別、draft は承認 pending、reader は draft 不可、未承認は claim で配送されない | `test_plan_draft_needs_explicit_approval_before_delivery`（契約§4、S3-C 統合で自動実行） | NOT RUN |
-| F3 | 承認CLI→配送→claim→report（received/applying/…）→結果確認 | `test_approval_cli_delivery_and_ack`（CLI引数確定後に記述） | NOT RUN |
+| F3 | draft→管理CLI `show`/`approve`（内容ハッシュ復唱。誤ハッシュは拒否）→非模擬端末への `issue` 拒否→`simulated-device --on`→`issue`→claim の二重フラグゲート・他車両に配送されない→lease の計画内容/ハッシュ一致→report received（同一ID再送は冪等）/applying/applied_unverified（観測profile必須）→報告後に受信した観測で quality=observed（値は返さない） | `test_approval_cli_delivery_and_ack`（実CLIをsubprocessで実行） | 追加PRでローカルPG16 PASS（統合後に統括が再確認） |
 | F4 | 製品MCP＋模擬OAuth: 未認証/失効/他車両/スコープ不足の拒否、MCP経由の最新値・統計・検索、位置保護 | `test_product_mcp_mock_oauth_end_to_end`（S3-B の compose/サービス統合後、`ACCEPTANCE_MCP_URL`） | NOT RUN |
 | F5 | 統合HEADで全体CI（product-v1、Java Agent E2E、acceptance、MCP CI）成功 | GitHub Actions | NOT RUN |
 | F6 | migration 連鎖 0004→0005→0006→0007 で P1〜P9 を再実行（seed は 0003/0004 のまま有効） | 本PRの試験がそのまま対象 | NOT RUN |
