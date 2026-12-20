@@ -1,5 +1,7 @@
 # RomRaiderServer — Docker PoC
 
+> **製品版 Server（v1）の運用**: 起動・停止・移行・バックアップ/復元・障害切り分けは [Server runbook](docs/ops/server_runbook.md)、製品MCP（認証付き）は [製品MCP運用ガイド](docs/ops/product_mcp.md)、総合受入の結果は [受入表](docs/ops/acceptance_s4.md)。製品版は合成データでの受入のみで、実車・本番配備・実Entra接続は未実施。
+
 > **製品全体の要件定義（正本）**: [RomLogger システム要件定義書 v1.0.0（承認済み）](docs/system_requirements.md)。本READMEおよび [PoC要件](docs/requirements.md) は現行PoCの説明です。走行中の計測制御や認証に関する製品目標・未検証事項は正本を参照してください。文書の追加は実装・安全制限の変更を意味しません。
 
 Small, isolated proof of concept for **ChatGPT Live → Remote MCP → command queue → simulated X270**, and **RRBridge TSV → Ingest API → PostgreSQL → MCP**.

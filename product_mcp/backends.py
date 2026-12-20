@@ -1,0 +1,41 @@
+"""Select the data backends behind the MCP tools.
+
+``product``: the S2 read model (``product_v1.read_model``) and the S3-C plan
+service (``product_v1.measurement``, planner/reader functions only; approval and
+delivery live in ``product_v1.measurement.approval`` and are never imported here).
+
+``mock``: the contract owners' synthetic fixtures (``MockReadModel`` /
+``MockPlanService``) for CI and local demos. No real data, no database reads.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from product_v1 import measurement, read_model
+from product_v1.measurement.fixtures import MockPlanService
+from product_v1.read_model.fixtures import VEHICLE_1, VEHICLE_2
+
+READ_FUNCS = read_model.FUNCTIONS
+PLAN_FUNCS = ("list_plannable_parameters", "create_plan_draft", "get_plan_status")
+ERROR_TYPES = (read_model.ReadError, measurement.PlanError)
+
+
+@dataclass
+class Backends:
+    read: object
+    plan: object | None
+    error_types: tuple[type[BaseException], ...]
+    synthetic_only: bool
+
+
+def load(kind: str) -> Backends:
+    if kind == "mock":
+        return Backends(read_model.MockReadModel(), MockPlanService(vehicle_ids=(VEHICLE_1, VEHICLE_2)),
+                        ERROR_TYPES, True)
+    if kind != "product":
+        raise ValueError("unknown backend")
+    missing = [f for f in READ_FUNCS if not callable(getattr(read_model, f, None))] + \
+              [f for f in PLAN_FUNCS if not callable(getattr(measurement, f, None))]
+    if missing:
+        raise RuntimeError(f"backend functions missing: {missing}; refusing to start")
+    return Backends(read_model, measurement, ERROR_TYPES, False)

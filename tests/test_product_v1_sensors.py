@@ -387,7 +387,7 @@ def test_migration_0004_preserves_legacy_rows_in_isolated_schema(monkeypatch):
             legacy_poc = db.execute(f"SELECT to_regclass('{schema}.samples')").fetchone()[0]
         assert before == after
         assert kinds == [(None,), (None,)]  # no existing row rewritten
-        assert version == "0004_sensor_observations"
+        assert version == "0007_mcp_authz"
         assert legacy_poc is None
     finally:
         with psycopg.connect(base, autocommit=True) as admin:
