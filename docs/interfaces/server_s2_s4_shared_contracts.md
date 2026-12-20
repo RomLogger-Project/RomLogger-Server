@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 状態 | 2026-12-20 統括が固定（v0.1）。変更は統括経由のみ（`sprint/server-s2-s4` への PR で版を上げる） |
+| 状態 | 2026-12-20 統括が固定（v0.2）。変更は統括経由のみ（`sprint/server-s2-s4` への PR で版を上げる） |
 | 指示書 | [統括](../instructions/2026-12-20_S2-S4_parallel.md) / [S2](../instructions/2026-12-20_S2_read_model.md) / [S3-B](../instructions/2026-12-20_S3B_product_mcp.md) / [S3-C](../instructions/2026-12-20_S3C_measurement_delivery.md) / [S4](../instructions/2026-12-20_S4_release_acceptance.md) |
 | 基準 | main `acbdbf6`（#78/#80/#81 統合後） |
 | 上位 | [MCP IF](mcp.md)、[MCP詳細](../mcp_detailed_design.md)、[検索Schema](telemetry_query_v1.schema.json)、[wire v1 §4.5](server_agent_wire_v1.md) |
@@ -45,8 +45,8 @@
 | --- | --- | --- |
 | `list_vehicles` | なし | `{"vehicles":[{"vehicle_id","display_name","last_received_at"|null}]}` 許可集合内のみ |
 | `get_vehicle_status` | `vehicle_id`, `parameter_ids: list[str]` (0〜50, 空=最新観測の全項目, 上限で切る), `window_seconds: int=60` (1〜3600), `include_synthetic=False`, `stale_after_seconds: float=10` | `{"vehicle_id","server_time","device":{"device_id","reported_at","received_at","state"(既存status jsonの安全なキーのみ)}|null,"latest":{pid:{**ValueCell,**Provenance,**Freshness,"record_id","run_id","segment_id","profile_revision_id","sequence"}},"window_stats":{pid:{"count","min","max","mean","unit","first_captured_at","last_captured_at"}},"notes":[...]}`。最新は**captured_at DESC, ingest_seq DESC**（到着順で古い後着が勝たない）。異なる項目の最新値は**別観測の可能性**があり、`record_id` で区別する（同時測定と主張しない） |
-| `list_parameters` | `vehicle_id`, `sensor_kind: str|null` | `{"parameters":[{"parameter_id","name","unit","sensor_kind","profile_revision_ids":[...],"units_seen":[...],"last_captured_at"|null,"capability_availability"|null}]}`。同一IDで単位が複数なら `units_seen` に全て列挙 |
-| `list_measurement_runs` | `vehicle_id`, `from`/`to`(任意), `limit: int=50`(≤200), `cursor` | `{"runs":[{"run_id","device_id","first_captured_at","last_captured_at","observation_count","segments":[{"segment_id","profile_revision_id","sensor_kind"}]}],"next_cursor"}` |
+| `list_parameters` | `vehicle_id`, `sensor_kind: str|null`, `include_synthetic=False`（v0.2） | `{"parameters":[{"parameter_id","name","unit","sensor_kind","profile_revision_ids":[...],"units_seen":[...],"last_captured_at"|null,"capability_availability"|null}]}`。同一IDで単位が複数なら `units_seen` に全て列挙 |
+| `list_measurement_runs` | `vehicle_id`, `from`/`to`(任意), `limit: int=50`(≤200), `cursor`, `include_synthetic=False`（v0.2） | `{"runs":[{"run_id","device_id","first_captured_at","last_captured_at","observation_count","segments":[{"segment_id","profile_revision_id","sensor_kind"}]}],"next_cursor"}` |
 | `query_telemetry` | [検索Schema](telemetry_query_v1.schema.json) のMVP部分: `vehicle_id`, `scope{run_ids,segment_ids,from,to}`, `select{parameter_ids(1〜50)}`, `filters{source_kinds,sensor_kinds}`, `include_synthetic`, `order{by:"captured_at",direction}`, `limit`(既定1000/最大5000), `cursor` | `{"columns","rows":[{"record_id","captured_at","received_at","run_id","segment_id","profile_revision_id","sequence",**Provenance,"values":{pid:ValueCell}}],"returned","limit","next_cursor","truncated","snapshot_reference","quality":{"contains_synthetic","unit_conflicts":[...]}}`。where AST・anchor は**MVP外（後続）**。受け取ったら `unsupported` を返す |
 | `get_telemetry_stats` | `query_telemetry` と同じ scope/select/filters（cursor/limit なし） | `{"stats":{pid:[{"unit","profile_revision_ids","count","min","max","mean","first_captured_at","last_captured_at"}]},"quality":{...}}`。**単位ごとに別グループ**（異単位を混ぜて集計しない） |
 
@@ -99,4 +99,5 @@
 
 | 日付 | 版 | 内容 |
 | --- | --- | --- |
+| 2026-12-20 | 0.2 | S2要望：`list_parameters`／`list_measurement_runs` に任意引数 `include_synthetic=False` を追加（後方互換。合成のみのrun/項目は既定で除外、明示時のみ返す） |
 | 2026-12-20 | 0.1 | 初版。配置、Principal、参照6関数、計画提案境界、migration番号、共有ファイル所有 |
