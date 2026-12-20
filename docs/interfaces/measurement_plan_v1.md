@@ -61,8 +61,9 @@ python -m product_v1.measurement.cli --operator NAME simulated-device --device-i
 
 - 承認は内容ハッシュ先頭12桁以上の復唱が必須。自然言語・AI提案のみでは承認されない。承認時に**最新能力で再検証**し、未検証項目は `--accept-unverified` を明示しない限り拒否。
 - 承認は1 revision に1回（DB 部分一意索引）。`v1_approval_scopes`（`allowed_actions={apply_measurement_plan}`、既定1時間・最大24時間）と `v1_plan_decisions`（追記専用）を同一トランザクションで作成し、task を `active`、同車両の旧 active task を `completed` にする（旧 lease は次の claim で `unknown`）。
-- `issue` は承認中の計画・同車両の失効していない端末にのみ、1端末1計画あたり未終結1件まで。`expires_at` は承認期限を超えない。
+- `issue` は承認中の計画・同車両の失効していない**模擬端末（`plan_delivery_mode='simulated'`）**にのみ、1端末1計画あたり未終結1件まで。`expires_at` は承認期限を超えない。
 - `revoke` は scope を失効し、queued は `cancelled`、leased は次の claim で `unknown`（実行有無を断定しない）。
+- CLI関数は役割を先に検証する（approver 以外には計画の存否を区別させない）。
 - 操作者名は `cli:<operator>` として `approved_by`/`decided_by` に記録。
 
 ## 4. 配送の最小拡張（wire v1 後方互換）
@@ -83,3 +84,6 @@ python -m product_v1.measurement.cli --operator NAME simulated-device --device-i
 - Android の表示 preset 遠隔変更: 既存 wire v1 に表示設定の概念がないため今回は扱わない（Issue 候補: 「Android 表示 preset の Server 配信契約」。計測計画 payload とは独立させる）。Android repo は未変更。
 - 参照（S2）との接続は統合後。現状 `quality` は `v1_values` を直接見る診断実装。
 - MCP ツール化は S3-B（`list_plannable_parameters` / `submit_plan_draft` / `get_plan_status` の薄い adapter）。
+- 既知の制約（P2、統括判断待ち）: 計測計画を承認すると同車両の旧 active task は `completed` になり、新 scope の `allowed_actions` は `apply_measurement_plan` のみのため、既存 `suspend_ai_changes` の配送経路はその車両で止まる。現状 suspend task を作る経路は試験のみ。
+- 運用注意: 失効・フラグ変更・上書きで `unknown` になった apply lease は、端末の遅延 report が来るまで同端末の以後の claim（suspend 含む）を止める（既存の「自動再実行しない」設計どおり）。
+- `simulated` は管理者が付けるラベルであり、実端末との区別を技術的に証明するものではない。実端末IDに付けない運用が前提（受入 runbook に記載が必要）。

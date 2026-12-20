@@ -225,6 +225,11 @@ def test_issue_requires_approval_device_scope_and_single_open_command(veh):
     assert code(approval.issue_apply_command, who, d["plan_revision_id"], veh["device"]) == "conflict"
     approve(veh, d)
     assert code(approval.issue_apply_command, who, d["plan_revision_id"], uuid4()) == "not_found"
+    # Not a simulated client -> refused at issue time (not only at claim).
+    assert code(approval.issue_apply_command, who, d["plan_revision_id"], veh["device"]) == "conflict"
+    approval.set_device_delivery_mode(veh["who"]("admin"), veh["device"], True)
+    # Non-approver gets forbidden for an unknown plan too (no existence oracle).
+    assert code(approval.approve_plan, veh["who"]("planner"), uuid4(), "0" * 12) == "forbidden"
     assert code(approval.issue_apply_command, veh["who"]("planner"), d["plan_revision_id"],
                 veh["device"]) == "forbidden"
     c = approval.issue_apply_command(who, d["plan_revision_id"], veh["device"])

@@ -41,6 +41,7 @@ def _plan_vehicle(db, plan_id):
 
 
 def _lock(db, plan_id, principal, role):
+    _actor(principal, role, None)       # role first: no existence oracle for non-approvers
     vid = _plan_vehicle(db, plan_id)
     actor = _actor(principal, role, vid)
     db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE", (vid,))
@@ -175,11 +176,16 @@ def issue_apply_command(principal: Principal, plan_revision_id, device_id,
         if state != "approved":
             raise PlanError("conflict", "Plan is not currently approved", {"state": state})
         approved = decided["approved"]
-        device = db.execute("""SELECT device_id FROM v1_devices
+        device = db.execute("""SELECT device_id,plan_delivery_mode FROM v1_devices
             WHERE device_id=%s AND vehicle_id=%s AND revoked_at IS NULL""",
                             (did, vid)).fetchone()
         if device is None:
             raise PlanError("not_found", "Device not found for this vehicle",
+                            {"field": "device_id"})
+        if device["plan_delivery_mode"] != "simulated":
+            # Never queue a plan for a non-mock device, even if it could only be
+            # delivered after someone later flips the mode.
+            raise PlanError("conflict", "Device is not a simulated plan-delivery client",
                             {"field": "device_id"})
         if expected is not None and not db.execute("""SELECT 1 FROM v1_profile_revisions
                 WHERE profile_revision_id=%s AND device_id=%s""", (expected, did)).fetchone():
@@ -224,6 +230,7 @@ def set_device_delivery_mode(principal: Principal, device_id, simulated: bool) -
 def show_plan(principal: Principal, plan_revision_id) -> dict:
     """Human-readable review data, including the hash prefix needed to approve."""
     pid = _uuid(plan_revision_id, "plan_revision_id")
+    _actor(principal, "approver", None)
     with _connect() as db:
         vid = _plan_vehicle(db, pid)
     _actor(principal, "approver", vid)
