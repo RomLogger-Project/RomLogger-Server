@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RomLogger Server–Agent API",
-    "version": "1.1.0-draft",
-    "description": "Product v1 API design contract. Documentation only (not proof of implementation/test). Event/gap may predate a segment and omit its ID; observation MUST specify one. See docs/interfaces/server_agent_wire_v1.md for semantics. 1.1.0 (#68): additive optional ProfileRevisionRequest.sensor_kind and observation source_kind device_sensor for GNSS/IMU; v1 legacy requests are unchanged."
+    "version": "1.2.0-draft",
+    "description": "Product v1 API design contract. Documentation only (not proof of implementation/test). Event/gap may predate a segment and omit its ID; observation MUST specify one. See docs/interfaces/server_agent_wire_v1.md for semantics. 1.1.0 (#68): additive optional ProfileRevisionRequest.sensor_kind and observation source_kind device_sensor for GNSS/IMU; v1 legacy requests are unchanged. 1.2.0 (#71): additive optional CommandLease.measurement_plan, present only when action=apply_measurement_plan; Server delivers that action only to simulated mock devices behind a disabled-by-default flag. Applied reports for that action must name a registered observed_profile_revision_id."
   },
   "servers": [
     {
@@ -768,6 +768,9 @@
           "lease_until": {
             "type": "string",
             "format": "date-time"
+          },
+          "measurement_plan": {
+            "$ref": "#/components/schemas/MeasurementPlanPayload"
           }
         }
       },
@@ -969,6 +972,94 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "MeasurementPlanPayload": {
+        "type": "object",
+        "description": "Immutable, human-approved measurement plan revision (docs/interfaces/measurement_plan_v1.md). Optional; only with action=apply_measurement_plan. Agents MUST still apply their own safety guards (parameter limit, rate guard, local user override).",
+        "required": [
+          "schema",
+          "plan_revision_id",
+          "content_hash",
+          "purpose",
+          "capability_snapshot_id",
+          "parameters"
+        ],
+        "properties": {
+          "schema": {
+            "type": "string",
+            "const": "romlogger.measurement_plan.v1"
+          },
+          "plan_revision_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "content_hash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "purpose": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "capability_snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "parameters": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "required": [
+                "parameter_id",
+                "name",
+                "unit",
+                "sensor_kind",
+                "rate_hz"
+              ],
+              "properties": {
+                "parameter_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "name": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "sensor_kind": {
+                  "type": "string",
+                  "enum": [
+                    "ecu",
+                    "gnss",
+                    "imu"
+                  ]
+                },
+                "rate_hz": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "exclusiveMinimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
           }
         }
       }

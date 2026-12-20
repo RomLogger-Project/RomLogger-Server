@@ -15,6 +15,19 @@
 ### Compatibility
 - migration なし（`0005_read_indexes` は不要と判断）。既存 ingest・PoC・受信契約・store.SCHEMA_VERSION は不変
 
+## [S3-C-71] 計測計画の作成・明示承認・模擬配送（2026-12-20、Draft PR／未マージ、base=`sprint/server-s2-s4`）
+
+### Added
+- `0006_measurement_plans`（子ブランチでは down_revision=0004、統合時に統括が連結）：`v1_measurement_plans`、`v1_plan_decisions`（追記専用）、`v1_devices.plan_delivery_mode`（`simulated`のみ）、計画revision不変トリガー
+- `product_v1/measurement/`：共有契約§4の3関数（`list_plannable_parameters`／`create_plan_draft`／`get_plan_status`）、`approval.py`（承認・却下・失効・発行、MCP非公開）、管理CLI `python -m product_v1.measurement.cli`、`MockPlanService`
+- claim/report 最小拡張：`apply_measurement_plan` を模擬端末＋`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true`＋人の承認ありの場合だけ配送、lease に任意`measurement_plan`、適用報告の観測profile必須
+- 試験 `tests/test_product_v1_measurement.py`、`tests/test_product_v1_measurement_delivery.py`（模擬端末一周、未承認・期限・別端末・過大・未知ID・再配送・再起動・失敗・旧版）
+
+### Compatibility
+- 既存 migration・PoC・既存 action の配送/報告は不変。`DELIVERABLE_ACTIONS` は `suspend_ai_changes` のみのまま
+- `store.SCHEMA_VERSION` と head 期待値（2試験）を 0006 に更新（子CI用。統合時に統括が 0007 等へ再調整）
+- OpenAPI 1.2.0-draft（追加のみ）、wire v1 §6 追記、[計測計画 v1](../docs/interfaces/measurement_plan_v1.md)
+
 ## [S1-68] GNSS/IMU optional observations（2026-12-19、Draft PR／未マージ）
 
 ### Added

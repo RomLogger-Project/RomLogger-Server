@@ -648,3 +648,11 @@ Agentは既存の未マージ[PR80](https://github.com/zawa356/RomRaider_agent/p
 - 実装：`0004_sensor_observations`、profile `sensor_kind`、観測 `source_kind=device_sensor`、固定項目・単位・範囲検証（[wire §4.5](interfaces/server_agent_wire_v1.md)、ADR-032）
 - 試験（クラウドセッションのローカルPostgreSQL 16.15）：product v1 全72件PASS（既存48＋#68 23＋契約drift 1）、旧PoC `test_x270_supervisor.py` 9件PASS、pin済みJava Agent→FastAPI→PG16 E2E PASS。GitHub ActionsのURLはPR本文に記録
 - 未実施：Android実機・実GNSS/IMU測定、実車、Docker smoke（ローカルはDocker不可、CIで確認）。#69検索、#70認証MCPは対象外
+
+## 2026-12-20 — S3-C / #71 計測計画の作成・承認・模擬配送（Draft PR、base=`sprint/server-s2-s4`、未マージ）
+
+- 実装: `product_v1/measurement/`、migration `0006_measurement_plans`、claim/report 最小拡張。仕様は [計測計画 v1](interfaces/measurement_plan_v1.md)。
+- 承認は管理CLIで内容ハッシュ復唱が必須。MCP から呼べるのは draft 作成・照会・能力一覧のみ（S3-B が adapter 化）。
+- 配送は模擬端末（`plan_delivery_mode='simulated'`）かつ既定無効フラグ有効時のみ。実車への動的適用は未解禁。
+- 試験: ローカル PG16 で product-v1 全試験 PASS（新規18件を含む）。GitHub Actions は PR 上で確認。
+- 未対応: 参照層（S2）との接続、Android 表示 preset 配信（Issue 候補）、実車適用。
