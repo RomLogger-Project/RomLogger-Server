@@ -2,10 +2,10 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 版 | 2026-12-20（S3-B）。[S3-A報告 §6](../research/2026-12-19_mcp_auth_spike.md) を製品実装向けに更新。2026-12-20 S5-C で公式資料との差異（管理者同意・ChatGPT画面・mock車両登録ほか）を反映 |
+| 版 | 2026-12-20（S3-B）。[S3-A報告 §6](../research/2026-12-19_mcp_auth_spike.md) を製品実装向けに更新。2026-12-20 S5-C で公式資料との差異（管理者同意・ChatGPT画面・合成車両の登録ほか）を反映 |
 | 一括依頼 | 実施時は [S5-C 受入シート](entra_chatgpt_acceptance_s5.md)（U0〜U4、D1〜D6 判定表）を使う。差異の根拠は [S5-C 調査](../research/2026-12-20_s5c_entra_chatgpt_official_diff.md) |
 | 状態 | すべて **NOT RUN / 人間の操作待ち**。AIは実テナント設定・公開配備・コネクタ追加を行わない |
-| 前提 | 合成データ（`MCP_BACKEND=mock`）または合成のみのDBで実施し、実車データで初回接続しない |
+| 前提 | 合成データだけを入れた新しい DB で実施し、実車データで初回接続しない（本番 compose は `MCP_BACKEND=product` 固定。S5-B 以降 `MCP_BACKEND=mock` は使わない） |
 
 実施順に並べる。各手順の結果（秘密を除く）を #70 に記録すると、S3-B の残ゲート判定と S4 最終受入に使える。
 
@@ -27,10 +27,10 @@
 
 1. 開発用サブドメイン（例 `mcp-dev.<自分のドメイン>`）の DNS を VPS に向ける。
 2. TLS入口に、そのホストの全パスを `127.0.0.1:18090` へ転送する設定を追加（[運用ガイド §1](product_mcp.md)）。既存PoCの `/mcp` 経路とは別ホストにする。S5 以降は指示書 §1 のとおり製品専用VMの独立した入口を使い、既存VPSの入口は変更しない（起動・入口は S5-B の製品専用手順に従う）。
-3. VPS の `.env` に [運用ガイド §3](product_mcp.md) の変数を設定（`MCP_BASE_URL=https://mcp-dev.<ドメイン>`、`MCP_AUTH_PROVIDER=entra`、初回は `MCP_BACKEND=mock`）。
-4. `python -m product_v1.migrate upgrade` → `docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d --build product-mcp`。
+3. `.env.production.example` を `.env.production`（chmod 600）にコピーし、A の3値と `MCP_BASE_URL=https://mcp-dev.<ドメイン>` ほかを設定（[本番運用の最小準備 §2・§3](production_readiness.md)）。`MCP_AUTH_PROVIDER=entra`／`MCP_BACKEND=product`／`MCP_GRANTS=db` は `compose.production.yaml` が固定する。
+4. `docker compose -f compose.production.yaml --env-file .env.production up -d --build`（db-setup が migrate→check→DBロール適用を行う。PoC の `compose.yaml` とは重ねない）。
 5. 外部から確認：`curl https://<host>/.well-known/oauth-authorization-server` の `issuer` が https で `S256` を含む、`POST https://<host>/mcp`（トークンなし）が 401（詳細は受入シート P1〜P5）。
-6. **合成車両の登録（S5-C 追加）**：`MCP_BACKEND=mock` の合成車両は DB に無く、そのままでは D2 の `grant-vehicle` が `unknown vehicle` になる。staging DB に `INSERT INTO v1_vehicles (vehicle_id, display_name) VALUES ('00000000-0000-4000-8000-0000000000a1', 'synthetic mock A1') ON CONFLICT DO NOTHING;` を実行する（`product_v1.admin` は端末トークンを発行するので使わない）。
+6. **合成車両と合成データ（S5-C 追加）**：`grant-vehicle` は DB に存在する車両しか受け付けない。owner 権限の `ops` プロファイルで、付与する車両A（`product_v1.admin` で登録→`scripts/acceptance/synthetic_client.py` で合成データ送信→端末トークン失効）と、付与しない車両B（車両行のみ INSERT）を用意する。コマンドは [受入シート U2-4](entra_chatgpt_acceptance_s5.md)。
 
 ## C. ChatGPT カスタムコネクタ（利用者）
 
@@ -42,7 +42,7 @@
 ## D. 付与と動作確認（利用者＋VPS管理者）
 
 1. ChatGPT 通常チャットで「get_my_access を呼んで」→ `subject` を控える（この時点では `granted: false`、他ツールは `forbidden`）。
-2. VPS で [運用ガイド §5](product_mcp.md) の CLI で reader（必要なら planner）と合成車両を付与。
+2. VPS で owner 接続の `mcp-admin`（`docker compose -f compose.production.yaml --env-file .env.production --profile ops run --rm mcp-admin …`、[production_readiness §2.1](production_readiness.md)）で reader（必要なら planner）と合成車両Aを付与。
 3. 確認項目（結果を記録）：
 
 | # | 確認 | 期待 |

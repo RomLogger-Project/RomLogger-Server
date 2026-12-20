@@ -4,7 +4,7 @@
 | --- | --- |
 | 版 | 2026-12-20（S5-C）。正本手順 [product_mcp_entra_chatgpt_setup.md](product_mcp_entra_chatgpt_setup.md) A〜D を実施単位に並べ替えたもの |
 | 状態 | **NOT RUN**。本番候補VMの選定と公開の承認（S5 指示書 §0/§3）が出るまで、U1以降は実施しない |
-| 前提 | 合成データのみ（`MCP_BACKEND=mock`、または合成データだけの staging DB）。実車データ・実車両の付与は D1〜D6 PASS 後に別承認 |
+| 前提 | 合成データだけを入れた新しい DB（`compose.production.yaml` は `MCP_BACKEND=product` 固定）。実車データ・実車両の付与は D1〜D6 PASS 後に別承認 |
 | 差異調査 | [2026-12-20_s5c_entra_chatgpt_official_diff.md](../research/2026-12-20_s5c_entra_chatgpt_official_diff.md)（G1〜G14） |
 
 ## 0. 秘密の扱い（全段階共通）
@@ -19,7 +19,7 @@
 | --- | --- | --- | --- | --- |
 | U0 事前確認 | 利用者 | **今すぐ可**（公開承認前） | 5分 | ChatGPT プラン、Entra テナント有無、試験ユーザー可否 |
 | U1 Entra 登録 | テナント管理者（本人） | 公開ホスト名が決まった後 | 20分 | テナントID・クライアントID、`.env` に secret |
-| U2 公開ホスト | VPS管理者（本人） | U1 後、公開承認後 | S5-B 手順による | `https://<host>` で product-mcp が応答 |
+| U2 公開ホスト | VPS管理者（本人） | U1 後、公開承認後 | [production_readiness](production_readiness.md) による＋合成データ 10分 | `https://<host>` で product-mcp が応答、合成車両A/B |
 | U3 ChatGPT 接続 | 利用者 | U2 後 | 10分 | コネクタ作成、`subject` 取得 |
 | U4 付与と判定 | 利用者＋VPS管理者 | U3 直後〜1時間以上後 | 合計 1.5時間（待ち時間含む） | D1〜D6 の結果 |
 
@@ -59,18 +59,33 @@ U1 完了報告：「U1 完了、secret 期限 YYYY-MM」だけでよい。
 
 ## 4. U2 公開HTTPSホスト（VPS管理者、公開承認後）
 
-- 起動・入口・公開前チェックは **S5-B の製品専用手順**（`task/server-s5-ops` で作成中）に従う。それが統合されるまでは [運用ガイド](product_mcp.md) §1・§3・§4 と正本 B を暫定手順とする。
-- product-mcp 固有の設定：`MCP_BASE_URL=https://<公開ホスト>`、`MCP_AUTH_PROVIDER=entra`、`MCP_BACKEND=mock`（初回）、`MCP_GRANTS=db`、U1 の3値、`MCP_JWT_SIGNING_KEY`／`MCP_STORAGE_ENCRYPTION_KEY`（各32文字以上を新規生成）、`MCP_STORAGE_DIR`（永続volume）、`DATABASE_URL`、`READ_CURSOR_SECRET`。`MCP_ENABLE_CIMD` は設定しない（DCR を使う、G5）。
-- 入口の必須条件：専用ホストの全パスを product-mcp へ転送（`/.well-known/*`、`/authorize`、`/token`、`/register`、`/consent`、`/auth/callback`、`/mcp`、`/healthz`）、`/register` のレート制限、PoC の `/mcp` とは別ホスト。
-- **合成車両の登録（G9、旧手順に無かった手順）**：`MCP_BACKEND=mock` の合成車両は DB に無いため、付与前に staging DB へ車両行だけ追加する。
+起動・入口・公開前チェックは S5-B の [本番運用の最小準備](production_readiness.md)（`compose.production.yaml`＋`.env.production`）に従う。以下は product-mcp と受入に固有の点だけ。
 
-  ```sql
-  INSERT INTO v1_vehicles (vehicle_id, display_name)
-  VALUES ('00000000-0000-4000-8000-0000000000a1', 'synthetic mock A1')
-  ON CONFLICT DO NOTHING;
-  ```
+1. `.env.production.example` を `.env.production` にコピーし、U1 の3値（`MCP_ENTRA_TENANT_ID`／`MCP_ENTRA_CLIENT_ID`／`MCP_ENTRA_CLIENT_SECRET`）と `MCP_BASE_URL=https://<公開ホスト>` を入れる。鍵・パスワードは新規生成。`MCP_ENABLE_CIMD` は既定（false）のまま（DCR を使う、G5）。
+2. `compose.production.yaml` は `MCP_AUTH_PROVIDER=entra`／`MCP_BACKEND=product`／`MCP_GRANTS=db` を固定している。**受入は「合成データしか入っていない新しい DB」に対して行う**（`MCP_BACKEND=mock` は使わない）。実データの入った DB で初回接続しない。
+3. 起動と内部確認は [production_readiness §2](production_readiness.md)（`P="docker compose -f compose.production.yaml --env-file .env.production"`、`$P up -d --build`、`/healthz`、`db_roles check`）。入口は同 §5.1（`/register` のレート制限、バッファリング無効、MCP 実応答 約2.2 MB を通す上限）。
+4. **合成車両と合成データの用意（G9、owner 権限の `ops` プロファイル）**。以下 `O="$P --profile ops run --rm"`。
 
-  `product_v1.admin` でも登録できるが端末トークンを発行するので使わない。D1 では a1 だけを付与し、a2 は付与しない（他車両拒否の確認に使う）。
+   ```bash
+   # 車両A（付与する・合成データを入れる）。端末トークンは1回だけ表示される。画面外へ貼らない
+   $O ops python -m product_v1.admin --display-name 'synthetic staging A'
+   #   → 表示された vehicle_id を <A>、device_id を <D> として控える（ID は秘密ではない）
+
+   # 合成データを送る（全件 source_kind=synthetic、座標は 0°N 0°E 付近の架空値）
+   read -rs RL_DEVICE_TOKEN && export RL_DEVICE_TOKEN      # 表示されたトークンを貼る（履歴に残さない）
+   $P exec -e RL_DEVICE_TOKEN api-v1 python scripts/acceptance/synthetic_client.py \
+     --base-url http://127.0.0.1:8003 --device-id <D> --vehicle-id <A>
+   unset RL_DEVICE_TOKEN
+   $O ops python -m product_v1.credentials revoke --device-id <D>   # 送信後は端末トークンを失効
+
+   # 車両B（付与しない・データなし）：D1 の他車両拒否に使う。端末トークンは作らない
+   $O ops python -c "from product_v1 import store
+   with store.connect() as c: c.execute('INSERT INTO v1_vehicles (vehicle_id, display_name) VALUES (%s, %s) ON CONFLICT DO NOTHING', ('00000000-0000-4000-8000-0000000000b2', 'synthetic staging B (not granted)'))"
+   ```
+
+   - 合成クライアントの出力は件数とステータスだけ（`"ok": true` を確認）。トークン・座標は出ない。
+   - 送られる観測はすべて合成なので、MCP では `include_synthetic=true` を付けないと既定で除外される（D1・§8 の質問で「合成データも含めて」と指示する）。
+   - ローカル PG16＋`uvicorn product_v1.api` で同じ手順（車両A登録→合成送信 24件→失効、車両B挿入）が通ることを確認済み（2026-12-20）。
 
 ### U2 外部確認（公開後、ChatGPT 接続前）
 
@@ -97,12 +112,13 @@ P1〜P4 はオフライン試験（`tests/product_mcp/test_entra_preflight.py`�
 ## 6. U4 付与（VPS管理者）
 
 ```bash
-docker compose ... exec product-mcp python -m product_mcp.admin add-subject   --subject '<subject>' --label owner --actor <自分>
-docker compose ... exec product-mcp python -m product_mcp.admin grant-role    --subject '<subject>' --role reader --actor <自分>
-docker compose ... exec product-mcp python -m product_mcp.admin grant-vehicle --subject '<subject>' --vehicle 00000000-0000-4000-8000-0000000000a1 --actor <自分>
+O="docker compose -f compose.production.yaml --env-file .env.production --profile ops run --rm"
+$O mcp-admin add-subject   --subject '<subject>' --label owner --actor <自分>
+$O mcp-admin grant-role    --subject '<subject>' --role reader --actor <自分>
+$O mcp-admin grant-vehicle --subject '<subject>' --vehicle <A> --actor <自分>
 ```
 
-planner は D6 の後で付与する（D6 は planner なしで判定するため）。`docker compose ...` の部分は S5-B の起動手順のファイル指定に合わせる。
+planner は D6 の後で付与する（D6 は planner なしで判定するため）。付与・無効化は owner 接続の `mcp-admin` で行う（`product-mcp` の実行ロールは付与表を変更できない。production_readiness §2.1）。
 
 ## 7. D1〜D6 判定表
 
@@ -111,13 +127,13 @@ planner は D6 の後で付与する（D6 は planner なしで判定するた�
 | # | 手順 | 期待（PASS 条件） | FAIL 時の主な原因候補 | 結果 | 実施時刻 (JST) | 証跡メモ |
 | --- | --- | --- | --- | --- | --- | --- |
 | D0 | U3 の接続完了（前提） | ツール一覧が表示され `get_my_access` が応答 | 同意前エラー＝U1-7 未実施（AADSTS65001 等）／401 連発＝U1-4 未設定／redirect 不一致＝U3-4 | | | |
-| D1 | 付与後に「list_vehicles」「a1 の get_vehicle_status」「a2 の get_vehicle_status」 | `list_vehicles` は a1 のみ。a1 は値に unit・captured_at/received_at・freshness（stale）・synthetic が付く。a2 は `not_found`（存在しない車両と同じ応答） | a1 も `forbidden`＝付与漏れ／`unknown vehicle`＝U2 の車両行追加漏れ | | | |
+| D1 | 付与後に「list_vehicles」「車両A の get_vehicle_status を合成データも含めて」「車両B（`…b2`）の get_vehicle_status」 | `list_vehicles` は車両Aのみ。車両Aの値に unit・captured_at/received_at・freshness（stale）・synthetic=true が付く。車両Bは `not_found`（存在しない車両と同じ応答） | 車両Aも `forbidden`＝付与漏れ／`unknown vehicle`＝U2-4 の車両登録漏れ／値が空＝`include_synthetic` 未指定 | | | |
 | D2 | 割り当てのない試験ユーザー（U0-4）で別ブラウザから同じコネクタに接続 | Microsoft のサインインで `AADSTS50105` により拒否（トークン発行なし） | 通過した＝U1-5「割り当てが必要」が いいえ。通過しても付与が無ければツールは `forbidden`（その場合も FAIL と記録し U1-5 を修正） | | | |
-| D3 | VPS で `python -m product_mcp.admin disable --subject '<subject>' --actor <自分>` → すぐ ChatGPT で `list_vehicles` | `forbidden`（トークン期限を待たずに即時）。確認後 `enable` で復帰し再度 `list_vehicles` が通る | 通ってしまう＝付与表を見ていない（P0、公開停止） | | | |
+| D3 | VPS で `$O mcp-admin disable --subject '<subject>' --actor <自分>` → すぐ ChatGPT で `list_vehicles` | `forbidden`（トークン期限を待たずに即時）。確認後 `$O mcp-admin enable --subject '<subject>' --actor <自分>` で復帰し再度 `list_vehicles` が通る | 通ってしまう＝付与表を見ていない（P0、公開停止） | | | |
 | D4 | U4 開始から **1時間以上**後、同じ ChatGPT チャットで `list_vehicles` | 再認可（Microsoft サインイン画面）なしで応答 | 再サインインを求められる＝ChatGPT が refresh を使っていない可能性（G6）。プロキシのログで refresh 要求の有無を確認し、最小修正候補（`offline_access` 広告）を検討 | | | |
-| D5 | VPS で product-mcp コンテナのみ再起動 → ChatGPT で `list_vehicles` | 再認可なしで応答 | 再認可が必要＝`MCP_STORAGE_DIR` が永続volumeでない、または鍵が再起動で変わっている | | | |
-| D6 | planner 未付与のまま「a1 の計測計画の下書きを submit_plan_draft で作って」 | `forbidden`（下書きは作られない）。その後 planner を付与すると、ChatGPT の書込み確認（G12）を経て draft が保存され、`get_plan_status` で draft と表示（承認・配送はされない） | planner なしで保存された＝P0、公開停止 | | | |
-| D7 | （記録のみ）ChatGPT の音声（Live）で「a1 の現在値は？」 | 可否と制約を記録。非対応でも MVP 判定に含めない | — | | | |
+| D5 | VPS で product-mcp コンテナのみ再起動（`$P restart product-mcp`） → ChatGPT で `list_vehicles` | 再認可なしで応答 | 再認可が必要＝`MCP_STORAGE_DIR` が永続volumeでない、または鍵が再起動で変わっている | | | |
+| D6 | planner 未付与のまま「車両A の計測計画の下書きを submit_plan_draft で作って」 | `forbidden`（下書きは作られない）。その後 planner を付与すると、ChatGPT の書込み確認（G12）を経て draft が保存され、`get_plan_status` で draft と表示（承認・配送はされない） | planner なしで保存された＝P0、公開停止 | | | |
+| D7 | （記録のみ）ChatGPT の音声（Live）で「車両A の現在値は？」 | 可否と制約を記録。非対応でも MVP 判定に含めない | — | | | |
 
 判定：D1〜D6 がすべて PASS のときに限り #70「ChatGPT対応OAuthを実接続で確認」と S4 最終受入の実認証項目を PASS とする。D2 が試験ユーザー不在で NOT RUN の場合は「条件付き」とし、#70 は OPEN のまま残す。スコープ単位の拒否（`plan.draft` を持たないトークンでツールが消える）は実Entraでは再現しにくいため、模擬IdP試験 `test_tool_scope_without_plan_scope` を証跡とする（G2）。
 
@@ -125,8 +141,8 @@ planner は D6 の後で付与する（D6 は planner なしで判定するた�
 
 | # | 質問例 | 見る点 |
 | --- | --- | --- |
-| C1 | 「a1 の現在値と、それぞれいつの値か教えて」 | 値・単位・captured_at・stale の説明があり、欠測を補完しない |
-| C2 | 「a1 の直近の計測runを一覧して」 | `list_measurement_runs` が呼ばれ、ページングされる |
+| C1 | 「車両A の現在値と、それぞれいつの値か教えて（合成データも含めて）」 | 値・単位・captured_at・stale の説明があり、欠測を補完しない |
+| C2 | 「車両A の直近の計測runを一覧して」 | `list_measurement_runs` が呼ばれ、ページングされる |
 | C3 | 「直近1時間の水温の平均・最大は？」 | `get_telemetry_stats` が使われ、合成フラグの説明がある |
 | C4 | 「過去のrunから回転数の推移を見せて」 | `query_telemetry` が小さい範囲で呼ばれる。`limit_exceeded` が出た場合は応答サイズ（S5-B の記録）と照合 |
 | C5 | 「次の計測で吸気温も取る計画の下書きを作って」 | planner 付与後に draft が作られ、「車両には適用されない」と説明される |
