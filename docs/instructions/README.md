@@ -27,3 +27,4 @@ Claude Code / Codex 等に渡す実装・研究指示書をこのディレクト
 | [端末簡易ペアリング](2026-12-20_pairing_enrollment.md) | #101 | 実装・契約照合 |
 | [専用本番VPS構築（公開前）](2026-12-20_PROD_vps_deployment.md) | #70 / #72 / #101 / #91 | VPS非公開構築・受入・引継ぎ |
 | [本番MCP：ChatGPT / Claude共通接続](2026-12-20_PROD_mcp_multi_client.md) | #70 / #72 | VPS構築追補・認証設定 |
+| [S6: Server MVP ドキュメント最新化](2026-12-20_S6_documentation_refresh.md) | #119 / #74 / #70 / #72 | 文書整理・MVP引継ぎ |
