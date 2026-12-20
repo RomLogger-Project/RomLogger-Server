@@ -1,0 +1,77 @@
+# Rendered by the nginx image entrypoint (envsubst of the defined variables only).
+# Host-based routing on one loopback port; cloudflared forwards both public hostnames here.
+
+limit_req_zone $binary_remote_addr zone=mcp_register:10m rate=${REGISTER_RATE};
+
+# Unknown Host: close the connection without a response.
+server {
+    listen 127.0.0.1:${INGRESS_PORT} default_server;
+    server_name _;
+    return 444;
+}
+
+# Device API host: only /api/agent/v1/ and /health.
+server {
+    listen 127.0.0.1:${INGRESS_PORT};
+    server_name ${API_HOST};
+    client_max_body_size 1m;          # API itself caps telemetry batches at 512 KiB
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;   # overwrite, never append client input
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_read_timeout 60s;
+
+    location /api/agent/v1/ {
+        proxy_pass http://127.0.0.1:${API_UPSTREAM_PORT};
+    }
+    location = /health {
+        proxy_pass http://127.0.0.1:${API_UPSTREAM_PORT};
+    }
+    location / {
+        return 404;
+    }
+}
+
+# Product MCP host: OAuth metadata/authorize/token/register/callback/consent, /mcp, /healthz.
+server {
+    listen 127.0.0.1:${INGRESS_PORT};
+    server_name ${MCP_HOST};
+    client_max_body_size 1m;
+    # Error lines can contain the request line with OAuth query strings (code/state), e.g.
+    # on upstream failure or rate limiting: keep only critical messages for this host.
+    error_log stderr crit;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+
+    location = /register {
+        limit_req zone=mcp_register burst=${REGISTER_BURST} nodelay;
+        proxy_pass http://127.0.0.1:${MCP_UPSTREAM_PORT};
+    }
+    location ~ ^/(authorize|auth/callback|consent|token)$ {
+        proxy_pass http://127.0.0.1:${MCP_UPSTREAM_PORT};
+    }
+    location ~ ^/\.well-known/(oauth-authorization-server|oauth-protected-resource/mcp)$ {
+        proxy_pass http://127.0.0.1:${MCP_UPSTREAM_PORT};
+    }
+    location = /mcp {
+        # Streamable HTTP / SSE: no buffering, long reads. Responses reach ~2.2 MB (§6).
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_request_buffering off;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_pass http://127.0.0.1:${MCP_UPSTREAM_PORT};
+    }
+    location = /healthz {
+        proxy_pass http://127.0.0.1:${MCP_UPSTREAM_PORT};
+    }
+    location / {
+        return 404;
+    }
+}

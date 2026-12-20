@@ -1,0 +1,69 @@
+# RomLogger 入口（nginx ＋ Cloudflare Tunnel）
+
+製品 Compose（`compose.production.yaml`）とは独立した入口。要件は [production_readiness §5.1](../../docs/ops/production_readiness.md)。
+**公開・トンネル作成・DNS 変更はオーナーの承認後**。それまでは nginx をローカル試験でのみ起動する。
+
+## 構成
+
+```
+ChatGPT / 車載端末 ──HTTPS──▶ Cloudflare edge（TLS終端・CF-Connecting-IP を上書き）
+        ▲ 外向き接続のみ
+   cloudflared（host network、metrics 127.0.0.1:20241）
+        │ http://127.0.0.1:18080（Host ヘッダーで振り分け）
+   nginx（host network、127.0.0.1:18080 のみ listen）
+        ├─ API ホスト: /api/agent/v1/ と /health → 127.0.0.1:18083（api-v1）
+        └─ MCP ホスト: /.well-known/oauth-authorization-server, /.well-known/oauth-protected-resource/mcp,
+                       /authorize, /token, /register(429制限), /auth/callback, /consent, /mcp, /healthz → 127.0.0.1:18090
+```
+
+- 未知の Host は 444（応答なしで切断）、各ホストの許可外パスは 404。DB・Docker socket・ADB・PoC は経路に無い。
+- アクセスログは path-only（`$uri`、クエリ・ヘッダー・本文なし）を stdout へ、json-file で 10 MB×5 にローテーション。MCP ホストのエラーログは `crit` のみ（上流障害時のエラー行に OAuth の code/state を含むクエリが出るため）。
+- `/register` は `CF-Connecting-IP` 単位で `1r/m`・burst 5。信頼するのは loopback（cloudflared）からのヘッダーだけ。ヘッダーが無ければ全件 127.0.0.1 の同じ枠（厳しい側）。
+- `/mcp` はバッファリング無効、読み取り/送信タイムアウト 300 秒。応答サイズ（最大約 2.2 MB）の上限なし。
+- `X-Forwarded-For` は `$remote_addr` で上書き（クライアント入力を連結しない）。#103 の `ROMLOGGER_TRUSTED_PROXIES` は 127.0.0.1 ではなく、api-v1 から見た接続元＝製品 Compose ネットワークの bridge gateway（`docker network inspect romlogger-prod_default` の Gateway）/32。ペアリングを有効化するときに設定する。
+
+## ローカル試験（公開なし）
+
+```bash
+WORK=<作業用ディレクトリ> ROMLOGGER_DIR=<compose.production.yaml と .env.production のあるディレクトリ> \
+COMPOSE_PROJECT_NAME=<製品の project 名> API_UPSTREAM_PORT=<api port> MCP_UPSTREAM_PORT=<mcp port> \
+bash deploy/ingress/local_ingress_test.sh
+```
+
+nginx -t、loopback バインド、Host 別振り分け、未認証 401、許可外 404、`/register` 429、別IPの非制限、ストリーミング（初回バイトが即時・3 MiB 通過）、ローカル TLS スタブ経由の `check_ingress_log.sh`、偽装 `CF-Connecting-IP` の無効化（エッジ相当が上書き）、上流障害時のエラーログを確認する。TLS スタブはローカルの代用であり、**実入口の検査（公開前チェック #16）の代わりにはならない**。
+
+## 本番起動（オーナー承認後）
+
+1. 配備用 clone（固定 SHA、`umask 022` で clone。`077` だとコンテナの非 root ユーザーがコードを読めず起動しない）で：
+   ```bash
+   cd deploy/ingress
+   cp .env.ingress.example .env.ingress && chmod 600 .env.ingress   # API_HOST / MCP_HOST を確定値に
+   docker compose -f compose.ingress.yaml --env-file .env.ingress up -d nginx
+   ```
+2. Cloudflare（オーナー操作、画面名は 2026-12 時点の公式手順 [Create a tunnel (dashboard)](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/get-started/create-remote-tunnel/)）：Networking → Tunnels で **named tunnel（remotely-managed）を作成**。Routes タブで published application route を2つ（追加すると `<UUID>.cfargotunnel.com` への CNAME が自動作成される＝この時点で公開）：
+   - `<API ホスト>` → Service `HTTP` `127.0.0.1:18080`
+   - `<MCP ホスト>` → Service `HTTP` `127.0.0.1:18080`
+   - それ以外は catch-all `http_status:404`（ダッシュボード既定）
+   - ルートは**cloudflared 起動前**に確定する（起動＝公開）。VPS から Cloudflare への外向き 7844 が必要（受信ポートは開けない）。
+   - 両ホストとも：キャッシュをバイパス（Cache Rule で「Bypass cache」）、Cloudflare Access／対話型 Challenge／Bot Fight Mode を**かけない**（ChatGPT と車載端末は非対話）。Always Use HTTPS は有効。
+3. トークン：ダッシュボードに表示されるトークンを**VPS の端末で直接**ファイルへ書く（チャット・履歴・ログに出さない）：
+   ```bash
+   install -m 600 /dev/null <トークンファイル>
+   read -rs T && printf '%s' "$T" > <トークンファイル> && unset T
+   ```
+   `.env.ingress` に `TUNNEL_TOKEN_FILE=<トークンファイル>`、`CLOUDFLARED_UID=$(id -u)`、`CLOUDFLARED_GID=$(id -g)` を書く。
+4. 起動：`docker compose -f compose.ingress.yaml --env-file .env.ingress --profile tunnel up -d cloudflared`
+5. 公開直後に [production_readiness §5](../../docs/ops/production_readiness.md) の #5〜#10・#16 を実 HTTPS 経路で確認（`check_ingress_log.sh` は nginx ログを `docker compose logs nginx` でファイルに取り、cloudflared のログも対象に含める）。偽装した `CF-Connecting-IP` を付けた `/register` 連打で 429 になること（エッジが上書きすること）も実経路で確認する。
+
+### 実経路ゲートの判定（偽 PASS 防止）
+
+`check_ingress_log.sh` は HTTP 応答があれば「到達」とみなすため、Cloudflare の Challenge・429・5xx・エッジのエラーページで止まっても exit 0 になりうる。実経路では次をすべて満たしたときだけ PASS とする（どれか欠ければ BLOCKED）：
+
+1. `https://<MCPホスト>/healthz` が 200 で、本文が product-mcp のもの（Cloudflare の HTML ではない）。応答ヘッダーに `cf-mitigated` が無い。
+2. 検査時間内の nginx アクセスログ（`docker compose -f compose.ingress.yaml --env-file .env.ingress logs --since 10m nginx`）に、MCP ホストの `/auth/callback`・`/authorize`・`/consent`・`/mcp`・`/token`・`/register` の各行がある＝全リクエストが nginx まで届いた。
+3. 各パスの状態が製品側の拒否であること：`/auth/callback` は 400（合成 state は未知の transaction）、他は製品が返す 4xx（`/register` は 429 でないこと）。同じ合成リクエストをローカル（`http://127.0.0.1:18080` に Host ヘッダー付き）でも送り、状態コードが実経路と一致すること。Cloudflare 由来の 403/429/5xx が混じれば BLOCKED。
+4. product-mcp ログに `IdP callback with invalid transaction ID: <redacted>` が出ており（callback が製品に届いた証拠）、マーカーが無い。cloudflared のログ（loglevel info）にもマーカーが無い。
+
+ローカル試験（`local_ingress_test.sh`）の PASS は入口設定の確認であり、この実経路ゲートの代わりにはならない。
+
+停止（公開を止める）：`docker compose -f compose.ingress.yaml --env-file .env.ingress --profile tunnel stop cloudflared`。トンネル自体の削除・DNS の削除はダッシュボードで行う。
