@@ -12,7 +12,7 @@ main: `40058fd`（#88 統合後。当初 `a38ec19`）
 | ID | 担当 | 実行場所 | branch | base | HEAD | PR | 受入 | 状態 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | INT | 統括スレッド | Cloud | `sprint/server-s5-readiness` | #88 `84ae580` | （本コミット） | — | 台帳・統合・最終Draft PR | WIP |
-| S5-A | 子スレッド | Lab（Remote Control） | `task/server-s5-lab-smoke` | `sprint/server-s5-readiness` | — | — | 隔離smoke・backup/restore・再起動保持・容量実測・Android wire照合 | WIP |
+| S5-A | 子スレッド | Lab（Remote Control） | `task/server-s5-lab-smoke` | `1b453dc` | `2a7e4a0` | #107 | 隔離smoke・backup/restore・再起動保持・容量実測・Android wire照合 | PASS（統合済み、検証SHA 1b453dc、[証跡](../handoff/s5a_lab_smoke_evidence.md)）。受入 32 PASS、tests/ 189 PASS・3 FAIL（test_oauth_flow のトークン寿命4秒に対する試験側タイミング依存、単独PASS → #108）。実機Android・HTTPS入口・MCPセッション再起動保持 NOT RUN |
 | S5-B | 子スレッド | Cloud | `task/server-s5-ops` | `96601fe` | `d9dbd27` | #98 | 製品専用起動手順・env許可リスト・公開前チェック・DBロール・バックアップ/監視手順 | PASS（統合済み、ローカルPG16 204 passed、CI 10 check 成功 incl. production-compose）。P2 追補 #100 統合済み。オーナーレビュー P1 2件＋P2 1件を #105 で修正・統合済み |
 | S5-C | 子スレッド | Cloud | `task/server-s5-entra` | `96601fe` | `0689115` | #97 | Entra/ChatGPT A〜D のユーザー操作整理・公式手順との差異・D1〜D6 | PASS（統合済み、tests/product_mcp 50 passed・CI 4 job 成功）。実Entra/ChatGPT は NOT RUN（公開承認待ち）。U0 回答済み（ChatGPT Plus、PoCでカスタムMCP登録成功） |
 | S5-D | 子スレッド | Cloud | `task/server-s5-data-design` | `96601fe` | `c6732dc` | #90 | データ活用の次期設計・Issue案のみ | PASS（統合済み、文書のみ・試験 NOT RUN）。起票 #91〜#95、Android#23（#96 で追記） |
@@ -26,6 +26,7 @@ main: `40058fd`（#88 統合後。当初 `a38ec19`）
 | 2026-12-20 | 統合ブランチ作成（#88 HEAD 起点、暫定）、本台帳追加 | `96601fe` | 文書のみ。#88 CI 全11 job 成功（#88 側記録） |
 | 2026-12-20 | #96 S5-D Issue番号追記 | `9f6d845` | NOT RUN（文書のみ） |
 | 2026-12-20 | #97 S5-C 統合（受入シート U0〜U4/D1〜D6、差異 G1〜G14、setup.md 管理者同意・mock車両登録、preflight試験） | `6644fa1` | tests/product_mcp 50 passed（S5-C、PG16）、CI 4 job 成功 @0689115 |
+| 2026-12-20 | #107 S5-A Lab 証跡統合、production_readiness に `--profile ops build` 注記（Lab 指摘） | （本コミット） | Lab @1b453dc：受入 32 PASS、compose.production 起動・env許可リスト・DBロール・401/403・backup→restore 一致・再起動保持 PASS |
 | 2026-12-20 | #105 S5-B 公開前P1（MCPホストのアクセスログ path-only 要件＋check_ingress_log.sh、backup 暗号化必須で鍵未設定は fail closed）＋P2（db_roles check を全表・全列の実効権限へ） | — | CI 10 job 成功 @defabd2、ローカル受入 43 passed（S5-B） |
 | 2026-12-20 | main `40058fd`（#88 統合、#101 指示書）を取り込み。以後の基準は最終 main | （本コミットの親） | push CI で確認 |
 | 2026-12-20 | #104 S5-C P2 追補（オーナーレビュー：受入シート §8・D6・U2 を合成データの期間/項目へ、include_synthetic 明示） | — | CI 成功 @524b2d0（文書のみ） |
@@ -41,16 +42,19 @@ main: `40058fd`（#88 統合後。当初 `a38ec19`）
 | --- | --- | --- |
 | PR #88 レビュー・main統合 | オーナー/ChatGPT | PASS（2026-12-20 main `40058fd` に統合） |
 | OAuth 情報が入口ログに残らない（#105、production_readiness §5 #16） | S5-B（手順・検査スクリプト） | スクリプト PASS／入口 NOT RUN → 公開 BLOCKED 要因 |
-| HTTPS・未認証401・別車両拒否・OAuth redirect/scope・DCR rate limit・実バインド・PoC非公開 | S5-B（手順）/S5-A（Lab再現） | NOT RUN |
-| backup→別DB restore・再起動保持 | S5-B（CI production-compose で PASS）/S5-A（Lab） | CI PASS、Lab NOT RUN |
-| 容量目安（1日/1か月概算） | S5-A | NOT RUN |
+| 未認証401・別車両拒否・実バインド・PoC非公開 | S5-B（CI）/S5-A（Lab） | PASS |
+| HTTPS・OAuth redirect/scope の実入口・DCR rate limit | 入口構築後 | NOT RUN → 公開 BLOCKED 要因 |
+| backup→別DB restore・再起動保持 | S5-B（CI）/S5-A（Lab） | CI PASS、Lab PASS（@1b453dc。暗号化必須化 #105 は Lab 後の統合のため CI のみで確認） |
+| 容量目安（1日/1か月概算） | S5-A | PASS（合成 16 rec/s 相当：DB 約135 MB/記録1時間 → 1日1時間で約4.1 GB/月、待機メモリ約0.16 GiB。外挿に注意、証跡 §4） |
 | MCP位置情報の既定（S5-D D-1）：実GNSSを ChatGPT 接続へ付与する前に方針決定・実装 | オーナー判断→#91 | 未決（合成データ受入の阻害ではない） |
 | 本番候補VMの選定・公開許可 | ユーザー | 未依頼（A/B完了後に依頼） |
 | 実Entra/ChatGPT A〜D（D1〜D6） | S5-C＋ユーザー操作 | BLOCKED（公開承認待ち）。#70/#72 OPEN |
 
 ## 後続候補（非ブロッキング）
 
-- #88 最終再レビュー残余：read_model `_WINDOW` が `captured_at >= since` のみで上限が無く、未来時刻が短期統計に残り得る。運転中音声受入の前に now＋許容差で除外するか不確かさを明示（最終PR時に Issue 化）。
+- #88 最終再レビュー残余：read_model `_WINDOW` が `captured_at >= since` のみで上限が無く、未来時刻が短期統計に残り得る。運転中音声受入の前に now＋許容差で除外するか不確かさを明示 → #109。
+- test_oauth_flow のタイミング依存（S5-A Lab で3件 FAIL、単独 PASS）→ #108（P3）。
+- Android wire 差分（恒久409の無限再試行、claim 停止スイッチ）→ RomLogger_AndroidApp#36（P2）。位置送信トグルは Android S3 統合（#35）で入る見込み、実位置送信試験の前提。
 
 ## 他タスクとの調整
 

@@ -29,6 +29,7 @@ python3 -c "import secrets;print(secrets.token_urlsafe(48))"
 P="docker compose -f compose.production.yaml --env-file .env.production"
 $P config -q                       # 検証のみ。`config` を表示しない（秘密が展開されるため）
 $P up -d --build                   # db → db-setup（migrate→check→roles apply）→ api-v1 / product-mcp
+$P --profile ops build             # ops / mcp-admin（profile ops）のイメージは up --build では再ビルドされない。更新後は必ず実行（古いイメージだと db_roles check が誤って mismatch になる。S5-A Lab で確認）
 curl -fsS http://127.0.0.1:18083/health
 curl -fsS http://127.0.0.1:18090/healthz
 $P --profile ops run --rm ops python -m product_v1.db_roles check
