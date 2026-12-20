@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 対象 | `product_v1`（製品 Agent API）、製品MCP（`product_mcp/`、[製品MCP運用ガイド](product_mcp.md)）、PostgreSQL 16 |
-| 状態 | **v0.2（2026-12-20、S4-final）**。使い捨て PostgreSQL 16 と CI の使い捨て Compose でのみ確認。実VPS・本番DB・公開DNS/TLSでは未実施 |
+| 状態 | **v0.2（2026-12-20、S4-final）**。使い捨て PostgreSQL 16 と CI の使い捨て Compose で確認した**ローカル・開発用**の手順。本番（`compose.production.yaml`）は [本番運用の最小準備](production_readiness.md) と [入口 README](../../deploy/ingress/README.md) を使う |
 | 関連 | **本番は [本番運用の最小準備](production_readiness.md)（製品専用 `compose.production.yaml`、DBロール分離、公開前チェックリスト）を正本とする**。[受入手順](acceptance_s4.md)、[製品README](../../product_v1/README.md)、[運用詳細設計](../operations_detailed_design.md)、[共有契約](../interfaces/server_s2_s4_shared_contracts.md) |
 
 この手順は**合成データの使い捨て環境**で検証したものです。本番に適用する場合は、別途ユーザーの承認を得てから、同じ手順をまず使い捨て環境で再現してください。

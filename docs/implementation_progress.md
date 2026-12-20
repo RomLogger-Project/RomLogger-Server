@@ -1,5 +1,7 @@
 # RomLogger 実装進捗・変更履歴（正本）
 
+> **2026-12-20 注記（S6）**：下の「開発ロードマップとゲート」の Phase 表は 2026-10 時点の記録で、Phase 4（本番MCP認証）などの「未着手」表記は当時のものです。Server MVP（2026-12）の現況は [Server MVP 現況と引継ぎ](server_mvp_status.md) を参照してください。過去の記録は書き換えていません。
+
 このファイルは**GitのコミットとPRに結び付ける作業台帳**。要件や設計の正本は[設計文書一覧](README.md)とし、ここでは「どこまで実装したか、何を試験し、何が未実装か」を管理する。
 
 ## 運用規則
@@ -53,6 +55,13 @@
 | 5–6 | 安全Supervisor・数値監視・解析履歴 | 未着手 | [Issue #10](https://github.com/zawa356/RomRaiderServer/issues/10) |
 
 ## 変更履歴
+
+### 2026-12-20 — S6：Server MVP ドキュメント最新化（#119、PR #120）
+
+- ルート README を製品 v1 の入口に更新し、旧PoC の説明を [docs/legacy/poc_readme.md](legacy/poc_readme.md) へ移動（内容は保存）。docs/README.md を用途別インデックスに再構成。
+- [Server MVP 現況と引継ぎ](server_mvp_status.md) を追加（機能別の PASS／NOT RUN、#118 との照合、残課題、Issue Close 候補）。
+- Entra／ChatGPT／Claude 接続手順に client secret の扱い、callback の区別、Claude コネクタ、失敗の切り分けを追補。
+- 文書のみ。製品コード・Compose・env 例・CI・migration は変更なし。製品試験は再実行していない（NOT RUN）。
 
 ### 2026-12-20 — S2 #69：製品DB参照層 MVP（Draft PR、base=`sprint/server-s2-s4`）
 

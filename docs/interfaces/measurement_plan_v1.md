@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 状態 | 2026-12-20 S3-C 実装（Draft PR、base=`sprint/server-s2-s4`、未マージ） |
+| 状態 | 2026-12-20 S3-C 実装（Draft PR、base=`sprint/server-s2-s4`、未マージ）。→ 2026-12-20 PR #88 で main に統合（`40058fd`） |
 | 指示書 | [S3-C](../instructions/2026-12-20_S3C_measurement_delivery.md) / [統括](../instructions/2026-12-20_S2-S4_parallel.md) |
 | 上位 | [共有契約 §4](server_s2_s4_shared_contracts.md) / [wire v1 IF-005/006](server_agent_wire_v1.md) / [OpenAPI 1.2.0-draft](agent_api_v1.openapi.json) |
 | 実装 | `product_v1/measurement/`、migration `0006_measurement_plans` |

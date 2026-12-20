@@ -4,7 +4,7 @@
 | --- | --- |
 | 指示書 | [2026-12-20_S5_production_readiness.md](../instructions/2026-12-20_S5_production_readiness.md) §2 S5-B |
 | 基準 | `sprint/server-s5-readiness`（#88 統合後の main `40058fd` を取り込み済み、main 向け PR #106）。CI production-compose と S5-A Lab（`1b453dc`、暗号化必須化 #105 より前）で検証 |
-| 状態 | ローカル PostgreSQL 16 と CI の使い捨て Compose でのみ検証。**実VM・公開DNS/TLS・実Entra/ChatGPT は NOT RUN**（別承認） |
+| 状態 | S5-B 時点はローカル PostgreSQL 16 と CI の使い捨て Compose でのみ検証。その後、専用本番VPSで非公開構築（[証跡](../handoff/prod_vps_deployment_evidence.md)、#114）と、合成データ限定の実HTTPS経路の受入（PR #118、2026-12-20 時点で未マージ）を実施。下の表の「現状」列は S5-B 時点の記録で、最新の対応は §5 冒頭の注記と [Server MVP 現況](../server_mvp_status.md) を参照 |
 | 関連 | [runbook](server_runbook.md)、[製品MCP運用](product_mcp.md)、[Entra/ChatGPT手順](product_mcp_entra_chatgpt_setup.md)、[受入](acceptance_s4.md) |
 | 成果物 | `compose.production.yaml`、`.env.production.example`、`product_v1/db_roles.py`、`scripts/ops/romlogger_backup.sh`、`scripts/ops/romlogger_healthcheck.sh`、`scripts/ops/check_ingress_log.sh` |
 
@@ -98,6 +98,8 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 
 1つでも NG／未確認なら**公開 BLOCKED**。公開・DNS・Firewall の変更はオーナーの個別承認後に行う。
 
+> **2026-12-20 注記（S6）**：入口は [deploy/ingress](../../deploy/ingress/README.md)（nginx＋Cloudflare named tunnel）として実装済み。専用本番VPSでの結果（PR #118、合成データ限定）は次のとおり：#2 の待受（127.0.0.1 の 18080・18083・18090 のみ。Firewall／ufw 部分は未確認、VPS 証跡 O-14）、#4、#5 の HTTP→HTTPS（308）、#6、#9 の `/register` 429、#16 の `check_ingress_log.sh` exit 0 が PASS。#7・#8 の実接続（D1・D6 相当）と #12 の MCP 再起動後の継続（D5）はオーナーが PASS と確認（証跡文書は未転記）。#10 の入口の受信上限（約2.2 MB の応答）、#11 の日次バックアップと VM 外複製、#13 の管理経路、#14 の監視タイマー、#15 の残余リスク確認は本番の証跡がなく未確認。以下の「現状」列は S5-B 時点の記録として残す。
+
 | # | 項目 | 確認方法 | 現状 |
 | --- | --- | --- | --- |
 | 1 | PoC が起動していない・公開されていない | `$P config --services` が `api-v1 db db-setup product-mcp` のみ、`127.0.0.1:8080` が応答しない | CI PASS（production-compose） |
@@ -119,7 +121,8 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 
 ### 5.1 入口の要件（製品は特定しない）
 
-- 専用 MCP ホスト（例 `mcp.<domain>`）の全パスを `127.0.0.1:18090` へ、端末 API は別ホスト（例 `api.<domain>`）で `/api/agent/v1/` と `/health` だけを `127.0.0.1:18083` へ。
+- （2026-12-20 S6 注記：本項は入口製品を選ぶ前の要件。採用した実装は [deploy/ingress](../../deploy/ingress/README.md) で、Cloudflare named tunnel → `127.0.0.1:18080` の nginx → ホスト・パス限定で 18083／18090 という構成。nginx を迂回して 18083／18090 を直接公開しない）
+- MCP ホスト（例 `mcp.<domain>`）は MCP と OAuth に必要なパスだけを `127.0.0.1:18090` へ（許可パスは入口 README の一覧。それ以外は 404）、端末 API は別ホスト（例 `api.<domain>`）で `/api/agent/v1/` と `/health` だけを `127.0.0.1:18083` へ。
 - `/register` のレート制限は**入口で実効性のある方法**を使う。nginx は標準の `limit_req` で可能（例：`limit_req_zone $binary_remote_addr zone=mcp_register:10m rate=1r/m;` と `location = /register { limit_req zone=mcp_register burst=5 nodelay; limit_req_status 429; proxy_pass http://127.0.0.1:18090; }`）。Caddy の標準ビルドにはレート制限が無いため、使う場合はレート制限モジュール入りのビルドが必要。どちらでも、試験環境で連続登録が 429 になることを確認してから公開する。
 - **MCP ホストのアクセスログは path-only にするか無効にする。** OAuth の認可 code/state は `/auth/callback`・`/authorize` 等のクエリ文字列で届くため、通常のリクエスト行（`$request`・`request>uri`）を記録すると、product-mcp 側で `access_log=False` にしている意味が無くなる。保持期間の短縮では代替しない。クエリ・`Authorization`・`Cookie`・本文を記録しない。
   - nginx：`log_format` は **`http` コンテキスト**に置く（`server` 内に書くと設定エラー）：`log_format mcp_path '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent $request_time';`。MCP ホストの `server`（または `location`）で `access_log /var/log/nginx/mcp_access.log mcp_path;` を指定する（`$uri` はクエリを含まない。`$request`・`$request_uri`・`$args`・`$http_authorization`・`$http_cookie` を使わない）。OAuth 経路だけ `location ~ ^/(authorize|auth/callback|consent|token|register)$ { access_log off; proxy_pass …; }` としてもよい。`error_log` は `warn` 以上（`debug`/`info` はリクエスト行を出しうる）。エラーログにもクエリが出ないことを、実入口でエラーログも `LOG_FILES` に含めて検査する。
@@ -218,6 +221,8 @@ WantedBy=timers.target
 - 容量見積もりは S5-A（Lab 実測）の結果を参照し、ディスクが 80% を超える前に拡張する。
 
 ## 10. 未実施・保留
+
+（S5-B 時点の記録。2026-12-20 の更新は §5 冒頭の注記と [Server MVP 現況](../server_mvp_status.md) を参照）
 
 - 実VM・公開DNS/TLS・Firewall・入口のレート制限：**NOT RUN**（VM 選定と公開承認待ち）。
 - 実Entra／ChatGPT 接続：S5-C の範囲、**BLOCKED**（人間操作待ち）。

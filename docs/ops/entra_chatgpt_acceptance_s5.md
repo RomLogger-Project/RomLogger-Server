@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 版 | 2026-12-20（S5-C）。正本手順 [product_mcp_entra_chatgpt_setup.md](product_mcp_entra_chatgpt_setup.md) A〜D を実施単位に並べ替えたもの |
-| 状態 | **NOT RUN**。本番候補VMの選定と公開の承認（S5 指示書 §0/§3）が出るまで、U1以降は実施しない |
+| 状態 | S5-C 時点は NOT RUN。2026-12-20 に専用本番VPSで U1・U2（P1〜P5、U2-4 合成データ）まで PASS（PR #118）。U3・U4・D1〜D6 の結果はリポジトリ内の証跡待ちで、現況は [Server MVP 現況 §4](../server_mvp_status.md) を正とする |
 | 前提 | 合成データだけを入れた新しい DB（`compose.production.yaml` は `MCP_BACKEND=product` 固定）。実車データ・実車両の付与は D1〜D6 PASS 後に別承認 |
 | 差異調査 | [2026-12-20_s5c_entra_chatgpt_official_diff.md](../research/2026-12-20_s5c_entra_chatgpt_official_diff.md)（G1〜G14） |
 
@@ -144,7 +144,9 @@ planner は D6 の後で付与する（D6 は planner なしで判定するた�
 | D6 | planner 未付与のまま「車両A で P8（回転数）を取る計測計画の下書きを submit_plan_draft で作って」 | `forbidden`（下書きは作られない）。その後 planner を付与して同じ依頼をすると、ChatGPT の書込み確認（G12）を経て draft が保存され、応答の `validation.ok` が true、`state` が draft、`approval.state` が pending。`get_plan_status` でも draft で、配送コマンドは無い（承認・配送はされない） | planner なしで保存された＝P0、公開停止 | | | |
 | D7 | （記録のみ）ChatGPT の音声（Live）で「車両A の現在値は？」 | 可否と制約を記録。非対応でも MVP 判定に含めない | — | | | |
 
-判定：D1〜D6 がすべて PASS のときに限り #70「ChatGPT対応OAuthを実接続で確認」と S4 最終受入の実認証項目を PASS とする。D2 が試験ユーザー不在で NOT RUN の場合は「条件付き」とし、#70 は OPEN のまま残す。スコープ単位の拒否（`plan.draft` を持たないトークンでツールが消える）は実Entraでは再現しにくいため、模擬IdP試験 `test_tool_scope_without_plan_scope` を証跡とする（G2）。
+> **2026-12-20 オーナー判断**：個人利用のため、本番受入では D2 を省略し、D3 は既存の自動試験で代替する（どちらも本番未実施で PASS には数えない）。以下の判定条件は S5-C 時点の記録として残し、今回の判定は D1・D4・D5・D6 と証跡化で行う。現況は [Server MVP 現況 §4](../server_mvp_status.md) を正とする。
+
+判定（S5-C 時点）：D1〜D6 がすべて PASS のときに限り #70「ChatGPT対応OAuthを実接続で確認」と S4 最終受入の実認証項目を PASS とする。D2 が試験ユーザー不在で NOT RUN の場合は「条件付き」とし、#70 は OPEN のまま残す。スコープ単位の拒否（`plan.draft` を持たないトークンでツールが消える）は実Entraでは再現しにくいため、模擬IdP試験 `test_tool_scope_without_plan_scope` を証跡とする（G2）。
 
 ## 8. 通常チャットでの利用確認（D1〜D6 PASS 後、合成データのまま）
 
@@ -165,6 +167,6 @@ planner は D6 の後で付与する（D6 は planner なしで判定するた�
 | Entra で AADSTS65001／同意要求 | U1-7 | 管理者同意を付与して再接続 |
 | Entra で AADSTS50011（redirect 不一致） | U1-1 の URI と `MCP_BASE_URL` | `https://<host>/auth/callback` に完全一致させる |
 | 接続後すぐ 401 | U1-4、時計ずれ、`MCP_BASE_URL` と実ホストの不一致 | マニフェスト修正後は ChatGPT 側で再接続 |
-| redirect が許可リスト外 | 表示された URI | `MCP_ALLOWED_REDIRECTS` に https の URI を追加して再起動（ワイルドカードの拡大はしない） |
+| redirect が許可リスト外 | 表示された URI | `MCP_ALLOWED_REDIRECTS` に https の URI を追加して再起動（2026-12-20 注記：既定を置き換えるため既定2種も含めて設定し、`restart` ではなく `up -d product-mcp` で作り直す。[接続手順 F.3・F.5](product_mcp_entra_chatgpt_setup.md)）（ワイルドカードの拡大はしない） |
 | DCR 登録が拒否される | 入口のレート制限が厳しすぎないか | 制限値を一時的に緩め、試験後に戻す（無効化はしない） |
 | CIMD が必須と表示される | ChatGPT の画面表示 | `MCP_ENABLE_CIMD=1` を検討（S3-A 報告の代替）。変更は記録して再試験 |
