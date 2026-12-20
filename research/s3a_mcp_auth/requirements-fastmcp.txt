@@ -1,0 +1,7 @@
+# S3-A spike only. NOT a product dependency (do not merge into ../../requirements.txt).
+# Candidate B: standalone FastMCP (pulls mcp 2.x -> conflicts with product pin mcp<2)
+fastmcp==4.2.10
+# Dummy upstream OIDC IdP for local flow tests (test-only, never deployed)
+oidc-provider-mock==0.4.8
+httpx>=0.28,<1
+pytest>=8
