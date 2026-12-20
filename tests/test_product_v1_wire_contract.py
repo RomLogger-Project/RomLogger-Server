@@ -50,6 +50,9 @@ def test_all_seven_product_agent_routes_match_committed_spec():
     # Product-only diagnostic readback is documented separately. It is not
     # part of the seven immutable Agent wire-v1 operations.
     actual.discard((ROOT+"/telemetry/recent", "get"))
+    # #101 anonymous pairing exchange has its own contract
+    # (docs/interfaces/device_enrollment_v1.md), not one of the seven operations.
+    actual.discard((ROOT+"/enrollment/exchange", "post"))
     assert expected == actual
 
 

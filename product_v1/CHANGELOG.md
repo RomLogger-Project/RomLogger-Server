@@ -2,6 +2,19 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [101] 車載端末ペアリング登録（2026-12-20、Draft PR／未マージ）
+
+### Added
+- 契約 `docs/interfaces/device_enrollment_v1.md` v1.0：`POST /api/agent/v1/enrollment/exchange`（`{"code":"8桁"}` → 201、device_id/vehicle_id/vehicle_display_name/device_token）
+- `0008_device_enrollment`（down=0007、追加のみ）：`v1_enrollment_codes`（HMAC照合値のみ、既存車両に束縛、単回使用）、`v1_enrollment_attempts`（DB共有の試行計数）
+- `product_v1/enrollment.py`：発行CLI（issue/status/revoke/reset-rate-limit）と交換処理。`ROMLOGGER_ENROLLMENT_SECRET` 未設定で無効、HTTPS 必須、信頼済みプロキシ以外の転送ヘッダーは無視、送信元10回・全体30回／10分
+- `product_v1.admin --vehicle-only`（端末を作らず車両だけ作成）
+- runbook `docs/ops/device_enrollment.md`
+
+### Compatibility
+- 既存 Bearer 認証・既存トークン・PoC・MCP 認証は不変。`store.SCHEMA_VERSION` と head 期待値（3試験）を 0008 に更新
+- wire v1 の7操作の照合試験では交換APIを別契約として除外
+
 ## [PR88-review] 最終統合レビュー対応（2026-12-20）
 
 ### Fixed

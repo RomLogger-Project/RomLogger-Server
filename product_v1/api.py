@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from psycopg.errors import IntegrityError
 from psycopg import OperationalError
 
-from . import store, commands
+from . import store, commands, enrollment
 
 
 class StrictModel(BaseModel):
@@ -209,6 +209,21 @@ class DeviceStatus(StrictModel):
         return check_aware(value)
 
 
+class EnrollmentExchange(StrictModel):
+    # Contract device_enrollment_v1 §2: exactly 8 ASCII digits as a string.
+    code: str = Field(pattern=r"^[0-9]{8}$", min_length=8, max_length=8)
+
+    @field_validator("code", mode="before")
+    @classmethod
+    def string_only(cls, value):
+        if not isinstance(value, str):
+            raise ValueError("code must be a string")
+        return value
+
+
+ENROLLMENT_PATH = "/api/agent/v1/enrollment/exchange"
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     store.require_schema()
@@ -240,8 +255,8 @@ def require_device(authorization: str | None = Header(None)):
 
 
 def error_response(request: Request, status: int, code: str, message: str,
-                   retryable: bool = False, details=None):
-    return JSONResponse(status_code=status, content={
+                   retryable: bool = False, details=None, headers=None):
+    return JSONResponse(status_code=status, headers=headers, content={
         "request_id": getattr(request.state, "request_id", str(uuid4())),
         "error": {"code": code, "message": message, "retryable": retryable,
                   "details": details or {}}})
@@ -251,6 +266,12 @@ def error_response(request: Request, status: int, code: str, message: str,
 async def request_guard(request: Request, call_next):
     request.state.request_id = str(uuid4())
     path = request.url.path
+    if path == ENROLLMENT_PATH:
+        # Checked before body parsing so an http:// or disabled call never reaches
+        # validation. Every enrollment response is marked no-store.
+        response = await enrollment_guard(request, call_next)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     max_bytes = (
         512 * 1024 if path == "/api/agent/v1/telemetry/batches"
         else 64 * 1024 if path == "/api/agent/v1/reconcile"
@@ -272,6 +293,40 @@ async def request_guard(request: Request, call_next):
             return error_response(request, 413, "PAYLOAD_TOO_LARGE",
                                   "Maximum batch body size exceeded")
     return await call_next(request)
+
+
+async def enrollment_guard(request: Request, call_next):
+    source, forwarded_https = enrollment.client_context(
+        request.client.host if request.client else None, request.headers)
+    request.state.enrollment_source = source
+    if not (request.url.scheme == "https" or forwarded_https
+            or enrollment.allow_insecure_http()):
+        return error_response(request, 403, "HTTPS_REQUIRED",
+                              "Device enrollment requires HTTPS")
+    if not enrollment.enabled():
+        err = enrollment.unavailable()
+        return error_response(request, err.status, err.code, err.message)
+    max_bytes = 1024
+    size = request.headers.get("content-length")
+    if size is not None:
+        try:
+            if int(size) > max_bytes:
+                return error_response(request, 413, "PAYLOAD_TOO_LARGE",
+                                      "Maximum enrollment body size exceeded")
+        except ValueError:
+            return error_response(request, 400, "BAD_CONTENT_LENGTH",
+                                  "Invalid Content-Length header")
+    if len(await request.body()) > max_bytes:
+        return error_response(request, 413, "PAYLOAD_TOO_LARGE",
+                              "Maximum enrollment body size exceeded")
+    return await call_next(request)
+
+
+@app.exception_handler(enrollment.EnrollmentError)
+async def enrollment_error_handler(request: Request, exc: enrollment.EnrollmentError):
+    headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
+    return error_response(request, exc.status, exc.code, exc.message,
+                          retryable=exc.retryable, headers=headers)
 
 
 @app.exception_handler(store.DomainError)
@@ -328,6 +383,14 @@ async def validation_error_handler(request: Request, exc: RequestValidationError
 @app.get("/health")
 def health():
     return {"ok": True, "service": "RomLogger-product-v1"}
+
+
+@app.post(ENROLLMENT_PATH, status_code=201)
+def enrollment_exchange(body: EnrollmentExchange, request: Request):
+    """Anonymous one-time pairing code exchange (contract device_enrollment_v1).
+
+    No Authorization: the code is the credential. Vehicle binding is server-side."""
+    return enrollment.exchange(body.code, request.state.enrollment_source)
 
 
 @app.put("/api/agent/v1/profile-revisions/{profile_revision_id}")
