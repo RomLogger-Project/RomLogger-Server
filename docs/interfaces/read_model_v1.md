@@ -18,7 +18,7 @@ mock = MockReadModel(); mock.query_telemetry(principal, vehicle_id=…, …)   #
 ```
 
 - 第1引数は検証済みの `product_v1.principal.Principal`。以降はMCPツール引数と同名のキーワード引数（`from`/`to` は Python 予約語のため `**{"from": …}` か dict 展開で渡す）。未知の引数は `invalid_argument`（`details.field`）。
-- 全関数が先頭で `reader` 役割と車両スコープを検査する（MCP層と二重）。役割不足は `forbidden`。許可外・不存在・Principalにあるが DB に無い車両は、すべて同じ `not_found`（同一メッセージ）。
+- 全関数が**引数検査・DB接続より前に** `reader` 役割と車両スコープを検査する（MCP層と二重）。役割不足は `forbidden`。許可外・不存在・Principalにあるが DB に無い車両は、すべて同じ `not_found`（同一メッセージ）。
 - 車載端末 Bearer は使わない。参照層は mcp/fastmcp/fastapi/starlette を import しない（試験で検査）。
 
 ## 2. 意味論
@@ -41,13 +41,15 @@ mock = MockReadModel(); mock.query_telemetry(principal, vehicle_id=…, …)   #
 | `truncated` | `next_cursor` が非nullのとき true（＝続きがある）。行数上限・応答bytes上限のどちらで切れても同じ |
 | `snapshot_reference` | `ingest_seq:<N>`（車両ごとの取込境界）。解析記録の参照元として保存できる |
 | list_parameters | 最新 profile revision の name/unit/sensor_kind を代表値にし、全単位を `units_seen`。`last_captured_at` は合成除外（`include_synthetic` で含む）。`capability_availability` は最新 capability snapshot の値 |
-| list_measurement_runs | 観測を持つ run を `last_captured_at DESC, run_id DESC`。`from`/`to` は run の観測期間との重なりで判定（7日制限なし）。合成のみの run は既定で出ない |
+| list_vehicles | `last_received_at` は合成を除く実測観測の最終受信時刻（合成だけの車両は null） |
+| list_measurement_runs | `segments` は `include_synthetic` の下で観測が見える segment のみ（実測と合成が混在する run の合成 segment は既定で出ない）。観測を持つ run を `last_captured_at DESC, run_id DESC`。`from`/`to` は run の観測期間との重なりで判定（7日制限なし）。合成のみの run は既定で出ない |
 
 ## 3. SQL・トランザクション方針
 
 - 固定SQLのみ（`pg.py` の定数）。値はすべて parameter binding。呼出し側の文字列をSQLへ連結しない。条件 AST（`where`）と `anchor` は MVP 外で `unsupported`。
 - 1呼出し＝1トランザクション：`REPEATABLE READ, READ ONLY`、`set_config('statement_timeout', '5000', true)`（SET LOCAL 相当）。書込みは DB が拒否する（試験で確認）。
-- DB例外の変換：`QueryCanceled`→`timeout`、`UndefinedTable/Column`→`unavailable`、接続失敗・`DATABASE_URL` 未設定→`unavailable`。メッセージに SQL・接続先・値を含めない。
+- DB例外の変換：`QueryCanceled`→`timeout`、`UndefinedTable/Column` とその他すべての `psycopg.Error`→`unavailable`（固定文言。DBの生メッセージは渡さない）、`DATABASE_URL` 未設定→`unavailable`。メッセージに SQL・接続先・値を含めない。
+- `query_telemetry`／`get_telemetry_stats` の既定時間窓は DB 接続前に Server の UTC 時刻（Python）で解決する。範囲外の日時（年1・年9999の時差込みなど）は `invalid_argument`。
 - 取込境界：ingest は車両行を `FOR UPDATE` で直列化し、`v1_ingest_clock.last_seq` と記録を同じトランザクションで確定する。参照層は最初のページで `last_seq` を読み、`ingest_seq <= snapshot` で以降のページを固定する。
 
 ## 4. 上限（v0.1 値、実測で維持）
@@ -67,7 +69,7 @@ mock = MockReadModel(); mock.query_telemetry(principal, vehicle_id=…, …)   #
 
 - 形式：`base64url(JSON本文).base64url(HMAC-SHA256)`。鍵は `READ_CURSOR_SECRET`（32 bytes 以上）。未設定・短すぎる場合、cursor の発行・受理が必要な呼出しは `unavailable`（1ページで収まる呼出しは成功する）。
 - 本文：版、主体（subject の SHA-256 先頭32桁。subject 自体は入れない）、条件指紋、snapshot、最後の行キー（captured_at, record_id／runs は last_captured_at, run_id）、解決済み時間窓、期限。
-- 条件指紋＝種別・vehicle_id・run/segment・**要求どおりの** from/to・parameter_ids・source/sensor_kinds・include_synthetic・order・limit の SHA-256。`from`/`to` を省略した最初のページの窓（now 依存）は cursor 内に署名付きで運び、次ページで再計算しない。
+- 条件指紋＝種別・vehicle_id・run/segment・**要求どおりの** from/to・parameter_ids・source/sensor_kinds・include_synthetic・order・limit の SHA-256。`from`/`to` を省略した最初のページの窓（now 依存）は cursor 内に署名付きで運び、次ページで再計算しない。cursor 付きページでは 7 日上限を現在時刻で再検査せず、最初のページで検査済みの確定窓を使う（7日近傍の窓でも2ページ目以降が `limit_exceeded` にならない）。
 - 改ざん・別条件・別主体・他車両・期限切れ・鍵変更は、理由を区別せず同じ `invalid_cursor`。
 
 ## 6. 性能（小規模合成、2026-12-20、クラウドセッションのローカル PG16）
@@ -92,3 +94,4 @@ mock = MockReadModel(); mock.query_telemetry(principal, vehicle_id=…, …)   #
 - 車両ごとの profile revision を毎回全件読み込む（profile 数が数百を超える運用は想定外）。
 - `drive_session_ids`・`task_ids`・`metadata_fields`・`profile_revision_ids` の選択、`where` AST、`anchor`、`order.by=sequence` は `unsupported`（#9 の後続）。
 - 統計は count/min/max/mean のみ（分位点・時系列ダウンサンプリングなし）。
+- P2（統括レビュー、後続）：`list_parameters` に件数・応答bytes上限がない（profile の項目数で決まる）。`safe_status` は許可キーの値の型を検査しない（Agent の status は受信時に pydantic で型検証済み）。試験の追加ギャップ（IMU を通した参照、複数端末の device status 選択など）。

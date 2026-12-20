@@ -121,7 +121,10 @@ def parse_time(raw, field: str) -> datetime | None:
         raise invalid(field, "ISO 8601 date-time string required") from None
     if value.tzinfo is None:
         raise invalid(field, "timezone offset required")
-    return value.astimezone(timezone.utc)
+    try:
+        return value.astimezone(timezone.utc)
+    except OverflowError:
+        raise invalid(field, "date-time out of range") from None
 
 
 def parse_bool(raw, field: str, default: bool = False) -> bool:
@@ -203,7 +206,10 @@ def bounded_range(start, end, *, now: datetime, require: bool, field: str = "sco
     if end is None and (start is not None or require):
         end = now
     if start is None and require:
-        start = end - MAX_RANGE
+        try:
+            start = end - MAX_RANGE
+        except OverflowError:
+            raise invalid(f"{field}.to", "date-time out of range") from None
     if start is not None and end is not None and end - start > MAX_RANGE:
         raise ReadError("limit_exceeded", "time range exceeds 7 days",
                         {"field": field, "max_seconds": int(MAX_RANGE.total_seconds())})
@@ -212,12 +218,14 @@ def bounded_range(start, end, *, now: datetime, require: bool, field: str = "sco
 
 def parse_query_args(principal, args: dict, *, for_stats: bool, now: datetime) -> dict:
     """Normalize query_telemetry / get_telemetry_stats arguments."""
+    # Role and vehicle scope first: an unauthorized caller learns nothing from
+    # argument validation (and no database work happens before this).
+    vid = authorize_vehicle(principal, args.get("vehicle_id"))
     allowed = {"vehicle_id", "scope", "select", "filters", "include_synthetic"}
     if not for_stats:
         allowed |= {"order", "limit", "cursor"}
     check_keys(args, allowed, unsupported={"where", "anchor"} | (
         {"order", "limit", "cursor"} if for_stats else set()))
-    vid = authorize_vehicle(principal, args.get("vehicle_id"))
     scope = args.get("scope") or {}
     if not isinstance(scope, dict):
         raise invalid("scope", "object required")
@@ -240,7 +248,16 @@ def parse_query_args(principal, args: dict, *, for_stats: bool, now: datetime) -
     segment_ids = parse_uuid_list(scope.get("segment_ids"), "scope.segment_ids")
     raw_from = parse_time(scope.get("from"), "scope.from")
     raw_to = parse_time(scope.get("to"), "scope.to")
-    start, end = bounded_range(raw_from, raw_to, now=now, require=not (run_ids or segment_ids))
+    if not for_stats and args.get("cursor") is not None:
+        # Continuation page: the window was resolved and range-checked when the
+        # cursor was issued and travels signed inside it (apply_cursor_bounds);
+        # re-checking against the current clock would reject pages near 7 days.
+        if raw_from is not None and raw_to is not None and raw_from > raw_to:
+            raise invalid("scope.from", "from must not be after to")
+        start, end = raw_from, raw_to
+    else:
+        start, end = bounded_range(raw_from, raw_to, now=now,
+                                   require=not (run_ids or segment_ids))
     q = {
         "vehicle_id": vid,
         "run_ids": run_ids, "segment_ids": segment_ids, "from": start, "to": end,
@@ -355,10 +372,16 @@ def cursor_bounds(q: dict) -> list:
 
 
 def apply_cursor_bounds(q: dict, bounds) -> None:
-    """Restore the resolved time window the first page used."""
-    if bounds is not None:
+    """Restore the resolved time window the first page used (query cursors only)."""
+    if "requested_from" not in q:
+        return
+    if bounds is None:
+        raise ReadError("invalid_cursor", "cursor is invalid, expired or for another query")
+    try:
         q["from"] = parse_time(bounds[0], "cursor")
         q["to"] = parse_time(bounds[1], "cursor")
+    except ReadError:
+        raise ReadError("invalid_cursor", "cursor is invalid, expired or for another query") from None
 
 
 # ---- result helpers -----------------------------------------------------------
@@ -506,6 +529,7 @@ def parameter_list(profiles: list, last: dict, caps: dict) -> dict:
 
 def parse_runs_args(principal, args: dict, resolve_vehicle) -> dict:
     vid = resolve_vehicle(principal, args.get("vehicle_id"))
+    check_keys(args, {"vehicle_id", "from", "to", "limit", "cursor", "include_synthetic"})
     start, end = parse_time(args.get("from"), "from"), parse_time(args.get("to"), "to")
     if start is not None and end is not None and start > end:
         raise invalid("from", "from must not be after to")

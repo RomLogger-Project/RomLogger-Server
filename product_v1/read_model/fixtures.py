@@ -146,22 +146,23 @@ class MockReadModel:
 
     # -- contract §3 --
     def list_vehicles(self, principal, **args):
-        c.check_keys(args, set())
         c.require_reader(principal)
+        c.check_keys(args, set())
         out = []
         for vid in sorted(principal.vehicle_ids, key=str):
             if vid not in self.data["vehicles"]:
                 continue
-            last = max((r["received_at"] for r in self.data["records"] if r["vehicle_id"] == vid),
+            last = max((r["received_at"] for r in self.data["records"]
+                        if r["vehicle_id"] == vid and r["source_kind"] != "synthetic"),
                        default=None)
             out.append({"vehicle_id": str(vid), "display_name": self.data["vehicles"][vid],
                         "last_received_at": c.iso(last)})
         return {"vehicles": out}
 
     def get_vehicle_status(self, principal, **args):
+        vid = self._vehicle(principal, args.get("vehicle_id"))
         c.check_keys(args, {"vehicle_id", "parameter_ids", "window_seconds", "include_synthetic",
                             "stale_after_seconds"})
-        vid = self._vehicle(principal, args.get("vehicle_id"))
         pids = c.parse_parameter_ids(args.get("parameter_ids"), "parameter_ids", 0)
         window = c.parse_int(args.get("window_seconds"), "window_seconds", 60, 1,
                              c.STATUS_WINDOW_MAX)
@@ -211,8 +212,8 @@ class MockReadModel:
                 "latest": latest, "window_stats": stats, "notes": notes}
 
     def list_parameters(self, principal, **args):
-        c.check_keys(args, {"vehicle_id", "sensor_kind", "include_synthetic"})
         vid = self._vehicle(principal, args.get("vehicle_id"))
+        c.check_keys(args, {"vehicle_id", "sensor_kind", "include_synthetic"})
         kind = c.parse_sensor_kind(args.get("sensor_kind"))
         synth = c.parse_bool(args.get("include_synthetic"), "include_synthetic")
         profiles = [(prid, p) for prid, p in self.data["profiles"].items()
@@ -228,11 +229,11 @@ class MockReadModel:
             last, caps)
 
     def list_measurement_runs(self, principal, **args):
-        c.check_keys(args, {"vehicle_id", "from", "to", "limit", "cursor", "include_synthetic"})
         q = c.parse_runs_args(principal, args, self._vehicle)
         snapshot, after = self._page_start(principal, q, "runs")
-        agg = {}
+        agg, visible_segs = {}, set()
         for r in self._obs(q["vehicle_id"], q["include_synthetic"], snapshot):
+            visible_segs.add(r["segment_id"])
             a = agg.setdefault(r["run_id"], {"first": r["captured_at"], "last": r["captured_at"],
                                              "count": 0})
             a["first"] = min(a["first"], r["captured_at"])
@@ -255,7 +256,7 @@ class MockReadModel:
             segs = [{"segment_id": str(sid), "profile_revision_id": str(prid),
                      "sensor_kind": self.data["profiles"][prid]["sensor_kind"]}
                     for sid, (rid, prid) in sorted(self.data["segments"].items(), key=lambda t: str(t[0]))
-                    if rid == run_id]
+                    if rid == run_id and sid in visible_segs]
             runs.append({"run_id": str(run_id), "device_id": str(self.data["runs"][run_id][1]),
                          "first_captured_at": c.iso(a["first"]), "last_captured_at": c.iso(a["last"]),
                          "observation_count": a["count"], "segments": segs})

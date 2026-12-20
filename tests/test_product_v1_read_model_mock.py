@@ -154,3 +154,15 @@ def test_read_model_does_not_import_mcp_or_web_frameworks():
             "print(','.join(bad))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == ""
+
+
+def test_mock_review_fixes(m, p):
+    planner = Principal("mock|p", frozenset({"planner"}), frozenset({f.VEHICLE_1}))
+    with pytest.raises(ReadError) as exc:
+        m.get_vehicle_status(planner, vehicle_id=V1, bogus=1)
+    assert exc.value.code == "forbidden"
+    with pytest.raises(ReadError) as exc:
+        m.query_telemetry(p, vehicle_id=str(f.VEHICLE_2), where={}, select={"parameter_ids": ["P8"]})
+    assert exc.value.code == "not_found"
+    runs = m.list_measurement_runs(p, vehicle_id=V1)["runs"]
+    assert all(s["segment_id"] != str(f.SEG_SYNTH) for r in runs for s in r["segments"])

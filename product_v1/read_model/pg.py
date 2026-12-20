@@ -11,7 +11,7 @@
   never enter pages of an existing cursor.
 """
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import psycopg
 
@@ -84,11 +84,30 @@ _RUNS = f"""WITH agg AS (
   ORDER BY a.last DESC, a.run_id DESC LIMIT %(lim)s"""
 
 
+def _now() -> datetime:
+    # Clock for resolving default query windows before any DB access.
+    return datetime.now(timezone.utc)
+
+
+def _connect():
+    try:
+        return store.connect()
+    except KeyError:   # DATABASE_URL not configured
+        raise c.ReadError("unavailable", "telemetry store is unavailable") from None
+    except psycopg.Error:
+        raise c.ReadError("unavailable", "telemetry store is unavailable") from None
+
+
 @contextmanager
 def _read():
-    """One read-only, consistent, time-bounded transaction; DB faults -> safe errors."""
+    """One read-only, consistent, time-bounded transaction; DB faults -> safe errors.
+
+    Every psycopg error is mapped to a fixed message: raw server messages can
+    contain SQL fragments or values and are never passed through.
+    """
+    conn = _connect()
     try:
-        with store.connect() as db:
+        with conn as db:
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             db.execute("SELECT set_config('statement_timeout', %s, true)",
                        (str(c.STATEMENT_TIMEOUT_MS),))
@@ -97,7 +116,7 @@ def _read():
         raise c.ReadError("timeout", "query exceeded the time limit; narrow the scope") from None
     except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn):
         raise c.ReadError("unavailable", "read model schema is not available") from None
-    except (psycopg.OperationalError, KeyError):
+    except psycopg.Error:
         raise c.ReadError("unavailable", "telemetry store is unavailable") from None
 
 
@@ -146,13 +165,14 @@ def _latest(db, vid, pids, synth) -> dict:
 
 # ---- contract §3 --------------------------------------------------------------
 def list_vehicles(principal, **args):
-    c.check_keys(args, set())
     c.require_reader(principal)
+    c.check_keys(args, set())
     if not principal.vehicle_ids:
         return {"vehicles": []}
     with _read() as db:
         rows = db.execute("""SELECT v.vehicle_id, v.display_name,
               (SELECT r.received_at FROM v1_records r WHERE r.vehicle_id=v.vehicle_id
+                 AND r.kind='observation' AND r.source_kind<>'synthetic'
                ORDER BY r.ingest_seq DESC LIMIT 1) AS last_received_at
             FROM v1_vehicles v WHERE v.vehicle_id = ANY(%s::uuid[])
             ORDER BY v.vehicle_id""", (sorted(principal.vehicle_ids, key=str),)).fetchall()
@@ -161,9 +181,9 @@ def list_vehicles(principal, **args):
 
 
 def get_vehicle_status(principal, **args):
+    c.authorize_vehicle(principal, args.get("vehicle_id"))
     c.check_keys(args, {"vehicle_id", "parameter_ids", "window_seconds", "include_synthetic",
                         "stale_after_seconds"})
-    c.authorize_vehicle(principal, args.get("vehicle_id"))
     pids = c.parse_parameter_ids(args.get("parameter_ids"), "parameter_ids", 0)
     window = c.parse_int(args.get("window_seconds"), "window_seconds", 60, 1, c.STATUS_WINDOW_MAX)
     synth = c.parse_bool(args.get("include_synthetic"), "include_synthetic")
@@ -207,8 +227,8 @@ def get_vehicle_status(principal, **args):
 
 
 def list_parameters(principal, **args):
-    c.check_keys(args, {"vehicle_id", "sensor_kind", "include_synthetic"})
     c.authorize_vehicle(principal, args.get("vehicle_id"))
+    c.check_keys(args, {"vehicle_id", "sensor_kind", "include_synthetic"})
     kind = c.parse_sensor_kind(args.get("sensor_kind"))
     synth = c.parse_bool(args.get("include_synthetic"), "include_synthetic")
     with _read() as db:
@@ -229,7 +249,6 @@ def list_parameters(principal, **args):
 
 
 def list_measurement_runs(principal, **args):
-    c.check_keys(args, {"vehicle_id", "from", "to", "limit", "cursor", "include_synthetic"})
     q = c.parse_runs_args(principal, args, lambda p, raw: c.authorize_vehicle(p, raw))
     with _read() as db:
         _vehicle(db, principal, args.get("vehicle_id"))
@@ -243,9 +262,16 @@ def list_measurement_runs(principal, **args):
         profiles = _profiles(db, q["vehicle_id"])
         segs: dict = {}
         if page:
-            for s in db.execute("""SELECT segment_id, run_id, profile_revision_id FROM v1_segments
-                    WHERE run_id = ANY(%s::uuid[]) ORDER BY segment_id""",
-                                ([r["run_id"] for r in page],)):
+            # Only segments with observations visible under include_synthetic
+            # (a synthetic segment of a mixed run is hidden by default).
+            for s in db.execute("""SELECT s.segment_id, s.run_id, s.profile_revision_id
+                    FROM v1_segments s WHERE s.run_id = ANY(%(runs)s::uuid[]) AND EXISTS (
+                      SELECT 1 FROM v1_records r WHERE r.run_id=s.run_id
+                        AND r.segment_id=s.segment_id AND r.kind='observation'
+                        AND (%(synth)s OR r.source_kind<>'synthetic') AND r.ingest_seq <= %(snap)s)
+                    ORDER BY s.segment_id""",
+                                {"runs": [r["run_id"] for r in page],
+                                 "synth": q["include_synthetic"], "snap": snapshot}):
                 prof = profiles.get(s["profile_revision_id"])
                 segs.setdefault(s["run_id"], []).append({
                     "segment_id": str(s["segment_id"]),
@@ -263,9 +289,8 @@ def list_measurement_runs(principal, **args):
 
 
 def query_telemetry(principal, **args):
+    q = c.parse_query_args(principal, args, for_stats=False, now=_now())
     with _read() as db:
-        now = db.execute("SELECT now() AS now").fetchone()["now"]
-        q = c.parse_query_args(principal, args, for_stats=False, now=now)
         _vehicle(db, principal, args.get("vehicle_id"))
         snapshot, after = _page_start(db, principal, q, "query")
         profiles = _profiles(db, q["vehicle_id"])
@@ -296,9 +321,8 @@ def query_telemetry(principal, **args):
 
 
 def get_telemetry_stats(principal, **args):
+    q = c.parse_query_args(principal, args, for_stats=True, now=_now())
     with _read() as db:
-        now = db.execute("SELECT now() AS now").fetchone()["now"]
-        q = c.parse_query_args(principal, args, for_stats=True, now=now)
         _vehicle(db, principal, args.get("vehicle_id"))
         profiles = _profiles(db, q["vehicle_id"])
         prids = [k for k, p in profiles.items() if any(x in p["params"] for x in q["parameter_ids"])]

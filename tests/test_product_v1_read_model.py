@@ -434,9 +434,11 @@ def test_list_parameters_and_runs(car):
 
 # ---- transaction safety ------------------------------------------------------
 def test_read_transaction_is_read_only_and_time_bounded(monkeypatch):
-    with pytest.raises(psycopg.errors.ReadOnlySqlTransaction):
+    with pytest.raises(ReadError) as ro:
         with pg._read() as db:
             db.execute("CREATE TEMP TABLE s2_should_not_exist(x int)")
+    assert ro.value.code == "unavailable"
+    assert isinstance(ro.value.__context__, psycopg.errors.ReadOnlySqlTransaction)
     monkeypatch.setattr(c, "STATEMENT_TIMEOUT_MS", 50)
     with pytest.raises(ReadError) as exc:
         with pg._read() as db:
@@ -462,3 +464,85 @@ def test_pg_results_match_contract_shapes(car):
     }
     for name, result in results.items():
         assert_shape(name, result)
+
+
+# ---- review fixes (統括レビュー @5c9b46e) -------------------------------------
+def test_authorization_precedes_argument_checks_and_db(car, monkeypatch):
+    p, other = reader(car["dev"]), car["other"]["vehicle"]
+    planner = reader(car["dev"], roles=("planner",))
+    vid = car["dev"]["vehicle"]
+    calls = [(rm.get_vehicle_status, {}), (rm.list_parameters, {}), (rm.list_measurement_runs, {}),
+             (rm.query_telemetry, {"select": {"parameter_ids": ["P8"]}}),
+             (rm.get_telemetry_stats, {"select": {"parameter_ids": ["P8"]}})]
+    for fn, extra in calls:
+        assert code(fn, planner, vehicle_id=vid, bogus=1, **extra).code == "forbidden"
+        assert code(fn, p, vehicle_id=other, bogus=1, where={}, **extra).code == "not_found"
+    assert code(rm.list_vehicles, planner, bogus=1).code == "forbidden"
+    # With the database unreachable, scope failures still win over "unavailable".
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@127.0.0.1:1/none")
+    for fn, extra in calls:
+        assert code(fn, p, vehicle_id=other, **extra).code == "not_found"
+
+
+def test_all_db_errors_map_to_safe_unavailable(monkeypatch):
+    with pytest.raises(ReadError) as exc:
+        with pg._read() as db:
+            db.execute("SELECT 1/0 AS secret_marker")
+    assert exc.value.code == "unavailable"
+    assert "secret_marker" not in exc.value.message and "division" not in exc.value.message
+    monkeypatch.delenv("DATABASE_URL")
+    err = code(rm.list_vehicles, Principal("ci|x", frozenset({"reader"}), frozenset({uuid4()})))
+    assert err.code == "unavailable"
+
+
+def test_out_of_range_times_are_invalid_argument(car):
+    p, vid = reader(car["dev"]), car["dev"]["vehicle"]
+    sel = {"parameter_ids": ["P8"]}
+    for scope in ({"to": "0001-01-02T00:00:00Z"}, {"from": "0001-01-01T00:00:00+14:00"},
+                  {"to": "9999-12-31T23:59:59-14:00"}):
+        assert code(rm.query_telemetry, p, vehicle_id=vid, select=sel, scope=scope).code \
+            == "invalid_argument", scope
+        assert code(rm.get_telemetry_stats, p, vehicle_id=vid, select=sel, scope=scope).code \
+            == "invalid_argument", scope
+
+
+def test_cursor_window_near_7_days_is_not_rechecked(client, monkeypatch):
+    dev = make_device(client)
+    prof = register(dev, (("P8", "rpm"),))
+    now = datetime.now(timezone.utc)
+    run, seg = uuid4(), uuid4()
+    post(dev, run, [obs(prof, i, seg, now - timedelta(seconds=30 - i), {"P8": float(i)})
+                    for i in range(6)])
+    p = reader(dev)
+    args = {"vehicle_id": dev["vehicle"], "select": {"parameter_ids": ["P8"]}, "limit": 2,
+            "scope": {"from": (now - c.MAX_RANGE + timedelta(seconds=1)).isoformat()}}
+    monkeypatch.setattr(pg, "_now", lambda: now)
+    first = rm.query_telemetry(p, **args)
+    # Later the clock has advanced: a fresh first page would now exceed 7 days...
+    monkeypatch.setattr(pg, "_now", lambda: now + timedelta(seconds=60))
+    assert code(rm.query_telemetry, p, **args).code == "limit_exceeded"
+    # ...but continuation pages keep the signed window of the first page.
+    got, cur = [r["record_id"] for r in first["rows"]], first["next_cursor"]
+    while cur:
+        page = rm.query_telemetry(p, **args, cursor=cur)
+        got += [r["record_id"] for r in page["rows"]]
+        cur = page["next_cursor"]
+    assert len(got) == len(set(got)) == 6
+
+
+def test_synthetic_hidden_from_last_received_and_run_segments(client):
+    dev = make_device(client)
+    prof = register(dev, (("P8", "rpm"),))
+    p = reader(dev)
+    t0 = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    run, real_seg, synth_seg = uuid4(), uuid4(), uuid4()
+    post(dev, run, [obs(prof, 0, synth_seg, t0, {"P8": 1.0}, source="synthetic")])
+    assert rm.list_vehicles(p)["vehicles"][0]["last_received_at"] is None
+    assert rm.list_measurement_runs(p, vehicle_id=dev["vehicle"])["runs"] == []
+    post(dev, run, [obs(prof, 1, real_seg, t0 + timedelta(seconds=1), {"P8": 2.0})])
+    assert rm.list_vehicles(p)["vehicles"][0]["last_received_at"] is not None
+    runs = rm.list_measurement_runs(p, vehicle_id=dev["vehicle"])["runs"]
+    assert [s["segment_id"] for s in runs[0]["segments"]] == [str(real_seg)]
+    assert runs[0]["observation_count"] == 1
+    both = rm.list_measurement_runs(p, vehicle_id=dev["vehicle"], include_synthetic=True)["runs"]
+    assert {s["segment_id"] for s in both[0]["segments"]} == {str(real_seg), str(synth_seg)}
