@@ -5,3 +5,4 @@ __pycache__/
 .env
 *.local
 lab.env
+e2e-shots/
