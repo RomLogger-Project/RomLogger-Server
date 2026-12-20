@@ -7,7 +7,7 @@
 | 実行SHA | P1 全項目・P2：main `88a0154`（製品コードは `3442dc2`＝#106 と同一）。作業中に #103 が統合されたため、**main `a1733b2` で smoke・バックアップ/復元・再起動・ペアリング交換（入口経由）を再確認**（§2.5）。追補 §7 は `4432295`（`a1733b2` からの差分は指示書のみ）。配備用 clone は `4432295` |
 | 実行場所 | オーナー選定の専用VPS（Remote Control セッション）。ホスト名・IP・ユーザー名・パスは本文書に記載しない |
 | 方針 | オーナー指示により、この VPS を恒久 staging を挟まず本番として直接準備。初回接続受入のみ合成データ。公開承認ゲートは維持 |
-| 状態 | **完成条件を満たす（非公開）。公開は BLOCKED**（#112 と、オーナー操作待ち） |
+| 状態 | **完成条件を満たす（非公開）。公開は BLOCKED**（#115・#117 のマージと、オーナー操作待ち）。レビュー対応は §8 |
 
 ## 0. 結果サマリー
 
@@ -18,8 +18,8 @@
 | P1 | 小規模負荷測定 | PASS（S5-A と同等） |
 | P1 | 暗号化バックアップ→別DB復元→比較→ロール再適用 | PASS（使い捨て age 鍵、age はコンテナで実行。ホストの age は未導入 → 本番の日次バックアップは BLOCKED） |
 | P1 | 再起動・down/up 後の保持 | PASS |
-| P2 | nginx 入口のローカル試験 | PASS（23項目） |
-| P2 | `check_ingress_log.sh`（ローカルTLSスタブ経由） | **FAIL**：nginx ログは 0件だが、product-mcp が無効 callback の `state` 値を ERROR 出力（#112）。**公開 BLOCKED 要因** |
+| P2 | nginx 入口のローカル試験 | PASS（22項目） |
+| P2 | `check_ingress_log.sh`（ローカルTLSスタブ経由） | `88a0154` で **FAIL**（product-mcp が無効 callback の `state` を出力、#112）→ 修正 #115＋#117 を合わせた tree で **PASS（exit 0）**（§8） |
 | P2 | Cloudflare Tunnel 作成・connector 起動・DNS | NOT RUN（未承認。設定案と手順のみ） |
 | P2 | 実入口での #16 検査・偽装 `CF-Connecting-IP` の実経路確認 | NOT RUN（公開承認後） |
 | P3 | 運用引継ぎ・オーナー操作リスト | 作成（§5） |
@@ -191,6 +191,28 @@ Cloudflare 側の設計（作成はしない）：remotely-managed の named tun
 | 拒否（400）：Claude callback の下位パス、claude.ai の別パス、無関係ドメイン、`chatgpt.com.evil.example`、http の Claude callback | PASS |
 | 登録済みクライアントで無関係な redirect を `/authorize` に渡すと 400 | PASS |
 
-観察（P3、変更なし）：fastmcp の OAuthProxy は許可パターンを設定すると、DCR クライアントが**自分の登録した redirect 以外でも許可リスト内なら** `/authorize` に使える（例：Claude callback で登録したクライアントが ChatGPT の redirect を指定しても同意画面へ進む）。許可先は ChatGPT/Claude の公式 callback に限られ、PKCE 必須・同意画面・Entra 割当・付与表が維持されるため今回の公開ゲートは変えない。必要なら後続で登録済み redirect との一致を追加検証する。
+観察：fastmcp の OAuthProxy は許可パターンを設定すると、DCR クライアントが**自分の登録した redirect 以外でも許可リスト内なら** `/authorize` に使えた（例：Claude callback で登録したクライアントが ChatGPT の redirect を指定しても同意画面へ進む）。レビューで RFC 9700 §2.1 との差として指摘 → #116 / PR #117 で登録済み URI との一致を必須化（§8）。
 
 Claude の実接続は **NOT RUN**（公開・Entra 後、O-10b）。ChatGPT 側の MVP 公開ゲートは緩めていない。
+
+## 8. レビュー対応と再検証（2026-12-20）
+
+#112・#114 のレビュー（ChatGPT、オーナー投稿）への対応。外部公開はしていない。
+
+| 指摘 | 対応 | 結果 |
+| --- | --- | --- |
+| #112 state のログ出力（公開前必須） | PR #115：fastmcp を改変せず、OAuthProxy ロガーの既知2メッセージの引数だけを `<redacted>` に置換。回帰試験追加（修正前 FAIL を再現） | `tests/product_mcp` PASS。VPS で callback の 400 は不変、ログは `ID: <redacted>`、マーカー 0件 |
+| §7 登録済み redirect との一致（RFC 9700 §2.1） | #116 起票、PR #117：保存済み DCR クライアントに限り、許可パターン判定に加えて登録 URI との完全一致を必須化（fastmcp 既存関数を使用、OAuth 自作なし） | 模擬試験：ChatGPT 固定/ワイルドカード配下/Claude の正規 URI は同意画面へ、他クライアントの許可済み URI への差し替えは 400。VPS smoke でも同じ（Claude クライアント→ChatGPT 400、ChatGPT クライアント→Claude 400、自身 302） |
+| 実経路ゲートの偽 PASS | `deploy/ingress/README.md` に判定条件を追記（nginx 到達・サービス側の期待した拒否応答・`<redacted>` 行の存在・Cloudflare 由来の 403/429/5xx を不可） | 実経路は公開承認後 |
+| 運用 #11/#13/#14/#15、#91 | 未完のまま。初回公開は合成専用、実データ受入前に完了させる（§5） | — |
+| owner の SUPERUSER・`created_at` 列 UPDATE | レビューは個人 MVP として許容を推奨（最終承認はオーナー、§5 O-8） | — |
+
+再検証（VPS、#115＋#117 をローカルで合成した tree、使い捨て project・合成データのみ）：
+
+| 確認 | 結果 |
+| --- | --- |
+| `lab_smoke.sh check` | 18 PASS、1件は §2.5 と同じ試験側の env 期待値（製品の問題ではない） |
+| 入口ローカル試験（`check_ingress_log.sh` を含む全22項目） | **PASS**（log checker exit 0） |
+| `tests/product_mcp`（PostgreSQL なし／あり） | PASS。PG ありでは `test_oauth_flow` の一部が間欠的に 401（`MCP_ACCESS_TOKEN_TTL=4` の既知 #108。main でも同条件の試験） |
+
+確定した公開ホスト名は VPS 上の Git 管理外ファイル（`.env.production` の `MCP_BASE_URL`、入口の `.env.ingress`）だけに反映した。リポジトリの例はダミーのまま。本番スタック・入口・トンネルは未起動。
