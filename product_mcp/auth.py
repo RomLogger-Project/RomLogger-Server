@@ -81,7 +81,9 @@ def build_auth(settings: Settings, *, http_client=None):
     if settings.provider == "entra":
         from fastmcp.server.auth.providers.azure import AzureProvider
 
-        auth = AzureProvider(
+        from .redirect_policy import strict_redirects
+
+        auth = strict_redirects(AzureProvider)(
             client_id=up["client_id"], client_secret=up["client_secret"], tenant_id=up["tenant_id"],
             identifier_uri=up["identifier_uri"], required_scopes=[SCOPE_READ],
             **common,
@@ -90,7 +92,9 @@ def build_auth(settings: Settings, *, http_client=None):
         # it is prefixed with api://<client_id>/ on the way to Entra like the required one.
         auth.update_default_scopes([SCOPE_READ, SCOPE_PLAN])
     else:
-        auth = _oidc_proxy_class()(
+        from .redirect_policy import strict_redirects
+
+        auth = strict_redirects(_oidc_proxy_class())(
             config_url=up["config_url"], client_id=up["client_id"], client_secret=up["client_secret"],
             verify_id_token=True, required_scopes=[SCOPE_READ], valid_scopes=[SCOPE_READ, SCOPE_PLAN],
             **common,
