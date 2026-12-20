@@ -106,7 +106,24 @@ docker compose ... exec -T -e DATABASE_URL=postgresql://romlogger:<pw>@db:5432/r
 
 ログ: API は秘密・位置の値をログに出さない設計（受入試験で合成座標・トークンがログに出ないことを確認）。障害報告にログを貼る場合も、トークン・`DATABASE_URL` のパスワード・座標が含まれていないか確認する。
 
-## 7. 未確認・保留（2026-12-20 時点）
+## 7. 計測計画の承認と模擬配送（S3-C、[計測計画 v1](../interfaces/measurement_plan_v1.md)）
+
+管理CLIはDBに接続できる管理者だけが実行する（`--operator` は監査用の自己申告名）。MCP・HTTPには承認・配送発行を公開しない。
+
+```bash
+CLI="docker compose -f compose.yaml -f compose.product-v1.yaml exec -T api-v1 python -m product_v1.measurement.cli --operator <氏名>"
+$CLI show    --plan-revision-id <P>                       # confirm_hash（内容ハッシュ先頭12桁）を確認
+$CLI approve --plan-revision-id <P> --confirm-hash <12桁>   # 未検証項目があれば --accept-unverified を明示
+$CLI simulated-device --device-id <模擬端末ID> --on         # 模擬端末だけに付ける
+$CLI issue   --plan-revision-id <P> --device-id <模擬端末ID>
+$CLI status  --plan-revision-id <P>                       # accepted/delivery/application/quality を別々に確認
+$CLI revoke  --plan-revision-id <P> --reason "..."         # 取り消し（queued は cancelled、leased は unknown）
+```
+
+- 配送されるのは `ROMLOGGER_ENABLE_COMMAND_CLAIM=true` かつ `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true` かつ端末が `simulated` のときだけ。**実車端末のIDに `simulated` を付けない**（ラベルは管理者の申告で、実端末との区別を技術的に保証しない）。実車への動的適用は無効のまま。
+- `unknown` になった配送は端末の遅延 report が来るまで同端末の後続 claim を止める（自動再実行しない設計）。
+
+## 8. 未確認・保留（2026-12-20 時点）
 
 - 実VPS・本番DB・公開DNS/TLS での手順実施: **NOT RUN**（別承認が必要）。
 - 製品MCP（S3-B）の起動・停止・OAuth 設定、参照層（S2）の `READ_CURSOR_SECRET` 運用、計測計画の承認CLI（S3-C）: 統合後に本書へ追記。
