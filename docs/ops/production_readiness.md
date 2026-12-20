@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 指示書 | [2026-12-20_S5_production_readiness.md](../instructions/2026-12-20_S5_production_readiness.md) §2 S5-B |
-| 基準 | 統合ブランチ `sprint/server-s5-readiness` @ `96601fe`（PR #88 HEAD `84ae580` 起点）。**#88 の main 統合前の暫定**。最終 main で要点（§2 起動、§4 ロール check、§5 チェックリスト）を再確認する |
+| 基準 | `sprint/server-s5-readiness`（#88 統合後の main `40058fd` を取り込み済み、main 向け PR #106）。CI production-compose と S5-A Lab（`1b453dc`、暗号化必須化 #105 より前）で検証 |
 | 状態 | ローカル PostgreSQL 16 と CI の使い捨て Compose でのみ検証。**実VM・公開DNS/TLS・実Entra/ChatGPT は NOT RUN**（別承認） |
 | 関連 | [runbook](server_runbook.md)、[製品MCP運用](product_mcp.md)、[Entra/ChatGPT手順](product_mcp_entra_chatgpt_setup.md)、[受入](acceptance_s4.md) |
 | 成果物 | `compose.production.yaml`、`.env.production.example`、`product_v1/db_roles.py`、`scripts/ops/romlogger_backup.sh`、`scripts/ops/romlogger_healthcheck.sh`、`scripts/ops/check_ingress_log.sh` |
@@ -115,16 +115,16 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 | 13 | 管理経路 | SSH は鍵認証のみ・送信元制限または VPN。Docker socket/TCP、ADB を公開しない | NOT RUN（VM 未選定） |
 | 14 | 監視・ディスク | §9 の healthcheck タイマーが動作、ディスク 80% 未満 | NOT RUN（VM 未選定） |
 | 15 | 残余リスクの確認 | §4.1 と §6 をオーナーが確認 | 未確認（オーナー確認待ち） |
-| 16 | OAuth 情報がログに残らない | `scripts/ops/check_ingress_log.sh` が合成の識別可能なダミー（query の `code`/`state`、`Authorization`/`Cookie`、`/token`・`/register` の本文）を入口ログと product-mcp ログのどちらにも見つけない（§5.1） | スクリプトは偽ログで PASS／入口 NOT RUN → **公開 BLOCKED 要因** |
+| 16 | OAuth 情報がログに残らない | `scripts/ops/check_ingress_log.sh` が合成の識別可能なダミー（query の `code`/`state`、`Authorization`/`Cookie`、`/token`・`/register` の本文）を入口ログと product-mcp ログのどちらにも見つけない（§5.1） | スクリプトの回帰試験（到達・ログ取得成功・マーカー無しのみ exit 0、検出 exit 1、到達不能/TLS失敗/health不一致/ログ取得不能 exit 2）PASS／実入口 NOT RUN → **公開 BLOCKED 要因** |
 
 ### 5.1 入口の要件（製品は特定しない）
 
 - 専用 MCP ホスト（例 `mcp.<domain>`）の全パスを `127.0.0.1:18090` へ、端末 API は別ホスト（例 `api.<domain>`）で `/api/agent/v1/` と `/health` だけを `127.0.0.1:18083` へ。
 - `/register` のレート制限は**入口で実効性のある方法**を使う。nginx は標準の `limit_req` で可能（例：`limit_req_zone $binary_remote_addr zone=mcp_register:10m rate=1r/m;` と `location = /register { limit_req zone=mcp_register burst=5 nodelay; limit_req_status 429; proxy_pass http://127.0.0.1:18090; }`）。Caddy の標準ビルドにはレート制限が無いため、使う場合はレート制限モジュール入りのビルドが必要。どちらでも、試験環境で連続登録が 429 になることを確認してから公開する。
 - **MCP ホストのアクセスログは path-only にするか無効にする。** OAuth の認可 code/state は `/auth/callback`・`/authorize` 等のクエリ文字列で届くため、通常のリクエスト行（`$request`・`request>uri`）を記録すると、product-mcp 側で `access_log=False` にしている意味が無くなる。保持期間の短縮では代替しない。クエリ・`Authorization`・`Cookie`・本文を記録しない。
-  - nginx：MCP ホストの `server` で `log_format mcp_path '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent $request_time';` と `access_log /var/log/nginx/mcp_access.log mcp_path;`（`$uri` はクエリを含まない。`$request`・`$request_uri`・`$args`・`$http_authorization`・`$http_cookie` を使わない）。OAuth 経路だけ `location ~ ^/(authorize|auth/callback|consent|token|register)$ { access_log off; proxy_pass …; }` としてもよい。`error_log` は `warn` 以上（`debug`/`info` はリクエスト行を出しうる）。
+  - nginx：`log_format` は **`http` コンテキスト**に置く（`server` 内に書くと設定エラー）：`log_format mcp_path '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent $request_time';`。MCP ホストの `server`（または `location`）で `access_log /var/log/nginx/mcp_access.log mcp_path;` を指定する（`$uri` はクエリを含まない。`$request`・`$request_uri`・`$args`・`$http_authorization`・`$http_cookie` を使わない）。OAuth 経路だけ `location ~ ^/(authorize|auth/callback|consent|token|register)$ { access_log off; proxy_pass …; }` としてもよい。`error_log` は `warn` 以上（`debug`/`info` はリクエスト行を出しうる）。エラーログにもクエリが出ないことを、実入口でエラーログも `LOG_FILES` に含めて検査する。
   - Caddy：MCP ホストのサイトブロックに `log` ディレクティブを書かない（アクセスログは既定で無効）。必要な場合は `format filter` で `request>uri` を削除し、`log_credentials` を有効にしない。クエリ単位の `query { delete … }` は削除漏れがありうるので使わない。
-  - 公開前に `MCP_PUBLIC_URL=https://<mcp host> LOG_FILES="<入口のアクセス/エラーログ>" ROMLOGGER_DIR=/opt/romlogger scripts/ops/check_ingress_log.sh` を実行し、`ok` を確認する（合成ダミーのみを送る。実 code/token を使わない）。
+  - 公開前に `MCP_PUBLIC_URL=https://<mcp host> LOG_FILES="<入口のアクセス/エラーログ>" ROMLOGGER_DIR=/opt/romlogger scripts/ops/check_ingress_log.sh` を実行し、`ok`（exit 0）を確認する（合成ダミーのみを送る。実 code/token を使わない）。exit 1 はマーカー検出（公開 BLOCKED）、exit 2 は**未検証**（https 以外・入口へ到達できない・TLS 失敗・`/healthz` が 200 でない・ログファイルを読めない・product-mcp ログを取得できない）で、どちらも PASS にしない。`ROMLOGGER_DIR`（product-mcp ログ取得）は必須。
 - SSE／ストリーミング応答のため、MCP ホストではプロキシのバッファリングを無効化し、読み取りタイムアウトを 60 秒以上にする。
 - 既存の Caddy／Traefik／Authentik 等には手を加えない。新しい入口を立てる場合も、この Compose とは独立させる。
 

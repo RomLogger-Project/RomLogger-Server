@@ -8,6 +8,9 @@
 #   $S5A_WORK/rldir/.env.production (umask 077, never inside the repo).
 # * Prints status codes, counts and sizes only: never tokens, passwords or coordinates.
 # * `down` removes only this project's containers, volumes and locally built images.
+# * Synthetic Lab data only: backup/healthcheck run with
+#   ROMLOGGER_BACKUP_PLAINTEXT_FOR_SYNTHETIC_TEST=1 (backup encryption is mandatory since
+#   PR #105; the evidence SHA 1b453dc predates it). Never use this script for real data.
 set -euo pipefail
 umask 077
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -141,7 +144,8 @@ cmd_load() {  # $1 = synthetic minutes
 
 cmd_backup() {
   local dump pw src dst
-  COMPOSE_PROJECT_NAME="$P" ROMLOGGER_DIR="$RL" BACKUP_DIR="$S5A_WORK/backup" KEEP=2 "$REPO/scripts/ops/romlogger_backup.sh"
+  COMPOSE_PROJECT_NAME="$P" ROMLOGGER_DIR="$RL" BACKUP_DIR="$S5A_WORK/backup" KEEP=2 \
+    ROMLOGGER_BACKUP_PLAINTEXT_FOR_SYNTHETIC_TEST=1 "$REPO/scripts/ops/romlogger_backup.sh"
   dump="$(ls -t "$S5A_WORK"/backup/romlogger_*.dump | head -1)"
   "${C[@]}" exec -T db dropdb -U romlogger --if-exists rl_restore
   "${C[@]}" exec -T db createdb -U romlogger rl_restore
@@ -179,6 +183,7 @@ cmd_restart() {
     "$(jget "$A" device_id)" "$(jget "$A" vehicle_id)" 1 >/dev/null
   [ "$(snap)" = "$a" ] && ok "resend of committed records after restart = duplicates only" || ng "resend changed counts"
   COMPOSE_PROJECT_NAME="$P" ROMLOGGER_DIR="$RL" BACKUP_DIR="$S5A_WORK/backup" API_URL="$API/health" MCP_URL="$MCP/healthz" \
+    ROMLOGGER_BACKUP_PLAINTEXT_FOR_SYNTHETIC_TEST=1 \
     "$REPO/scripts/ops/romlogger_healthcheck.sh" >/dev/null && ok "romlogger_healthcheck.sh" || ng "healthcheck"
   docker inspect --format '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}} {{.HostConfig.ReadonlyRootfs}}' \
     $("${C[@]}" ps -q api-v1 product-mcp) | sort -u | grep -qx 'json-file 10m true' && ok "log rotation 10m + read-only rootfs" || ng "logging/rootfs"

@@ -118,3 +118,84 @@ def test_freshness_counts_only_completed_encrypted_generations(env):
     (env["dir"] / "romlogger_20261220T020000Z.dump.age").write_bytes(b"x")
     ok = run(HEALTH, env["env"])
     assert ok.returncode == 0 and ok.stdout.strip().endswith("ok"), ok.stdout
+
+
+# --- check_ingress_log.sh (gate #16): unverified must never be reported as ok -----------
+
+INGRESS = REPO / "scripts" / "ops" / "check_ingress_log.sh"
+
+# Fake curl: prints an HTTP status for -w, exits FAKE_CURL_RC. With FAKE_INGRESS_LEAK=1 it
+# appends the request URL (query included) to FAKE_INGRESS_LOG, like a request-line log.
+FAKE_CURL = """#!/usr/bin/env bash
+url="${@: -1}"
+if [ "${FAKE_INGRESS_LEAK:-0}" = "1" ]; then echo "GET $url" >> "$FAKE_INGRESS_LOG"; fi
+rc="${FAKE_CURL_RC:-0}"
+[ "$rc" -eq 0 ] || { [ "$rc" -eq 7 ] && printf '000'; exit "$rc"; }
+case "$url" in */healthz) printf '%s' "${FAKE_HEALTH_CODE:-200}";; *) printf '401';; esac
+"""
+
+# Fake docker for `compose logs product-mcp`: prints FAKE_DOCKER_OUT, exits FAKE_DOCKER_RC.
+FAKE_DOCKER_LOGS = """#!/usr/bin/env bash
+printf '%s' "${FAKE_DOCKER_OUT:-}"
+exit "${FAKE_DOCKER_RC:-0}"
+"""
+
+
+@pytest.fixture
+def ingress(tmp_path):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    for name, body in (("curl", FAKE_CURL), ("docker", FAKE_DOCKER_LOGS)):
+        p = bindir / name
+        p.write_text(body)
+        p.chmod(p.stat().st_mode | stat.S_IEXEC)
+    log = tmp_path / "access.log"
+    log.write_text("")
+    base = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_")}
+    base.update(PATH=f"{bindir}{os.pathsep}{os.environ['PATH']}", ROMLOGGER_DIR=str(tmp_path),
+                MCP_PUBLIC_URL="https://mcp.ci.invalid", LOG_FILES=str(log),
+                FAKE_INGRESS_LOG=str(log), CHECK_INGRESS_SETTLE_SECONDS="0")
+    return {"env": base, "log": log}
+
+
+def test_ingress_ok_only_when_reached_and_all_logs_read(ingress):
+    r = run(INGRESS, ingress["env"])
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.startswith("ok:")
+
+
+def test_ingress_marker_in_access_log_fails(ingress):
+    r = run(INGRESS, ingress["env"], FAKE_INGRESS_LEAK="1")
+    assert r.returncode == 1, r.stderr
+    assert "FOUND in" in r.stdout
+
+
+def test_ingress_unreachable_is_not_verified(ingress):
+    r = run(INGRESS, ingress["env"], FAKE_CURL_RC="7")
+    assert r.returncode == 2 and "NOT VERIFIED" in r.stderr and "ok" not in r.stdout
+
+
+def test_ingress_tls_failure_is_not_verified(ingress):
+    r = run(INGRESS, ingress["env"], FAKE_CURL_RC="60")
+    assert r.returncode == 2 and "NOT VERIFIED" in r.stderr
+
+
+def test_ingress_health_not_confirmed_is_not_verified(ingress):
+    r = run(INGRESS, ingress["env"], FAKE_HEALTH_CODE="502")
+    assert r.returncode == 2 and "healthz" in r.stderr
+
+
+def test_ingress_docker_log_fetch_failure_is_not_verified(ingress):
+    r = run(INGRESS, ingress["env"], FAKE_DOCKER_RC="1")
+    assert r.returncode == 2 and "product-mcp" in r.stderr and "ok" not in r.stdout
+
+
+def test_ingress_unreadable_log_file_is_not_verified(ingress, tmp_path):
+    r = run(INGRESS, ingress["env"], LOG_FILES=str(tmp_path / "missing.log"))
+    assert r.returncode == 2 and "cannot read" in r.stderr
+
+
+def test_ingress_requires_https_and_product_mcp_logs(ingress):
+    assert run(INGRESS, ingress["env"], MCP_PUBLIC_URL="http://mcp.ci.invalid").returncode == 2
+    env = {k: v for k, v in ingress["env"].items() if k != "ROMLOGGER_DIR"}
+    assert run(INGRESS, env).returncode != 0
