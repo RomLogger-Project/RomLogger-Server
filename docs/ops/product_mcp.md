@@ -41,7 +41,7 @@ ChatGPT ──HTTPS──> 既存TLS入口(Caddy等) ──> 127.0.0.1:18090  pr
 | 変数 | 必須 | 説明 |
 | --- | --- | --- |
 | `MCP_BASE_URL` | ○ | 外部から見える **https** origin（パスなし）。例 `https://mcp.example.net`。http はループバック＋`MCP_ALLOW_INSECURE_LOOPBACK=1` の試験時のみ |
-| `MCP_AUTH_PROVIDER` | | `entra`（既定・本番）／`oidc`（汎用OIDC。試験の模擬IdP用） |
+| `MCP_AUTH_PROVIDER` | | `entra`（既定・本番、compose は固定）／`oidc`（汎用OIDC。上流 access token の aud/scope を検証せず id_token で本人確認するため**試験・検証済み互換IdP専用**。`MCP_ALLOW_OIDC_TEST_PROVIDER=1` が無いと起動拒否） |
 | `MCP_ENTRA_TENANT_ID` / `MCP_ENTRA_CLIENT_ID` / `MCP_ENTRA_CLIENT_SECRET` | entra時○ | 単一テナントGUID（`common`等は起動拒否）、アプリ登録のID・秘密 |
 | `MCP_ENTRA_IDENTIFIER_URI` | | 既定 `api://<client_id>` |
 | `MCP_OIDC_CONFIG_URL` / `MCP_OIDC_CLIENT_ID` / `MCP_OIDC_CLIENT_SECRET` | oidc時○ | discovery URL（https）と静的クライアント |
@@ -54,9 +54,14 @@ ChatGPT ──HTTPS──> 既存TLS入口(Caddy等) ──> 127.0.0.1:18090  pr
 | `MCP_GRANTS` | | `db`（既定）。`static` は試験専用で `MCP_ALLOW_STATIC_GRANTS=1` が必要 |
 | `MCP_ALLOWED_REDIRECTS` | | 既定は ChatGPT の2種（`https://chatgpt.com/connector_platform_oauth_redirect`、`https://chatgpt.com/connector/oauth/*`） |
 | `MCP_ACCESS_TOKEN_TTL` | | MCPトークン寿命秒（既定3600）。期限後は refresh |
+| `MCP_CLIENT_REGISTRATION_TTL` | | 動的登録（未認証の `/register`）の保持秒（既定 604800=7日）。token取得・refreshのたびに延長、放置された登録は失効 |
+| `MCP_ENABLE_CIMD` | | CIMD（URL形式 client_id をサーバーが取得）を有効化。既定 off（DCR のみ）。ChatGPT 実接続で CIMD が必須と判明した場合のみ on |
+| `MCP_DATABASE_URL` | | compose 用。MCP 専用の DB 接続（未設定なら `DATABASE_URL`）。read＋draft のみの専用ロールは後続 |
 | `MCP_MAX_RESPONSE_BYTES` | | ツール応答上限（既定 1 MiB）。超過は `limit_exceeded` |
 
-秘密は `.env`（コミット禁止）またはホストの秘密ストアから注入する。鍵生成例：`python -c "import secrets;print(secrets.token_urlsafe(48))"`。
+秘密は `.env`（コミット禁止）またはホストの秘密ストアから注入する。compose は `env_file` を使わず上表の変数だけをコンテナへ渡す（旧PoCの `INGEST_TOKEN` 等は渡らない）。
+
+**公開時の必須設定：** `/register` は未認証で呼べるため、TLS入口でレート制限をかける（例：送信元IPあたり 10回/時、Caddy なら rate_limit モジュール等）。登録はTTLで失効するが、TTL内の大量登録は入口で抑える。鍵生成例：`python -c "import secrets;print(secrets.token_urlsafe(48))"`。
 
 ## 4. 起動（ローカル、公開しない）
 
@@ -99,7 +104,7 @@ docker compose ... exec product-mcp python -m product_mcp.admin grant-vehicle --
 - ツール別スコープ不足は HTTP 403 ではなく、ツールが一覧から消え呼出しは `Unknown tool`（stateless JSON 応答時）。ステップアップ認可は発生しない。
 - 汎用OIDCモードでは ChatGPT が `openid` を要求しないため、プロキシが上流へ `openid` を自動付加する（`product_mcp/auth.py` の `OpenIdProxy`）。Entra モードは AzureProvider 既定の openid/profile/offline_access を使う。
 - 永続ストアはファイル（暗号化）で単一プロセス前提。多重起動・水平分割はしない（FileTreeStore はファイルロックなし）。
-- レート制限（429）・メトリクスは未実装（#6/#72 の残課題）。
+- アプリ内のレート制限（429）・メトリクスは未実装（#6/#72 の残課題）。`/register` は入口での制限を必須とする（§3）。
 
 ## 8. バックアップ・鍵ローテーション
 

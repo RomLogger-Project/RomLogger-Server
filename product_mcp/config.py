@@ -62,6 +62,8 @@ class Settings:
     upstream: dict = field(repr=False, default_factory=dict)
     allowed_redirects: tuple[str, ...] = CHATGPT_REDIRECTS
     access_token_ttl: int = 3600
+    client_registration_ttl: int = 7 * 86400
+    enable_cimd: bool = False
     max_response_bytes: int = 1024 * 1024
     host: str = "127.0.0.1"
     port: int = 8090
@@ -96,6 +98,11 @@ def load(env=None) -> Settings:
             "identifier_uri": env.get("MCP_ENTRA_IDENTIFIER_URI", "").strip() or None,
         }
     elif provider == "oidc":
+        # Generic OIDC verifies the upstream id_token (aud = our client_id), not an access token
+        # bound to this resource/scope. Test and vetted-compatible IdPs only; never the default.
+        if not _bool(env, "MCP_ALLOW_OIDC_TEST_PROVIDER"):
+            raise ConfigError("MCP_AUTH_PROVIDER=oidc is for tests/compatible IdPs only and needs "
+                              "MCP_ALLOW_OIDC_TEST_PROVIDER=1")
         config_url = _req(env, "MCP_OIDC_CONFIG_URL")
         cu = urlparse(config_url)
         if cu.scheme != "https" and not (cu.hostname in LOCAL_HOSTS and _bool(env, "MCP_ALLOW_INSECURE_LOOPBACK")):
@@ -142,6 +149,8 @@ def load(env=None) -> Settings:
         backend=backend, grants=grants, database_url=database_url, static_grants_json=static,
         upstream=upstream, allowed_redirects=redirects or CHATGPT_REDIRECTS,
         access_token_ttl=_int(env, "MCP_ACCESS_TOKEN_TTL", 3600, 1, 86400),
+        client_registration_ttl=_int(env, "MCP_CLIENT_REGISTRATION_TTL", 7 * 86400, 1, 90 * 86400),
+        enable_cimd=_bool(env, "MCP_ENABLE_CIMD"),
         max_response_bytes=_int(env, "MCP_MAX_RESPONSE_BYTES", 1024 * 1024, 4096, 4 * 1024 * 1024),
         host=env.get("MCP_HOST", "127.0.0.1").strip() or "127.0.0.1",
         port=_int(env, "MCP_PORT", 8090, 1, 65535),

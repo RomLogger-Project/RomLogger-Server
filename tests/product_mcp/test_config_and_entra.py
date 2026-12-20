@@ -31,6 +31,7 @@ def test_good_production_shape_loads():
     assert s.provider == "entra" and s.backend == "product" and s.grants == "db"
     assert s.resource_url == "https://mcp.example.invalid/mcp"
     assert s.host == "127.0.0.1"  # container sets MCP_HOST=0.0.0.0 explicitly
+    assert s.client_registration_ttl == 7 * 86400 and s.enable_cimd is False
     assert "client_secret" not in repr(s) and "dummy-not-a-secret" not in repr(s)
 
 
@@ -45,6 +46,9 @@ def test_good_production_shape_loads():
     ({"DATABASE_URL": ""}, "DATABASE_URL"),
     ({"MCP_GRANTS": "static", "MCP_STATIC_GRANTS_JSON": "{}"}, "test-only"),
     ({"MCP_AUTH_PROVIDER": "none"}, "entra or oidc"),
+    ({"MCP_AUTH_PROVIDER": "oidc", "MCP_OIDC_CONFIG_URL": "https://idp.example.invalid/.well-known/openid-configuration",
+      "MCP_OIDC_CLIENT_ID": "c", "MCP_OIDC_CLIENT_SECRET": "s"}, "MCP_ALLOW_OIDC_TEST_PROVIDER"),
+    ({"MCP_CLIENT_REGISTRATION_TTL": "0"}, "MCP_CLIENT_REGISTRATION_TTL"),
     ({"MCP_ALLOWED_REDIRECTS": "http://evil.example/cb"}, "https"),
     ({"MCP_ALLOWED_REDIRECTS": "http://localhost/cb"}, "https"),      # loopback http needs the opt-in
     ({"MCP_ALLOWED_REDIRECTS": "javascript://localhost/x"}, "https"),
@@ -80,6 +84,7 @@ def test_entra_proxy_metadata_and_upstream_redirect(tmp_path):
         assert set(prm["scopes_supported"]) == {"telemetry.read", "plan.draft"}
         asm = httpx.get(f"{base}/.well-known/oauth-authorization-server").json()
         assert "S256" in asm["code_challenge_methods_supported"] and asm["registration_endpoint"]
+        assert not asm.get("client_id_metadata_document_supported")  # CIMD off by default
         reg = httpx.post(asm["registration_endpoint"], json={"redirect_uris": [CHATGPT_CB],
                          "token_endpoint_auth_method": "client_secret_post"}).json()
         v = secrets.token_urlsafe(48)

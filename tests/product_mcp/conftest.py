@@ -89,6 +89,7 @@ def base_env(idp_url: str, port: int, storage: Path, **extra) -> dict:
         "MCP_BASE_URL": f"http://127.0.0.1:{port}",
         "MCP_ALLOW_INSECURE_LOOPBACK": "1",
         "MCP_AUTH_PROVIDER": "oidc",
+        "MCP_ALLOW_OIDC_TEST_PROVIDER": "1",
         "MCP_OIDC_CONFIG_URL": f"{idp_url}/.well-known/openid-configuration",
         "MCP_OIDC_CLIENT_ID": "static-upstream-client",
         "MCP_OIDC_CLIENT_SECRET": "test-only-upstream-secret",

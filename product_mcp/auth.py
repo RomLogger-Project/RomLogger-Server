@@ -69,6 +69,11 @@ def build_auth(settings: Settings, *, http_client=None):
         jwt_signing_key=settings.jwt_signing_key,
         require_authorization_consent=True,
         fastmcp_access_token_expiry_seconds=settings.access_token_ttl,
+        # /register is unauthenticated: registrations that never obtain tokens expire instead of
+        # accumulating in the persistent store forever (each token exchange/refresh renews them).
+        client_registration_ttl_seconds=settings.client_registration_ttl,
+        # CIMD (URL client ids fetched by the server) is off unless a real client needs it.
+        enable_cimd=settings.enable_cimd,
     )
     up = settings.upstream
     if settings.provider == "entra":

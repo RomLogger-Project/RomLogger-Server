@@ -3,17 +3,28 @@
 # Loopback only. TLS terminates at the existing reverse proxy, which forwards
 # https://<public host>/ (incl. /.well-known/*, /authorize, /token, /register, /auth/callback, /mcp)
 # to 127.0.0.1:18090. Nothing here publishes a port to the internet or changes the PoC MCP.
-# Secrets come from .env (never commit it); see docs/ops/product_mcp.md for every variable.
+# Only the variables the MCP needs are passed (no env_file): legacy PoC tokens (INGEST/AGENT/MCP_TOKEN)
+# and other .env entries never reach this container. Values are interpolated from .env (never commit it);
+# see docs/ops/product_mcp.md for every variable.
 services:
   product-mcp:
     build:
       context: .
       dockerfile: Dockerfile.product-mcp
-    env_file: .env
     environment:
-      MCP_AUTH_PROVIDER: ${MCP_AUTH_PROVIDER:-entra}
+      DATABASE_URL: ${MCP_DATABASE_URL:-${DATABASE_URL:?Set DATABASE_URL or MCP_DATABASE_URL in .env}}
+      MCP_AUTH_PROVIDER: entra
+      MCP_ENTRA_TENANT_ID: ${MCP_ENTRA_TENANT_ID:?Set MCP_ENTRA_TENANT_ID in .env}
+      MCP_ENTRA_CLIENT_ID: ${MCP_ENTRA_CLIENT_ID:?Set MCP_ENTRA_CLIENT_ID in .env}
+      MCP_ENTRA_CLIENT_SECRET: ${MCP_ENTRA_CLIENT_SECRET:?Set MCP_ENTRA_CLIENT_SECRET in .env}
+      MCP_ENTRA_IDENTIFIER_URI: ${MCP_ENTRA_IDENTIFIER_URI:-}
       MCP_BACKEND: ${MCP_BACKEND:-product}
       MCP_GRANTS: db
+      MCP_ALLOWED_REDIRECTS: ${MCP_ALLOWED_REDIRECTS:-}
+      MCP_ACCESS_TOKEN_TTL: ${MCP_ACCESS_TOKEN_TTL:-3600}
+      MCP_CLIENT_REGISTRATION_TTL: ${MCP_CLIENT_REGISTRATION_TTL:-604800}
+      MCP_ENABLE_CIMD: ${MCP_ENABLE_CIMD:-false}
+      MCP_MAX_RESPONSE_BYTES: ${MCP_MAX_RESPONSE_BYTES:-1048576}
       MCP_BASE_URL: ${MCP_BASE_URL:?Set MCP_BASE_URL (https public origin) in .env}
       MCP_JWT_SIGNING_KEY: ${MCP_JWT_SIGNING_KEY:?Set MCP_JWT_SIGNING_KEY in .env}
       MCP_STORAGE_ENCRYPTION_KEY: ${MCP_STORAGE_ENCRYPTION_KEY:?Set MCP_STORAGE_ENCRYPTION_KEY in .env}
