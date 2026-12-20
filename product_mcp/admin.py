@@ -45,35 +45,42 @@ def run(args, database_url: str) -> dict:
         raise SystemExit("subject must be '<issuer>|<sub>'")
     with psycopg.connect(database_url) as db:
         if args.cmd == "add-subject":
-            db.execute("INSERT INTO v1_mcp_subjects (subject, label) VALUES (%s,%s) ON CONFLICT DO NOTHING",
-                       (s, args.label))
-            _audit(db, actor, "add_subject", s, {"label": args.label})
+            if db.execute("INSERT INTO v1_mcp_subjects (subject, label) VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                          (s, args.label)).rowcount:
+                _audit(db, actor, "add_subject", s, {"label": args.label})
         elif args.cmd in ("grant-role", "revoke-role"):
             if args.role not in ROLES:
                 raise SystemExit(f"role must be one of {sorted(ROLES)}")
             _require_subject(db, s)
             if args.cmd == "grant-role":
-                db.execute("INSERT INTO v1_mcp_role_grants (subject, role) VALUES (%s,%s) ON CONFLICT DO NOTHING",
-                           (s, args.role))
+                cur = db.execute("INSERT INTO v1_mcp_role_grants (subject, role) VALUES (%s,%s) "
+                                 "ON CONFLICT DO NOTHING", (s, args.role))
             else:
-                db.execute("DELETE FROM v1_mcp_role_grants WHERE subject=%s AND role=%s", (s, args.role))
-            _audit(db, actor, args.cmd.replace("-", "_"), s, {"role": args.role})
+                cur = db.execute("DELETE FROM v1_mcp_role_grants WHERE subject=%s AND role=%s", (s, args.role))
+            if cur.rowcount:  # audit only real changes
+                _audit(db, actor, args.cmd.replace("-", "_"), s, {"role": args.role})
         elif args.cmd in ("grant-vehicle", "revoke-vehicle"):
             vid = UUID(args.vehicle)
             _require_subject(db, s)
             if args.cmd == "grant-vehicle":
                 if db.execute("SELECT 1 FROM v1_vehicles WHERE vehicle_id=%s", (vid,)).fetchone() is None:
                     raise SystemExit("unknown vehicle")
-                db.execute("INSERT INTO v1_mcp_vehicle_grants (subject, vehicle_id) VALUES (%s,%s) "
-                           "ON CONFLICT DO NOTHING", (s, vid))
+                cur = db.execute("INSERT INTO v1_mcp_vehicle_grants (subject, vehicle_id) VALUES (%s,%s) "
+                                 "ON CONFLICT DO NOTHING", (s, vid))
             else:
-                db.execute("DELETE FROM v1_mcp_vehicle_grants WHERE subject=%s AND vehicle_id=%s", (s, vid))
-            _audit(db, actor, args.cmd.replace("-", "_"), s, {"vehicle_id": str(vid)})
+                cur = db.execute("DELETE FROM v1_mcp_vehicle_grants WHERE subject=%s AND vehicle_id=%s", (s, vid))
+            if cur.rowcount:
+                _audit(db, actor, args.cmd.replace("-", "_"), s, {"vehicle_id": str(vid)})
         elif args.cmd in ("disable", "enable"):
             _require_subject(db, s)
-            db.execute("UPDATE v1_mcp_subjects SET disabled_at = " + ("now()" if args.cmd == "disable" else "NULL")
-                       + " WHERE subject=%s", (s,))
-            _audit(db, actor, f"{args.cmd}_subject", s)
+            if args.cmd == "disable":
+                cur = db.execute("UPDATE v1_mcp_subjects SET disabled_at = now() "
+                                 "WHERE subject=%s AND disabled_at IS NULL", (s,))
+            else:
+                cur = db.execute("UPDATE v1_mcp_subjects SET disabled_at = NULL "
+                                 "WHERE subject=%s AND disabled_at IS NOT NULL", (s,))
+            if cur.rowcount:
+                _audit(db, actor, f"{args.cmd}_subject", s)
         row = db.execute("SELECT label, disabled_at FROM v1_mcp_subjects WHERE subject=%s", (s,)).fetchone()
         roles = sorted(r[0] for r in db.execute("SELECT role FROM v1_mcp_role_grants WHERE subject=%s", (s,)))
         vehicles = sorted(str(r[0]) for r in db.execute(

@@ -93,6 +93,13 @@ def _dump(model: BaseModel | None) -> dict | None:
     return None if model is None else model.model_dump(by_alias=True, exclude_none=True)
 
 
+def _exc_summary(exc: BaseException) -> str:
+    """Exception class (+ SQLSTATE) only: driver messages can carry SQL text and row values
+    (e.g. DETAIL: Key (...)=(...)), which must never reach the log (contract §3)."""
+    state = getattr(exc, "sqlstate", None)
+    return f"error={type(exc).__name__}" + (f" sqlstate={state}" if state else "")
+
+
 def _err(code: str, details: dict | None = None) -> ToolError:
     body = {"error": {"code": code, "message": SAFE_MESSAGES.get(code, "error")}}
     safe = {k: v for k, v in (details or {}).items() if k in SAFE_DETAIL_KEYS and isinstance(v, (str, int, float))}
@@ -112,8 +119,8 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
             raise _err("unauthenticated")
         try:
             return await anyio.to_thread.run_sync(principal_for, grants, subject)
-        except Exception:
-            log.exception("grant lookup failed subject=%s", subject_ref(subject))
+        except Exception as exc:
+            log.error("grant lookup failed subject=%s %s", subject_ref(subject), _exc_summary(exc))
             raise _err("unavailable") from None
 
     async def _call(tool: str, role: str, fn, vehicle_id: str | None, **kwargs) -> dict:
@@ -142,8 +149,8 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
             raise _err(code if code in SAFE_MESSAGES else "unavailable", getattr(exc, "details", None)) from None
         except ToolError:
             raise
-        except Exception:
-            log.exception("tool=%s subject=%s failed", tool, ref)
+        except Exception as exc:
+            log.error("tool=%s subject=%s failed %s", tool, ref, _exc_summary(exc))
             raise _err("unavailable") from None
         size = len(json.dumps(result, ensure_ascii=False, separators=(",", ":"), default=str).encode())
         if size > settings.max_response_bytes:

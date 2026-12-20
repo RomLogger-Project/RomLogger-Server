@@ -63,7 +63,7 @@ class Settings:
     allowed_redirects: tuple[str, ...] = CHATGPT_REDIRECTS
     access_token_ttl: int = 3600
     max_response_bytes: int = 1024 * 1024
-    host: str = "0.0.0.0"
+    host: str = "127.0.0.1"
     port: int = 8090
     path: str = "/mcp"
 
@@ -131,8 +131,10 @@ def load(env=None) -> Settings:
 
     redirects = tuple(x.strip() for x in env.get("MCP_ALLOWED_REDIRECTS", "").split(",") if x.strip())
     for r in redirects:
-        if not r.startswith("https://") and not (urlparse(r).hostname in LOCAL_HOSTS):
-            raise ConfigError("MCP_ALLOWED_REDIRECTS entries must be https (or loopback)")
+        ru = urlparse(r)
+        if ru.scheme != "https" and not (ru.scheme == "http" and ru.hostname in LOCAL_HOSTS
+                                         and _bool(env, "MCP_ALLOW_INSECURE_LOOPBACK")):
+            raise ConfigError("MCP_ALLOWED_REDIRECTS entries must be https")
 
     return Settings(
         base_url=base_url, provider=provider, jwt_signing_key=signing,
@@ -141,6 +143,6 @@ def load(env=None) -> Settings:
         upstream=upstream, allowed_redirects=redirects or CHATGPT_REDIRECTS,
         access_token_ttl=_int(env, "MCP_ACCESS_TOKEN_TTL", 3600, 1, 86400),
         max_response_bytes=_int(env, "MCP_MAX_RESPONSE_BYTES", 1024 * 1024, 4096, 4 * 1024 * 1024),
-        host=env.get("MCP_HOST", "0.0.0.0").strip() or "0.0.0.0",
+        host=env.get("MCP_HOST", "127.0.0.1").strip() or "127.0.0.1",
         port=_int(env, "MCP_PORT", 8090, 1, 65535),
     )

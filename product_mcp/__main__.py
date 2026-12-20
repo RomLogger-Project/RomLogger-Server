@@ -12,7 +12,9 @@ def main() -> None:
     settings = config.load()
     # TLS terminates at the existing reverse proxy; base_url (https) is what clients see.
     uvicorn.run(http_app(settings), host=settings.host, port=settings.port,
-                proxy_headers=False, server_header=False, log_level="info")
+                proxy_headers=False, server_header=False, log_level="info",
+                # access log would record /authorize and /auth/callback query strings (codes, state)
+                access_log=False)
 
 
 if __name__ == "__main__":

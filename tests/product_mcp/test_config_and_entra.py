@@ -30,6 +30,7 @@ def test_good_production_shape_loads():
     s = config.load(GOOD)
     assert s.provider == "entra" and s.backend == "product" and s.grants == "db"
     assert s.resource_url == "https://mcp.example.invalid/mcp"
+    assert s.host == "127.0.0.1"  # container sets MCP_HOST=0.0.0.0 explicitly
     assert "client_secret" not in repr(s) and "dummy-not-a-secret" not in repr(s)
 
 
@@ -45,6 +46,8 @@ def test_good_production_shape_loads():
     ({"MCP_GRANTS": "static", "MCP_STATIC_GRANTS_JSON": "{}"}, "test-only"),
     ({"MCP_AUTH_PROVIDER": "none"}, "entra or oidc"),
     ({"MCP_ALLOWED_REDIRECTS": "http://evil.example/cb"}, "https"),
+    ({"MCP_ALLOWED_REDIRECTS": "http://localhost/cb"}, "https"),      # loopback http needs the opt-in
+    ({"MCP_ALLOWED_REDIRECTS": "javascript://localhost/x"}, "https"),
 ])
 def test_insecure_or_incomplete_config_refuses_to_start(change, match):
     with pytest.raises(config.ConfigError, match=match):

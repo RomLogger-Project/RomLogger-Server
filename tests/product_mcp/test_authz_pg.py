@@ -63,8 +63,11 @@ def test_admin_cli_and_audit(db):
     admin("grant-role", "--subject", s, "--role", "reader")
     out = admin("grant-vehicle", "--subject", s, "--vehicle", V1)
     assert out["roles"] == ["reader"] and out["vehicle_ids"] == [V1] and not out["disabled"]
+    admin("grant-role", "--subject", s, "--role", "reader")       # no-op: not audited
+    admin("revoke-role", "--subject", s, "--role", "planner")     # no-op: not audited
     out = admin("disable", "--subject", s)
     assert out["disabled"] is True
+    admin("disable", "--subject", s)                              # no-op: not audited
     actions = [r[0] for r in db.execute(
         "SELECT action FROM v1_mcp_grant_audit WHERE subject=%s AND audit_id > %s ORDER BY audit_id", (s, start))]
     assert actions == ["add_subject", "grant_role", "grant_vehicle", "disable_subject"]

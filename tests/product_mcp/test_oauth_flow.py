@@ -88,14 +88,14 @@ def test_tools_list_and_read_tools(srv, alice):
     assert q["returned"] == len(q["rows"]) <= 2 and q["limit"] == 2
     assert all(isinstance(row["synthetic"], bool) and pid in row["values"] for row in q["rows"])
     assert q["quality"]["contains_synthetic"] == any(row["synthetic"] for row in q["rows"])
-    if q["next_cursor"]:  # paging continues with the opaque cursor
+    if q["next_cursor"]:  # S2 mock pages; the in-package mock does not (real paging: test_e2e_pg_readmodel.py)
         q2 = tool_result(call(srv, at, "query_telemetry", {
             "vehicle_id": V1, "select": {"parameter_ids": [pid]}, "include_synthetic": True, "limit": 2,
             "cursor": q["next_cursor"]}))
         assert {r["record_id"] for r in q2["rows"]}.isdisjoint({r["record_id"] for r in q["rows"]})
     stats = tool_result(call(srv, at, "get_telemetry_stats", {
         "vehicle_id": V1, "select": {"parameter_ids": [pid]}, "include_synthetic": True}))
-    assert all("unit" in g and "count" in g for g in stats["stats"].get(pid, []))
+    assert stats["stats"][pid] and all("unit" in g and "count" in g for g in stats["stats"][pid])
     runs = tool_result(call(srv, at, "list_measurement_runs", {"vehicle_id": V1, "include_synthetic": True}))
     assert "runs" in runs and "next_cursor" in runs
     params = tool_result(call(srv, at, "list_parameters", {"vehicle_id": V1, "include_synthetic": True}))
@@ -105,7 +105,9 @@ def test_tools_list_and_read_tools(srv, alice):
 def test_synthetic_excluded_by_default(srv, alice):
     at = alice["token"]["access_token"]
     st = tool_result(call(srv, at, "get_vehicle_status", {"vehicle_id": V1}))
-    assert all(not c["synthetic"] for c in st["latest"].values())
+    assert all(c["synthetic"] is False for c in st["latest"].values())
+    with_synth = tool_result(call(srv, at, "get_vehicle_status", {"vehicle_id": V1, "include_synthetic": True}))
+    assert any(c["synthetic"] for c in with_synth["latest"].values()) or with_synth["latest"] != st["latest"]
 
 
 def test_vehicle_scope_and_roles(srv, idp, alice):

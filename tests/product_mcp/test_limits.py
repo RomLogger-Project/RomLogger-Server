@@ -46,8 +46,12 @@ def test_response_cap(srv):
     assert r["tool_error"]["code"] == "limit_exceeded" and r["tool_error"]["details"] == {"max": 4096}
 
 
-def test_unexpected_error_is_masked(srv):
+def test_unexpected_error_is_masked(srv, caplog):
+    caplog.set_level("DEBUG")
     r = call(srv, srv["at"], "list_parameters", {"vehicle_id": V1})
+    logged = caplog.text
+    assert "SELECT" not in logged and "token=abc" not in logged and "35.0" not in logged
+    assert "error=RuntimeError" in logged
     assert "SELECT" not in r.text and "token" not in r.text and "35.0" not in r.text
     assert tool_result(r)["tool_error"]["code"] == "unavailable"
 
