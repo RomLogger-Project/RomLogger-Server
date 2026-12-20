@@ -23,3 +23,6 @@ Claude Code / Codex 等に渡す実装・研究指示書をこのディレクト
 | [S3-B 認証付き製品MCP](2026-12-20_S3B_product_mcp.md) | #70 | 実装＋認証試験 |
 | [S3-C 計測設定・配送](2026-12-20_S3C_measurement_delivery.md) | #71 | 実装 |
 | [S4 総合受入](2026-12-20_S4_release_acceptance.md) | #72 | 準備＋統合受入 |
+| [S5 本番配備準備](2026-12-20_S5_production_readiness.md) | #70 / #72 | 本番準備・実認証準備 |
+| [端末簡易ペアリング](2026-12-20_pairing_enrollment.md) | #101 | 実装・契約照合 |
+| [専用本番VPS構築（公開前）](2026-12-20_PROD_vps_deployment.md) | #70 / #72 / #101 / #91 | VPS非公開構築・受入・引継ぎ |
