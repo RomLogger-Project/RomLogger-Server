@@ -22,6 +22,7 @@ from key_value.aio.stores.filetree import FileTreeStore
 from key_value.aio.wrappers.encryption import FernetEncryptionWrapper
 
 from .config import SCOPE_PLAN, SCOPE_READ, Settings
+from .log_redaction import install as install_log_redaction
 
 STORAGE_SALT = "romlogger-product-mcp-store-v1"
 
@@ -61,6 +62,7 @@ def _oidc_proxy_class():
 
 
 def build_auth(settings: Settings, *, http_client=None):
+    install_log_redaction()   # #112: no OAuth state / transaction ids in the proxy's logs
     storage = build_storage(settings)
     common = dict(
         base_url=settings.base_url,
