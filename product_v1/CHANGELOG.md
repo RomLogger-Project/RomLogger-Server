@@ -2,6 +2,12 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [S3B-70] 認証付き製品MCPの付与表（2026-12-20、Draft PR／未マージ）
+
+### Added
+- `0007_mcp_authz`：`v1_mcp_subjects`／`v1_mcp_role_grants`／`v1_mcp_vehicle_grants`／`v1_mcp_grant_audit`（追加のみ、既存表・制約は不変）。子ブランチでは down_revision=0004、統合時に 0006 へ連結
+- 子ブランチCI専用で `store.SCHEMA_VERSION` と head 期待値を 0007 に変更（統合時に統括が置換）
+
 ## [S1-68] GNSS/IMU optional observations（2026-12-19、Draft PR／未マージ）
 
 ### Added

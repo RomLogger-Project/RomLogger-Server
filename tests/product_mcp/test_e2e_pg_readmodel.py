@@ -142,3 +142,32 @@ def test_denials_on_real_pg(srv, seeded):
                                                       "cursor": page["next_cursor"]}))
     assert r["tool_error"]["code"] == "invalid_cursor"
     assert json.dumps(r).find("SELECT") < 0
+
+
+HAS_PLAN = importlib.util.find_spec("product_v1.measurement") is not None
+
+
+@pytest.mark.skipif(not HAS_PLAN, reason="S3-C plan service not in tree yet")
+def test_plan_draft_through_real_service(srv, seeded):
+    """planner role + plan.draft scope -> real product_v1.measurement draft; never approved by MCP."""
+    from product_mcp import admin as admin_mod
+    ns = type("A", (), {"subject": seeded["subject"], "role": "planner", "vehicle": None, "label": None,
+                        "actor": "pytest", "cmd": "grant-role"})
+    at = srv["at"]  # token consented to telemetry.read only -> plan tool hidden
+    tools = {t["name"] for t in rpc(srv, at, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]}
+    assert "submit_plan_draft" not in tools and "get_plan_status" in tools
+    admin_mod.run(ns, DB)
+    with idp_scopes("telemetry.read", "plan.draft"):
+        at = authorize(srv, seeded["sub"])["token"]["access_token"]
+    v = seeded["mine"]
+    plannable = tool_result(call(srv, at, "list_plannable_parameters", {"vehicle_id": v}))
+    pids = [p["parameter_id"] for p in plannable["parameters"]] or ["P8"]
+    d = tool_result(call(srv, at, "submit_plan_draft", {
+        "vehicle_id": v, "purpose": "synthetic MCP E2E draft", "parameters": [{"parameter_id": pids[0]}]}))
+    assert "tool_error" not in d, d
+    assert d["state"] == "draft" and d["approval"]["state"] == "pending"
+    s = tool_result(call(srv, at, "get_plan_status", {"vehicle_id": v, "plan_revision_id": d["plan_revision_id"]}))
+    assert s["approval"]["state"] == "pending" and s["commands"] == []
+    other = tool_result(call(srv, at, "get_plan_status", {"vehicle_id": seeded["other"],
+                                                          "plan_revision_id": d["plan_revision_id"]}))
+    assert other["tool_error"]["code"] == "not_found"

@@ -50,7 +50,8 @@ def load(kind: str) -> Backends:
         plan_mod = _module("product_v1.measurement")
         plan_fx = _module("product_v1.measurement.fixtures") if plan_mod is not None else None
         if plan_fx is not None and hasattr(plan_fx, "MockPlanService"):
-            plan, errors = plan_fx.MockPlanService(), errors + [plan_mod.PlanError]
+            plan = plan_fx.MockPlanService(vehicle_ids=(mock_backend.VEHICLE_1, mock_backend.VEHICLE_2))
+            errors = errors + [plan_mod.PlanError]
         else:
             plan = mock_backend.MockPlanService()
         return Backends(read, plan, tuple(errors), True)

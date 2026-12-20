@@ -138,8 +138,11 @@ def test_request_body_cannot_claim_identity(srv, alice):
 
 def test_plan_draft_and_status(srv, alice):
     at = alice["token"]["access_token"]
+    plannable = tool_result(call(srv, at, "list_plannable_parameters", {"vehicle_id": V1}))
+    assert {"max_parameters", "max_rate_hz"} <= set(plannable["limits"])
+    pid = plannable["parameters"][0]["parameter_id"]
     d = tool_result(call(srv, at, "submit_plan_draft", {
-        "vehicle_id": V1, "purpose": "synthetic test plan", "parameters": [{"parameter_id": "engine_speed"}]}))
+        "vehicle_id": V1, "purpose": "synthetic test plan", "parameters": [{"parameter_id": pid}]}))
     assert d["state"] == "draft" and d["approval"] == {"required": True, "state": "pending"}
     s = tool_result(call(srv, at, "get_plan_status", {"vehicle_id": V1, "plan_revision_id": d["plan_revision_id"]}))
     assert s["approval"]["state"] == "pending"
