@@ -102,7 +102,7 @@ docker compose ... exec product-mcp python -m product_mcp.admin grant-vehicle --
 
 - 上流が `telemetry.read` を付与しなかったトークンは 403 insufficient_scope ではなく **401 invalid_token**（プロキシが必須スコープ欠落を無効トークン扱いするため）。拒否である点は同じ。
 - ツール別スコープ不足は HTTP 403 ではなく、ツールが一覧から消え呼出しは `Unknown tool`（stateless JSON 応答時）。ステップアップ認可は発生しない。
-- 汎用OIDCモードでは ChatGPT が `openid` を要求しないため、プロキシが上流へ `openid` を自動付加する（`product_mcp/auth.py` の `OpenIdProxy`）。Entra モードは AzureProvider 既定の openid/profile/offline_access を使う。
+- 汎用OIDCモードでは ChatGPT が `openid` を要求しないため、プロキシが上流へ `openid` を自動付加する（`product_mcp/auth.py` の `OpenIdProxy`）。Entra モードは `api://<client_id>/telemetry.read`・`api://<client_id>/plan.draft`・`offline_access` だけを送り、`openid`/`profile` は送らない（本人識別は Entra v2 アクセストークンの `iss`/`sub`。`tests/product_mcp/test_entra_preflight.py` で固定）。
 - 永続ストアはファイル（暗号化）で単一プロセス前提。多重起動・水平分割はしない（FileTreeStore はファイルロックなし）。
 - アプリ内のレート制限（429）・メトリクスは未実装（#6/#72 の残課題）。`/register` は入口での制限を必須とする（§3）。
 
