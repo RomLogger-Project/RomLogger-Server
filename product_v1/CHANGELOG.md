@@ -2,6 +2,19 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [S2-69] 製品DB参照層 MVP（2026-12-20、Draft PR／base=sprint/server-s2-s4、未マージ）
+
+### Added
+- `product_v1/read_model/`：共有契約 v0.2 §3 の6関数（list_vehicles／get_vehicle_status／list_parameters／list_measurement_runs／query_telemetry／get_telemetry_stats）を PostgreSQL `v1_*` 上に実装。固定SQL＋binding、READ ONLY・REPEATABLE READ・statement_timeout 5秒、Principal の reader 役割と車両スコープを全関数で検査（他車両・不存在は同じ not_found）
+- 最新値は captured_at＋ingest_seq で決定（古い後着が上書きしない）、単位ごとの統計（異単位を合算しない）、欠測種別（not_measured／not_in_profile／no_data）、合成の既定除外と明示時のフラグ、旧 sensor_kind NULL＝ecu
+- HMAC 署名 cursor（`READ_CURSOR_SECRET`）：主体・車両・条件・snapshot（ingest_seq 境界）・解決済み時間窓・期限に束縛。応答 1 MiB 予算でページを早期に切る
+- `MockReadModel`（`fixtures.py`、架空UUID・海上座標）：同じ引数検証・結果キー・cursor
+- 詳細境界 `docs/interfaces/read_model_v1.md`、計測スクリプト `scripts/read_model_bench.py`
+- 試験 `tests/test_product_v1_read_model.py`（実PG16）、`tests/test_product_v1_read_model_mock.py`
+
+### Compatibility
+- migration なし（`0005_read_indexes` は不要と判断）。既存 ingest・PoC・受信契約・store.SCHEMA_VERSION は不変
+
 ## [S1-68] GNSS/IMU optional observations（2026-12-19、Draft PR／未マージ）
 
 ### Added

@@ -238,12 +238,15 @@ def parse_query_args(principal, args: dict, *, for_stats: bool, now: datetime) -
                       "synthetic requires include_synthetic=true")
     run_ids = parse_uuid_list(scope.get("run_ids"), "scope.run_ids")
     segment_ids = parse_uuid_list(scope.get("segment_ids"), "scope.segment_ids")
-    start, end = bounded_range(parse_time(scope.get("from"), "scope.from"),
-                               parse_time(scope.get("to"), "scope.to"),
-                               now=now, require=not (run_ids or segment_ids))
+    raw_from = parse_time(scope.get("from"), "scope.from")
+    raw_to = parse_time(scope.get("to"), "scope.to")
+    start, end = bounded_range(raw_from, raw_to, now=now, require=not (run_ids or segment_ids))
     q = {
         "vehicle_id": vid,
         "run_ids": run_ids, "segment_ids": segment_ids, "from": start, "to": end,
+        # As requested (before defaults); the cursor binds these and carries the
+        # resolved bounds so later pages keep the first page's window.
+        "requested_from": iso(raw_from), "requested_to": iso(raw_to),
         "parameter_ids": parse_parameter_ids(select.get("parameter_ids"),
                                              "select.parameter_ids", 1),
         "source_kinds": source_kinds,
@@ -275,11 +278,12 @@ def parse_query_args(principal, args: dict, *, for_stats: bool, now: datetime) -
 def query_fingerprint(kind: str, q: dict) -> str:
     """Stable hash of the normalized filter set a cursor is bound to.
 
-    ``from``/``to`` are the *resolved* bounds, so a cursor keeps the window it
-    was issued for even if the caller omitted them on the first page.
+    For query/stats the *requested* bounds are bound (defaults depend on the
+    clock); the resolved window travels inside the signed cursor instead.
     """
     body = {"kind": kind}
-    for key in ("vehicle_id", "run_ids", "segment_ids", "from", "to", "parameter_ids",
+    time_keys = ("requested_from", "requested_to") if "requested_from" in q else ("from", "to")
+    for key in ("vehicle_id", "run_ids", "segment_ids") + time_keys + ("parameter_ids",
                 "source_kinds", "sensor_kinds", "include_synthetic", "direction", "limit"):
         if key in q:
             body[key] = q[key]
@@ -310,17 +314,17 @@ def subject_tag(principal) -> str:
 
 
 def sign_cursor(principal, fingerprint: str, snapshot: int, last: list, secret: bytes | None = None,
-                now: float | None = None) -> str:
+                now: float | None = None, bounds: list | None = None) -> str:
     body = {"v": 1, "s": subject_tag(principal), "f": fingerprint, "n": snapshot, "k": last,
-            "e": int((now or time.time()) + CURSOR_TTL_SECONDS)}
+            "b": bounds, "e": int((now or time.time()) + CURSOR_TTL_SECONDS)}
     raw = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
     mac = hmac.new(secret or cursor_secret(), raw, hashlib.sha256).digest()
     return _b64(raw) + "." + _b64(mac)
 
 
 def open_cursor(principal, token: str, fingerprint: str, secret: bytes | None = None,
-                now: float | None = None) -> tuple[int, list]:
-    """Return (snapshot, last_key) or raise invalid_cursor (no reason disclosed)."""
+                now: float | None = None) -> tuple[int, list, list | None]:
+    """Return (snapshot, last_key, bounds) or raise invalid_cursor (no reason disclosed)."""
     key = secret or cursor_secret()
     bad = ReadError("invalid_cursor", "cursor is invalid, expired or for another query")
     try:
@@ -337,16 +341,32 @@ def open_cursor(principal, token: str, fingerprint: str, secret: bytes | None = 
     if (not isinstance(body, dict) or body.get("v") != 1
             or body.get("s") != subject_tag(principal) or body.get("f") != fingerprint
             or not isinstance(body.get("n"), int) or not isinstance(body.get("k"), list)
-            or not isinstance(body.get("e"), int) or body["e"] < (now or time.time())):
+            or not isinstance(body.get("e"), int) or body["e"] < (now or time.time())
+            or len(body["k"]) != 2 or not all(isinstance(x, str) for x in body["k"])):
         raise bad
-    return body["n"], body["k"]
+    bounds = body.get("b")
+    if bounds is not None and (not isinstance(bounds, list) or len(bounds) != 2):
+        raise bad
+    return body["n"], body["k"], bounds
+
+
+def cursor_bounds(q: dict) -> list:
+    return [iso(q["from"]), iso(q["to"])]
+
+
+def apply_cursor_bounds(q: dict, bounds) -> None:
+    """Restore the resolved time window the first page used."""
+    if bounds is not None:
+        q["from"] = parse_time(bounds[0], "cursor")
+        q["to"] = parse_time(bounds[1], "cursor")
 
 
 # ---- result helpers -----------------------------------------------------------
 def iso(value: datetime | None) -> str | None:
     if value is None:
         return None
-    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    # Fixed microsecond precision: strings sort in time order and are unambiguous.
+    return value.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
 def provenance(source_kind: str, sensor_kind: str | None) -> dict:

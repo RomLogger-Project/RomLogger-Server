@@ -54,6 +54,12 @@
 
 ## 変更履歴
 
+### 2026-12-20 — S2 #69：製品DB参照層 MVP（Draft PR、base=`sprint/server-s2-s4`）
+
+- `product_v1/read_model/` に共有契約 v0.2 §3 の参照6関数と `MockReadModel` を追加。詳細は [参照層 v1](interfaces/read_model_v1.md)。migration なし。
+- 実PG16で後着、重複再送、複数車両、混在 profile／異単位、欠測、cursor 境界・改ざん・期限、行／bytes／時間範囲上限、最新＋短期統計、旧 ECU（sensor_kind NULL）、GNSS を試験。3.6万観測×10項目で最初のページ 70 ms、統計 451 ms。
+- MCP 公開は S3-B、#6 の検索残件は本PRの結果を注記（P2 残件は完了扱いしない）。
+
 ### 2026-10-13 — Agent Phase 2.1-D2b-2c-4b-2d-2a：read-onlyライブ診断とWindows FileLock阻害の確定
 
 - [Agent PR #25](https://github.com/zawa356/RomRaider_agent/pull/25)をmain統合（merge SHA 022d9daf36c957d62a2ff91b7ce61c690ebac779）。Java8 FileChannel.READで原本のmagic/CRC/sequence/UTF-8、8MiB/128KiB上限、未完了tailと変更中原本を検査する診断プローブ追加。

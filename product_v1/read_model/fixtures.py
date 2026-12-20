@@ -188,7 +188,7 @@ class MockReadModel:
                 self.now, stale_after)
             groups = {}
             for r in rows:
-                if pid in r["values"] and start <= r["captured_at"] <= self.now:
+                if pid in r["values"] and r["captured_at"] >= start:
                     g = groups.setdefault(r["profile_revision_id"], {
                         "unit": self._unit(r["profile_revision_id"], pid),
                         "profile_revision_id": r["profile_revision_id"], "count": 0,
@@ -282,7 +282,8 @@ class MockReadModel:
         return builder.finish(principal, snapshot,
                               lambda last: c.sign_cursor(principal, c.query_fingerprint("query", q),
                                                          snapshot, last, self.secret,
-                                                         self.now.timestamp()))
+                                                         self.now.timestamp(),
+                                                         bounds=c.cursor_bounds(q)))
 
     def get_telemetry_stats(self, principal, **args):
         q = c.parse_query_args(principal, args, for_stats=True, now=self.now)
@@ -316,8 +317,11 @@ class MockReadModel:
     def _page_start(self, principal, q, kind):
         if q.get("cursor") is None:
             return self._snapshot(q["vehicle_id"]), None
-        return c.open_cursor(principal, q["cursor"], c.query_fingerprint(kind, q), self.secret,
-                             self.now.timestamp())
+        snapshot, last, bounds = c.open_cursor(principal, q["cursor"],
+                                               c.query_fingerprint(kind, q), self.secret,
+                                               self.now.timestamp())
+        c.apply_cursor_bounds(q, bounds)
+        return snapshot, last
 
     def _scoped(self, q, snapshot):
         for r in self._obs(q["vehicle_id"], q["include_synthetic"], snapshot):
