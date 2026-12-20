@@ -14,7 +14,7 @@ main: `a38ec19`（S5指示書 #89 統合後）
 | INT | 統括スレッド | Cloud | `sprint/server-s5-readiness` | #88 `84ae580` | （本コミット） | — | 台帳・統合・最終Draft PR | WIP |
 | S5-A | 子スレッド | Lab（Remote Control） | `task/server-s5-lab-smoke` | `sprint/server-s5-readiness` | — | — | 隔離smoke・backup/restore・再起動保持・容量実測・Android wire照合 | WIP |
 | S5-B | 子スレッド | Cloud | `task/server-s5-ops` | `sprint/server-s5-readiness` | — | — | 製品専用起動手順・env許可リスト・公開前チェック・DBロール・バックアップ/監視手順 | WIP |
-| S5-C | 子スレッド | Cloud | `task/server-s5-entra` | `sprint/server-s5-readiness` | — | — | Entra/ChatGPT A〜D のユーザー操作整理・公式手順との差異・D1〜D6 | WIP（実接続は公開承認まで BLOCKED） |
+| S5-C | 子スレッド | Cloud | `task/server-s5-entra` | `96601fe` | `0689115` | #97 | Entra/ChatGPT A〜D のユーザー操作整理・公式手順との差異・D1〜D6 | PASS（統合済み、tests/product_mcp 50 passed・CI 4 job 成功）。実Entra/ChatGPT は NOT RUN（公開承認待ち）。U0 回答済み（ChatGPT Plus、PoCでカスタムMCP登録成功） |
 | S5-D | 子スレッド | Cloud | `task/server-s5-data-design` | `96601fe` | `c6732dc` | #90 | データ活用の次期設計・Issue案のみ | PASS（統合済み、文書のみ・試験 NOT RUN）。起票 #91〜#95、Android#23（#96 で追記） |
 
 所有範囲: 共有 compose / env 例 / README は S5-B が所有し、他タスクが変更する場合は統括経由で調整する。本台帳と指示書は統括のみ更新する。
@@ -24,6 +24,8 @@ main: `a38ec19`（S5指示書 #89 統合後）
 | 日時 (UTC) | 内容 | 統合後HEAD | 試験 |
 | --- | --- | --- | --- |
 | 2026-12-20 | 統合ブランチ作成（#88 HEAD 起点、暫定）、本台帳追加 | `96601fe` | 文書のみ。#88 CI 全11 job 成功（#88 側記録） |
+| 2026-12-20 | #96 S5-D Issue番号追記 | `9f6d845` | NOT RUN（文書のみ） |
+| 2026-12-20 | #97 S5-C 統合（受入シート U0〜U4/D1〜D6、差異 G1〜G14、setup.md 管理者同意・mock車両登録、preflight試験） | `6644fa1` | tests/product_mcp 50 passed（S5-C、PG16）、CI 4 job 成功 @0689115 |
 | 2026-12-20 | #90 S5-D 統合（設計メモ・Issue案 D-1〜D-6、文書のみ） | `343e1d4` | NOT RUN（文書のみ） |
 
 ## 公開前 readiness（指示書 §3）
@@ -42,4 +44,4 @@ main: `a38ec19`（S5指示書 #89 統合後）
 
 - PR #88 のレビューとマージ。
 - 本番候補VM/VPSの選定と公開許可（S5-A/B 完了後にまとめて依頼）。
-- Entra 管理センター・ChatGPT コネクタ操作（S5-C がまとめて依頼）。
+- Entra 管理センター・ChatGPT コネクタ操作：[受入シート](../ops/entra_chatgpt_acceptance_s5.md) U1〜U4（公開承認後）。U2 の起動手順は S5-B 確定後に揃える。
