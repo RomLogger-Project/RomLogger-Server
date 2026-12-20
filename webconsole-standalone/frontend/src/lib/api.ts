@@ -46,7 +46,8 @@ export interface RunDetail extends RunItem { empty: boolean; segments: Segment[]
 export interface Overview {
   vehicle_id: string
   latest: { sensor_kind: string; data: DataClass; last_captured_at: string | null; last_received_at: string | null }[]
-  runs: number; real_observations: number; synthetic_observations: number
+  latest_other_class_window_days: number
+  runs: number; counts_scope_runs: number; real_observations: number; synthetic_observations: number
   gap_records: number; event_records: number; first_captured_at: string | null
   table_row_estimates: Record<string, number>
   parameters: Parameter[]; recent_runs: RunItem[]

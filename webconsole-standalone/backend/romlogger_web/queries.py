@@ -132,36 +132,63 @@ def parameter_catalog(conn, vid: UUID, run_id: UUID | None = None) -> list[dict]
 
 # -------------------------------------------------------------------- overview
 
+LATEST_OTHER_CLASS_DAYS = 7
+OVERVIEW_RECENT_RUNS = 5
+
+
 def overview(conn, vid: UUID, tz: str) -> dict:
-    last = conn.execute(
-        """SELECT COALESCE(r.sensor_kind,'ecu') AS sensor_kind,
-                  (r.source_kind = 'synthetic') AS synthetic,
-                  max(r.captured_at) AS last_captured, max(r.received_at) AS last_received
-           FROM v1_records r WHERE r.vehicle_id=%s AND r.kind='observation'
-           GROUP BY 1, 2 ORDER BY 1, 2""", (vid,)).fetchall()
-    counts = conn.execute(
-        """SELECT count(DISTINCT r.run_id) AS runs,
-                  count(*) FILTER (WHERE r.kind='observation' AND r.source_kind<>'synthetic') AS real_obs,
-                  count(*) FILTER (WHERE r.kind='observation' AND r.source_kind='synthetic') AS synth_obs,
-                  count(*) FILTER (WHERE r.kind='gap') AS gaps,
-                  count(*) FILTER (WHERE r.kind='event') AS events,
-                  min(r.captured_at) AS first_captured
-           FROM v1_records r WHERE r.vehicle_id=%s""", (vid,)).fetchone()
+    """Bounded-cost overview: no query scans the whole vehicle history.
+
+    - latest per sensor: newest observation via the (vehicle, sensor, captured_at)
+      index; the other data class is searched only within LATEST_OTHER_CLASS_DAYS
+      before that newest observation.
+    - counts: over the OVERVIEW_RECENT_RUNS most recently created runs (labelled);
+      totals are the run count and PostgreSQL row estimates.
+    """
+    latest = []
+    for sensor in ("ecu", "gnss", "imu"):
+        cond = "r.sensor_kind IS NULL" if sensor == "ecu" else "r.sensor_kind = %(s)s"
+        base = f"""SELECT r.captured_at, r.received_at, r.source_kind FROM v1_records r
+                   WHERE r.vehicle_id=%(v)s AND r.kind='observation' AND {cond}"""
+        newest = conn.execute(base + " ORDER BY r.captured_at DESC LIMIT 1", {"v": vid, "s": sensor}).fetchone()
+        if newest is None and sensor == "ecu":
+            newest = conn.execute(base.replace("r.sensor_kind IS NULL", "r.sensor_kind = 'ecu'")
+                                  + " ORDER BY r.captured_at DESC LIMIT 1", {"v": vid}).fetchone()
+        if newest is None:
+            continue
+        found = {SYNTH if newest["source_kind"] == "synthetic" else REAL: newest}
+        other = REAL if SYNTH in found else SYNTH
+        hit = conn.execute(base + f" AND {_cls(other)} AND r.captured_at >= %(since)s"
+                           " ORDER BY r.captured_at DESC LIMIT 1",
+                           {"v": vid, "s": sensor,
+                            "since": newest["captured_at"] - timedelta(days=LATEST_OTHER_CLASS_DAYS)}).fetchone()
+        if hit:
+            found[other] = hit
+        for cls in (REAL, SYNTH):
+            if cls in found:
+                latest.append({"sensor_kind": sensor, "data": cls,
+                               "last_captured_at": _iso(found[cls]["captured_at"]),
+                               "last_received_at": _iso(found[cls]["received_at"])})
+    total_runs = conn.execute("SELECT count(*) AS n FROM v1_runs WHERE vehicle_id=%s", (vid,)).fetchone()["n"]
+    recent = runs(conn, vid, None, None, "all", tz, OVERVIEW_RECENT_RUNS, 0)["items"]
     est = conn.execute(
         """SELECT c.relname, GREATEST(c.reltuples, 0)::bigint AS est FROM pg_class c
            JOIN pg_namespace n ON n.oid=c.relnamespace AND n.nspname='public'
            WHERE c.relname IN ('v1_records','v1_values')""").fetchall()
     return {
         "vehicle_id": str(vid),
-        "latest": [{"sensor_kind": r["sensor_kind"], "data": SYNTH if r["synthetic"] else REAL,
-                    "last_captured_at": _iso(r["last_captured"]),
-                    "last_received_at": _iso(r["last_received"])} for r in last],
-        "runs": counts["runs"], "real_observations": counts["real_obs"],
-        "synthetic_observations": counts["synth_obs"], "gap_records": counts["gaps"],
-        "event_records": counts["events"], "first_captured_at": _iso(counts["first_captured"]),
+        "latest": latest,
+        "latest_other_class_window_days": LATEST_OTHER_CLASS_DAYS,
+        "runs": total_runs,
+        "counts_scope_runs": len(recent),
+        "real_observations": sum(r["real_observations"] for r in recent),
+        "synthetic_observations": sum(r["synthetic_observations"] for r in recent),
+        "gap_records": sum(r["gap_records"] for r in recent),
+        "event_records": sum(r["event_records"] for r in recent),
+        "first_captured_at": None,
         "table_row_estimates": {r["relname"]: r["est"] for r in est},
         "parameters": parameter_catalog(conn, vid),
-        "recent_runs": runs(conn, vid, None, None, "all", tz, 5, 0)["items"],
+        "recent_runs": recent,
     }
 
 
@@ -199,19 +226,54 @@ def calendar(conn, vid: UUID, tz: str, lo: datetime, hi: datetime) -> list[dict]
 
 # ------------------------------------------------------------------------ runs
 
+# Observations use the partial unique index (run_id, sequence) WHERE kind='observation';
+# gap/event records are looked up by time near the run (vehicle_time index), so no
+# query scans the whole vehicle history. A run with only gap/event records falls back
+# to _RUN_AGG_MARKERS_ONLY.
 _RUN_AGG = """
+  WITH o AS (
+    SELECT r.run_id, min(r.captured_at) AS ofirst, max(r.captured_at) AS olast,
+      count(*) FILTER (WHERE r.source_kind<>'synthetic') AS real_obs,
+      count(*) FILTER (WHERE r.source_kind='synthetic') AS synth_obs,
+      count(*) FILTER (WHERE COALESCE(r.sensor_kind,'ecu')='ecu') AS ecu_obs,
+      count(*) FILTER (WHERE r.sensor_kind='gnss') AS gnss_obs,
+      count(*) FILTER (WHERE r.sensor_kind='imu') AS imu_obs,
+      min(r.received_at) AS first_received, max(r.received_at) AS last_received,
+      array_agg(DISTINCT r.source_kind) AS sources
+    FROM v1_records r
+    WHERE r.kind='observation' AND r.run_id = ANY(%(ids)s::uuid[]) AND r.vehicle_id=%(v)s
+    GROUP BY r.run_id)
+  SELECT o.*, m.gaps, m.events, m.msources,
+    LEAST(o.ofirst, m.mfirst) AS first, GREATEST(o.olast, m.mlast) AS last
+  FROM o CROSS JOIN LATERAL (
+    SELECT count(*) FILTER (WHERE r.kind='gap') AS gaps, count(*) FILTER (WHERE r.kind='event') AS events,
+      min(r.captured_at) AS mfirst, max(r.captured_at) AS mlast,
+      array_agg(DISTINCT r.source_kind) FILTER (WHERE r.source_kind IS NOT NULL) AS msources
+    FROM v1_records r
+    WHERE r.vehicle_id=%(v)s AND r.run_id=o.run_id AND r.kind IN ('gap','event')
+      AND r.captured_at >= o.ofirst - interval '1 day' AND r.captured_at <= o.olast + interval '1 day') m"""
+
+_RUN_AGG_MARKERS_ONLY = """
   SELECT r.run_id, min(r.captured_at) AS first, max(r.captured_at) AS last,
-    count(*) FILTER (WHERE r.kind='observation' AND r.source_kind<>'synthetic') AS real_obs,
-    count(*) FILTER (WHERE r.kind='observation' AND r.source_kind='synthetic') AS synth_obs,
-    count(*) FILTER (WHERE r.kind='observation' AND COALESCE(r.sensor_kind,'ecu')='ecu') AS ecu_obs,
-    count(*) FILTER (WHERE r.kind='observation' AND r.sensor_kind='gnss') AS gnss_obs,
-    count(*) FILTER (WHERE r.kind='observation' AND r.sensor_kind='imu') AS imu_obs,
-    count(*) FILTER (WHERE r.kind='gap') AS gaps,
-    count(*) FILTER (WHERE r.kind='event') AS events,
+    0 AS real_obs, 0 AS synth_obs, 0 AS ecu_obs, 0 AS gnss_obs, 0 AS imu_obs,
+    count(*) FILTER (WHERE r.kind='gap') AS gaps, count(*) FILTER (WHERE r.kind='event') AS events,
     min(r.received_at) AS first_received, max(r.received_at) AS last_received,
-    array_agg(DISTINCT r.source_kind) AS sources
+    array_agg(DISTINCT r.source_kind) AS sources, NULL::text[] AS msources
   FROM v1_records r WHERE r.vehicle_id=%(v)s AND r.run_id = ANY(%(ids)s::uuid[])
+    AND r.kind IN ('gap','event')
+    AND (%(lo)s::timestamptz IS NULL OR r.captured_at >= %(lo)s::timestamptz - interval '1 day')
+    AND (%(hi)s::timestamptz IS NULL OR r.captured_at < %(hi)s::timestamptz + interval '1 day')
   GROUP BY r.run_id"""
+
+
+def run_aggregates(conn, vid: UUID, ids: list, lo=None, hi=None) -> list[dict]:
+    rows = conn.execute(_RUN_AGG, {"v": vid, "ids": ids}).fetchall()
+    missing = [i for i in ids if i not in {r["run_id"] for r in rows}]
+    if missing:
+        rows += conn.execute(_RUN_AGG_MARKERS_ONLY, {"v": vid, "ids": missing, "lo": lo, "hi": hi}).fetchall()
+    for r in rows:
+        r["sources"] = sorted(set(r["sources"] or []) | set(r.get("msources") or []))
+    return rows
 
 
 def _run_item(a: dict, device_id, tz) -> dict:
@@ -244,17 +306,22 @@ def _run_item(a: dict, device_id, tz) -> dict:
 def runs(conn, vid: UUID, lo: datetime | None, hi: datetime | None, data: str, tz: str,
          limit: int, offset: int) -> dict:
     """Runs having any record in [lo, hi) (or all runs), each with its FULL span."""
-    ids = [r["run_id"] for r in conn.execute(
-        """SELECT DISTINCT r.run_id FROM v1_records r WHERE r.vehicle_id=%(v)s
-             AND (%(lo)s::timestamptz IS NULL OR r.captured_at >= %(lo)s::timestamptz)
-             AND (%(hi)s::timestamptz IS NULL OR r.captured_at < %(hi)s::timestamptz)""",
-        {"v": vid, "lo": lo, "hi": hi})]
+    if lo is None or hi is None:
+        # No window: the most recently created runs (v1_runs is small; never scan records).
+        ids = [r["run_id"] for r in conn.execute(
+            """SELECT run_id FROM v1_runs WHERE vehicle_id=%s
+               ORDER BY created_at DESC, run_id DESC LIMIT %s""", (vid, min(200, limit + offset)))]
+    else:
+        ids = [r["run_id"] for r in conn.execute(
+            """SELECT DISTINCT r.run_id FROM v1_records r WHERE r.vehicle_id=%(v)s
+                 AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s""",
+            {"v": vid, "lo": lo, "hi": hi})]
     if not ids:
         return {"items": [], "total": 0}
     devs = {r["run_id"]: r["device_id"] for r in conn.execute(
         "SELECT run_id, device_id FROM v1_runs WHERE run_id = ANY(%s::uuid[])", (ids,))}
     items = [_run_item(a, devs.get(a["run_id"]), tz)
-             for a in conn.execute(_RUN_AGG, {"v": vid, "ids": ids})]
+             for a in run_aggregates(conn, vid, ids, lo, hi)]
     # Overlap among the runs found (same vehicle, intersecting capture spans).
     for i, a in enumerate(items):
         for b in items[i + 1:]:
@@ -274,7 +341,8 @@ def run_detail(conn, vid: UUID, run_id: UUID, tz: str) -> dict | None:
                        (run_id, vid)).fetchone()
     if not dev:
         return None
-    agg = conn.execute(_RUN_AGG, {"v": vid, "ids": [run_id]}).fetchone()
+    aggs = run_aggregates(conn, vid, [run_id])
+    agg = aggs[0] if aggs else None
     if agg is None:
         return {"run_id": str(run_id), "device_id": str(dev["device_id"]), "empty": True,
                 "segments": [], "markers": [], "parameters": []}
@@ -321,12 +389,10 @@ def markers(conn, vid: UUID, run_id: UUID | None = None, lo=None, hi=None, limit
 
 
 def run_span(conn, vid: UUID, run_id: UUID) -> tuple[datetime, datetime] | None:
-    row = conn.execute(
-        """SELECT min(captured_at) AS lo, max(captured_at) AS hi FROM v1_records
-           WHERE vehicle_id=%s AND run_id=%s""", (vid, run_id)).fetchone()
-    if not row or row["lo"] is None:
+    aggs = run_aggregates(conn, vid, [run_id])
+    if not aggs or aggs[0]["first"] is None:
         return None
-    return row["lo"], row["hi"]
+    return aggs[0]["first"], aggs[0]["last"]
 
 
 # ---------------------------------------------------------------------- series

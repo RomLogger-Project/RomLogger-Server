@@ -25,13 +25,14 @@ onMounted(load)
 const vehicle = computed(() => currentVehicle())
 const KIND: Record<string, string> = { ecu: 'ECU', gnss: 'GNSS', imu: 'IMU' }
 const short = (id: string) => id.slice(0, 8)
-const isEmpty = computed(() => !!ov.value && ov.value.runs === 0 && ov.value.real_observations + ov.value.synthetic_observations === 0)
+const isEmpty = computed(() => !!ov.value && ov.value.runs === 0)
+const scope = computed(() => `直近${ov.value?.counts_scope_runs ?? 0} run`)
 const counts = computed(() => ov.value ? [
-  { label: 'run 数', value: ov.value.runs },
-  { label: '観測レコード', value: ov.value.real_observations, cls: 'real' },
-  { label: '観測レコード', value: ov.value.synthetic_observations, cls: 'synthetic' },
-  { label: '欠測(gap)記録', value: ov.value.gap_records },
-  { label: 'イベント記録', value: ov.value.event_records },
+  { label: 'run 数（全期間）', value: ov.value.runs },
+  { label: `観測レコード（${scope.value}）`, value: ov.value.real_observations, cls: 'real' },
+  { label: `観測レコード（${scope.value}）`, value: ov.value.synthetic_observations, cls: 'synthetic' },
+  { label: `欠測(gap)記録（${scope.value}）`, value: ov.value.gap_records },
+  { label: `イベント記録（${scope.value}）`, value: ov.value.event_records },
 ] : [])
 </script>
 
@@ -52,7 +53,6 @@ const counts = computed(() => ov.value ? [
             <v-card-text>
               <div class="text-body-1 font-weight-medium">{{ vehicle?.display_name ?? '—' }}</div>
               <div class="text-caption text-medium-emphasis mono mb-2">{{ ov.vehicle_id }}</div>
-              <div class="text-caption text-medium-emphasis mb-1">最初の記録: {{ fmtDateTime(ov.first_captured_at, store.displayTz) }}</div>
               <v-divider class="my-2" />
               <div v-if="!vehicle?.devices.length" class="text-medium-emphasis">登録端末はありません</div>
               <div v-for="d in vehicle?.devices ?? []" :key="d.device_id" class="py-1">
@@ -80,7 +80,7 @@ const counts = computed(() => ov.value ? [
               <div v-if="!ov.latest.length" class="text-medium-emphasis">受信した観測データはありません</div>
               <v-table v-else density="compact">
                 <thead>
-                  <tr><th>種別</th><th>区分</th><th>最終受信（サーバー受信時刻）</th><th>最終取得（端末時刻）</th></tr>
+                  <tr><th>種別</th><th>区分</th><th>最新観測の受信時刻（サーバー）</th><th>最新観測の取得時刻（端末）</th></tr>
                 </thead>
                 <tbody>
                   <tr v-for="l in ov.latest" :key="l.sensor_kind + l.data">
@@ -94,7 +94,8 @@ const counts = computed(() => ov.value ? [
                 </tbody>
               </v-table>
               <div class="text-caption text-medium-emphasis mt-2">
-                ※「最終受信」はサーバーが最後にデータを受け取った時刻です。車両・端末が現在接続中であることを示すものではありません。
+                ※ 種別ごとに取得時刻が最も新しい観測と、その受信時刻です。車両・端末が現在接続中であることを示すものではありません。
+                もう一方の区分（実測／合成）は、最新観測から {{ ov.latest_other_class_window_days }} 日以内だけを探します（それより古いものは表示しません）。
               </div>
             </v-card-text>
           </v-card>
@@ -119,7 +120,7 @@ const counts = computed(() => ov.value ? [
                 </div>
               </div>
               <div class="text-caption text-medium-emphasis mt-2">
-                観測レコード数は実測と合成を別々に数えています（合算しません）。推定行数はDBの統計値で、正確な件数ではなく実測・合成の区別もありません。
+                観測レコード数は直近に作成された run だけを対象に、実測と合成を別々に数えています（合算しません。全履歴の集計はDB負荷を避けるため行いません）。推定行数はDBの統計値で、正確な件数ではなく実測・合成の区別もありません。
               </div>
             </v-card-text>
           </v-card>
