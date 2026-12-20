@@ -57,6 +57,21 @@ _COLUMN_PRIVS = """SELECT c.relname, a.attname,
   JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
   WHERE c.relkind IN ('r','p','v','m','f')"""
 
+# Membership in any role (e.g. romlogger_app) would allow SET ROLE to a writer even
+# when NOINHERIT hides its privileges from has_*_privilege(): forbidden outright.
+_MEMBERSHIP = """SELECT g.rolname FROM pg_auth_members m
+  JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles u ON u.oid = m.member
+  WHERE u.rolname = current_user ORDER BY 1"""
+
+# Readable relations outside public (other app schemas) are outside the contract.
+_OTHER_SCHEMAS = """SELECT n.nspname || '.' || c.relname AS rel FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r','p','v','m','f')
+    AND n.nspname NOT IN ('public', 'pg_catalog', 'information_schema')
+    AND n.nspname NOT LIKE 'pg\\_%'
+    AND has_table_privilege(c.oid, 'SELECT')
+  ORDER BY 1 LIMIT 20"""
+
 _SEQ_PRIVS = """SELECT c.relname FROM pg_class c
   JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'public'
   WHERE c.relkind = 'S' AND (has_sequence_privilege(c.oid, 'USAGE')
@@ -64,7 +79,8 @@ _SEQ_PRIVS = """SELECT c.relname FROM pg_class c
 
 
 def evaluate(role: dict, write_privs: list, columns: list, seqs: list,
-             version: str | None, allowed_versions: tuple[str, ...]) -> list[str]:
+             version: str | None, allowed_versions: tuple[str, ...],
+             memberships: list | None = None, other_rels: list | None = None) -> list[str]:
     """Return human-readable contract problems (empty = OK). Pure, for unit tests."""
     problems: list[str] = []
     for flag in ("rolsuper", "rolcreatedb", "rolcreaterole", "rolreplication", "rolbypassrls",
@@ -92,6 +108,10 @@ def evaluate(role: dict, write_privs: list, columns: list, seqs: list,
             problems.append(f"column outside the contract is readable: {table}.{col}")
     for s in seqs:
         problems.append(f"sequence privilege present: {s['relname']}")
+    for m in memberships or []:
+        problems.append(f"role is a member of another role: {m['rolname']}")
+    for o in other_rels or []:
+        problems.append(f"relation outside schema public is readable: {o['rel']}")
     if version is None:
         problems.append("schema version unknown (v1_alembic_version empty or unreadable)")
     elif version not in allowed_versions:
@@ -120,13 +140,15 @@ class ContractChecker:
                 write_privs = conn.execute(_WRITE_PRIVS).fetchall()
                 columns = conn.execute(_COLUMN_PRIVS).fetchall()
                 seqs = conn.execute(_SEQ_PRIVS).fetchall()
+                memberships = conn.execute(_MEMBERSHIP).fetchall()
+                other_rels = conn.execute(_OTHER_SCHEMAS).fetchall()
                 version = None
                 if any(c["relname"] == "v1_alembic_version" and c["attname"] == "version_num"
                        and c["can_select"] for c in columns):
                     row = conn.execute("SELECT version_num FROM v1_alembic_version").fetchone()
                     version = row["version_num"] if row else None
             problems = evaluate(role, write_privs, columns, seqs, version,
-                                self.settings.schema_versions)
+                                self.settings.schema_versions, memberships, other_rels)
             result = {"ok": not problems, "code": "ok" if not problems else "contract_violation",
                       "schema_version": version, "problems": problems}
         except DataError as exc:

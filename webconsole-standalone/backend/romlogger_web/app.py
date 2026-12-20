@@ -17,6 +17,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import __version__, queries as q
@@ -123,7 +124,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        if verifier is not None and not verifier.verify(request.headers.get(ACCESS_HEADER)):
+        if verifier is not None and not await run_in_threadpool(
+                verifier.verify, request.headers.get(ACCESS_HEADER)):
             resp = JSONResponse({"error": {"code": "forbidden", "message": "アクセスが拒否されました"}},
                                 status_code=403)
         else:
@@ -273,6 +275,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                max_points: Annotated[int | None, Query(ge=50)] = None):
         checker.require()
         pids = _pids(parameter_ids, s.series_max_params, True)
+        if any(p in q.POSITION_IDS for p in pids):
+            raise bad("緯度・経度は解析グラフでは扱いません（走行履歴を使用してください）", "position_not_allowed")
         mp = min(max_points or s.series_max_points, s.series_max_points)
         with database.read() as conn:
             vehicle_scope(conn, vid)
@@ -319,7 +323,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
         return {"date": date_, "tz": z, "data": data, "trips": out,
                 "rules": {"break_seconds": s.gnss_break_seconds,
                           "max_accuracy_m": s.gnss_max_accuracy_m,
-                          "max_speed_mps": s.gnss_max_speed_mps}}
+                          "max_speed_mps": s.gnss_max_speed_mps,
+                          "stationary_mps": q.STATIONARY_MPS,
+                          "stationary_min_step_m": q.STATIONARY_MIN_STEP_M}}
 
     @app.get("/api/vehicles/{vid}/export.csv")
     def export_csv(vid: UUID, data: DataQ = "real", run_id: UUID | None = None,

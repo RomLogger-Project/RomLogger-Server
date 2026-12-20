@@ -68,6 +68,9 @@ class Database:
             raise DataError(503, "db_busy", "データベースが混雑しています。少し待って再試行してください") from None
         except psycopg.errors.QueryCanceled:
             raise DataError(504, "db_timeout", "問い合わせが時間内に終わりませんでした。範囲を狭めてください") from None
+        except psycopg.errors.InvalidParameterValue:
+            # e.g. a time zone name PostgreSQL does not know
+            raise DataError(422, "invalid_parameter", "指定値をデータベースが受け付けませんでした") from None
         except (psycopg.errors.UndefinedTable, psycopg.errors.UndefinedColumn,
                 psycopg.errors.InsufficientPrivilege):
             raise DataError(503, "schema_mismatch", "データベースの構造または権限が想定と異なります") from None

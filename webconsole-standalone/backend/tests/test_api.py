@@ -109,6 +109,8 @@ def test_empty_day(client, va):
                                    "to": "2026-12-10T01:00:00"}, 422),
     ("/api/vehicles/{va}/series", {"parameter_ids": "P8", "data": "all", "from": "2026-12-10T00:00:00Z",
                                    "to": "2026-12-10T01:00:00Z"}, 422),
+    ("/api/vehicles/{va}/series", {"parameter_ids": "gnss.latitude", "from": "2026-12-10T00:00:00Z",
+                                   "to": "2026-12-10T01:00:00Z"}, 422),
     ("/api/vehicles/{va}/trips", {}, 422),
     ("/api/vehicles/{va}/export.csv", {}, 422),
     ("/api/vehicles/{va}/export.csv", {"from_date": "2026-10-01", "to_date": "2026-12-31"}, 422),
@@ -217,3 +219,11 @@ def test_export_row_limit(pg, va, run_ids):
         r = c.get(f"/api/vehicles/{va}/export.csv", params={"run_id": run_ids["gap"]})
         assert r.status_code == 413 and r.json()["error"]["code"] == "export_too_large"
     db.close()
+
+
+def test_markers_follow_data_class(client, va):
+    p = {"parameter_ids": "P8", "from": "2026-12-12T00:30:00Z", "to": "2026-12-12T02:00:00Z"}
+    real = client.get(f"/api/vehicles/{va}/series", params={**p, "data": "real"}).json()["markers"]
+    syn = client.get(f"/api/vehicles/{va}/series", params={**p, "data": "synthetic"}).json()["markers"]
+    assert real and {m["data"] for m in real} == {"real"}
+    assert syn and {m["data"] for m in syn} == {"synthetic"}

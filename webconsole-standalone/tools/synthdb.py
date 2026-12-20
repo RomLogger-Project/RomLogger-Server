@@ -167,7 +167,7 @@ def drive(w: Writer, rng, vid, did, run, start, minutes, src_ecu, src_dev, prof,
     return seg
 
 
-def scenario(bulk_hours: float = 0.0) -> dict:
+def scenario(bulk_hours: float = 0.0, history_days: int = 0) -> dict:
     rng = random.Random(20261220)
     w = Writer()
     va, vb = uid("vehicle", "A"), uid("vehicle", "B")
@@ -223,6 +223,9 @@ def scenario(bulk_hours: float = 0.0) -> dict:
     if bulk_hours > 0:
         add_run("A-bulk", va, a1, datetime(2026, 11, 20, 8, 0, tzinfo=JST), int(bulk_hours * 60), real,
                 prof_a, ecu_hz=8, imu_hz=20, gnss_hz=1)
+    for d in range(history_days):   # performance: one 1 h drive per day before the scenario
+        add_run(f"A-history-{d}", va, a1, datetime(2026, 11, 30, 18, 0, tzinfo=JST) - timedelta(days=d), 60,
+                real, prof_a, ecu_hz=8, imu_hz=10, gnss_hz=1, phase=d * 0.1)
     caps_snapshot = uid("cap", "A")
     caps = [(caps_snapshot, p, n, u, "verified_readable" if p.startswith("P") else "possibly_supported")
             for p, n, u in ECU_PARAMS]
@@ -233,8 +236,8 @@ def scenario(bulk_hours: float = 0.0) -> dict:
             "status": status, "ids": {"vehicle_a": va, "vehicle_b": vb}}
 
 
-def seed(url: str, bulk_hours: float = 0.0) -> dict:
-    sc = scenario(bulk_hours)
+def seed(url: str, bulk_hours: float = 0.0, history_days: int = 0) -> dict:
+    sc = scenario(bulk_hours, history_days)
     w = sc["w"]
     with psycopg.connect(url) as db:
         db.execute("SET search_path = public")
@@ -297,13 +300,21 @@ def load_schema(url: str) -> None:
 
 
 def set_web_password(url: str, password: str) -> None:
+    """romlogger_web is a CLUSTER-wide role. Refuse to change its password when a
+    database outside rlweb_* explicitly grants it access (= a non-test deployment)."""
     if len(password) < 16:
         sys.exit("web role password must be at least 16 characters")
     with psycopg.connect(url, autocommit=True) as db:
+        foreign = db.execute(r"""SELECT datname FROM pg_database
+            WHERE datname NOT LIKE 'rlweb\_%' AND datacl::text LIKE '%romlogger_web=%'""").fetchall()
+        if foreign:
+            sys.exit("refusing: role romlogger_web is granted on a non-test database in this cluster; "
+                     "use an isolated PostgreSQL cluster for synthetic data")
         db.execute(sql.SQL("ALTER ROLE romlogger_web PASSWORD {}").format(sql.Literal(password)))
 
 
-def create(admin_url: str, name: str, password_env: str | None, bulk_hours: float) -> dict:
+def create(admin_url: str, name: str, password_env: str | None, bulk_hours: float,
+           history_days: int = 0) -> dict:
     _check_name(name)
     with psycopg.connect(admin_url, autocommit=True) as db:
         db.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
@@ -314,7 +325,7 @@ def create(admin_url: str, name: str, password_env: str | None, bulk_hours: floa
         if not pw:
             sys.exit(f"environment variable {password_env} is empty")
         set_web_password(url, pw)
-    return seed(url, bulk_hours)
+    return seed(url, bulk_hours, history_days)
 
 
 def drop(admin_url: str, name: str) -> None:
@@ -330,9 +341,10 @@ def main() -> None:
     ap.add_argument("--db", required=True)
     ap.add_argument("--web-password-env")
     ap.add_argument("--bulk-hours", type=float, default=0.0)
+    ap.add_argument("--history-days", type=int, default=0, help="add one 1 h drive per day (performance)")
     a = ap.parse_args()
     if a.action == "create":
-        print(json.dumps(create(a.admin_url, a.db, a.web_password_env, a.bulk_hours)))
+        print(json.dumps(create(a.admin_url, a.db, a.web_password_env, a.bulk_hours, a.history_days)))
     else:
         drop(a.admin_url, a.db)
 

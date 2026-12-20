@@ -52,6 +52,7 @@ def test_web_role_defaults_read_only(pg):
      "REVOKE SELECT (token_sha256) ON v1_devices FROM romlogger_web"),
     ("GRANT SELECT ON v1_enrollment_codes TO romlogger_web",
      "REVOKE SELECT ON v1_enrollment_codes FROM romlogger_web"),
+    ("GRANT pg_read_all_data TO romlogger_web", "REVOKE pg_read_all_data FROM romlogger_web"),
     ("REVOKE SELECT (captured_at) ON v1_records FROM romlogger_web",
      "GRANT SELECT (captured_at) ON v1_records TO romlogger_web"),
 ])

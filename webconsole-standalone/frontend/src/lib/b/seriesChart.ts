@@ -67,7 +67,9 @@ export function buildChart(inp: ChartInput): ChartBuild {
   const split = inp.dark ? '#30363d' : '#e6e9ed'
   const span = extent ? extent[1] - extent[0] : 0
   const tick = (v: number) => (span > 36 * 3600_000 ? fmtDateTime(v, inp.tz, false).slice(5) : fmtTime(v, inp.tz))
-  const tol = Math.max(5000, span / 400)
+  // Never show a sample from across a break: same limit as the server's series_break_seconds.
+  // Downsampled series keep 2 samples per bucket, so allow about one bucket width there.
+  const tolOf = (x: Series) => (x.downsampled ? Math.max(5000, span / 1000) : 5000)
 
   const markLine = {
     silent: true, symbol: 'none', animation: false,
@@ -99,8 +101,8 @@ export function buildChart(inp: ChartInput): ChartBuild {
         const t = Number(first?.axisValue)
         if (!Number.isFinite(t)) return ''
         const rows = plotted.map((s, i) => {
-          const hit = nearestSample(data[i], t, tol)
-          return `<div style="display:flex;gap:8px;justify-content:space-between"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${colorOf(s)};margin-right:4px"></span>${esc(s.name ?? s.parameter_id)}</span><b>${hit ? fmtNum(hit[1], 3) : '—'} ${esc(s.unit ?? '')}</b></div>`
+          const hit = nearestSample(data[i], t, tolOf(s))
+          return `<div style="display:flex;gap:8px;justify-content:space-between"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${colorOf(s)};margin-right:4px"></span>${esc(s.name ?? s.parameter_id)}</span><b>${hit ? fmtNum(hit[1], 3) : '—'} ${esc(s.unit ?? '')}</b>${hit && Math.abs(hit[0] - t) >= 1000 ? `<span style="opacity:.7"> @${fmtTime(hit[0], inp.tz)}</span>` : ''}</div>`
         })
         return `<div style="min-width:180px"><div style="margin-bottom:2px">${fmtDateTime(t, inp.tz)}.${String(Math.floor(t % 1000)).padStart(3, '0')}</div>${rows.join('')}</div>`
       },

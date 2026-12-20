@@ -200,6 +200,7 @@ def calendar(conn, vid: UUID, tz: str, lo: datetime, hi: datetime) -> list[dict]
                   count(*) FILTER (WHERE r.kind='observation' AND r.source_kind<>'synthetic') AS real_obs,
                   count(*) FILTER (WHERE r.kind='observation' AND r.source_kind='synthetic') AS synth_obs,
                   count(*) FILTER (WHERE r.kind='gap') AS gaps,
+                  count(*) FILTER (WHERE r.kind='gap' AND r.source_kind='synthetic') AS synth_gaps,
                   count(DISTINCT r.run_id) AS runs,
                   array_agg(DISTINCT COALESCE(r.sensor_kind,'ecu'))
                     FILTER (WHERE r.kind='observation') AS sensors,
@@ -219,7 +220,8 @@ def calendar(conn, vid: UUID, tz: str, lo: datetime, hi: datetime) -> list[dict]
             cls = "no_observations"   # only gap/event records that day
         out.append({"date": r["day"].isoformat(), "runs": r["runs"],
                     "real_observations": r["real_obs"], "synthetic_observations": r["synth_obs"],
-                    "gap_records": r["gaps"], "sensor_kinds": sorted(r["sensors"] or []),
+                    "gap_records": r["gaps"], "synthetic_gap_records": r["synth_gaps"],
+                    "sensor_kinds": sorted(r["sensors"] or []),
                     "has_gnss": bool(r["has_gnss"]), "data_class": cls})
     return out
 
@@ -371,12 +373,26 @@ def run_detail(conn, vid: UUID, run_id: UUID, tz: str) -> dict | None:
     return item
 
 
-def markers(conn, vid: UUID, run_id: UUID | None = None, lo=None, hi=None, limit=500) -> list[dict]:
+def _marker_cls(data: str) -> str:
+    """gap/event belongs to a data class by its own source_kind; an 'agent' marker
+    belongs to the class of the observations of its run (fixed SQL fragments)."""
+    if data not in (REAL, SYNTH):
+        return "TRUE"
+    want = "<> 'synthetic'" if data == REAL else "= 'synthetic'"
+    own = "r.source_kind <> 'synthetic' AND r.source_kind <> 'agent'" if data == REAL else "r.source_kind = 'synthetic'"
+    return f"""(({own}) OR (r.source_kind = 'agent' AND EXISTS (
+        SELECT 1 FROM v1_records o WHERE o.run_id = r.run_id AND o.kind = 'observation'
+          AND o.source_kind {want})))"""
+
+
+def markers(conn, vid: UUID, run_id: UUID | None = None, lo=None, hi=None, limit=500,
+            data: str = "all") -> list[dict]:
     """gap / event records (event_type only; event data is not exposed)."""
     rows = conn.execute(
-        """SELECT r.record_id, r.kind, r.captured_at, r.run_id, r.source_kind,
+        f"""SELECT r.record_id, r.kind, r.captured_at, r.run_id, r.source_kind,
                   left(r.payload->>'event_type', 120) AS event_type
            FROM v1_records r WHERE r.vehicle_id=%(v)s AND r.kind IN ('gap','event')
+             AND {_marker_cls(data)}
              AND (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid)
              AND (%(lo)s::timestamptz IS NULL OR r.captured_at >= %(lo)s::timestamptz)
              AND (%(hi)s::timestamptz IS NULL OR r.captured_at < %(hi)s::timestamptz)
@@ -412,6 +428,9 @@ def series(conn, s: Settings, vid: UUID, pids: list[str], lo: datetime, hi: date
             "SELECT DISTINCT profile_revision_id FROM v1_segments WHERE run_id=%s", (run_id,))}
         profs = {k: p for k, p in profs.items() if k in used}
     xcol = "r.received_at" if basis == "received" else "r.captured_at"
+    # received_at is the upload batch time: time breaks would cut every batch, so on
+    # that axis only run/segment changes break the line.
+    brk = s.series_break_seconds if basis != "received" else 10 ** 9
     out, notes = [], []
     for pid in pids:
         groups: dict = {}
@@ -451,22 +470,22 @@ def series(conn, s: Settings, vid: UUID, pids: list[str], lo: datetime, hi: date
                     f"""SELECT {xcol} AS t, v.value, r.run_id, r.segment_id
                         FROM v1_records r JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id=%(pid)s
                         WHERE {sc} ORDER BY {xcol}, r.record_id""", params).fetchall()
-                item["points"] = _with_breaks(rows, s.series_break_seconds)
+                item["points"] = _with_breaks(rows, brk)
             elif st["n"]:
                 nb = max(1, max_points // 2)
                 e0, e1 = st["first"].timestamp(), st["last"].timestamp() + 0.001
                 rows = conn.execute(
                     f"""WITH p AS (
-                          SELECT extract(epoch FROM {xcol})::float8 AS e, v.value
+                          SELECT extract(epoch FROM {xcol})::float8 AS e, v.value, r.segment_id AS seg
                           FROM v1_records r JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id=%(pid)s
                           WHERE {sc})
-                        SELECT width_bucket(e, %(e0)s, %(e1)s, %(nb)s) AS b, count(*) AS n,
-                          min(value) AS vlo, max(value) AS vhi,
+                        SELECT width_bucket(e, %(e0)s, %(e1)s, %(nb)s) AS b, seg, count(*) AS n,
+                          min(e) AS emin, max(e) AS emax, min(value) AS vlo, max(value) AS vhi,
                           (array_agg(e ORDER BY value ASC, e))[1] AS elo,
                           (array_agg(e ORDER BY value DESC, e))[1] AS ehi
-                        FROM p GROUP BY 1 ORDER BY 1""",
+                        FROM p GROUP BY 1, 2 ORDER BY min(e)""",
                     {**params, "e0": e0, "e1": e1, "nb": nb}).fetchall()
-                item["points"] = _bucket_points(rows, (e1 - e0) / nb, s.series_break_seconds)
+                item["points"] = _bucket_points(rows, brk)
                 item["downsampled"] = True
             produced.append(item)
         # A unit group with no values in range is noise when another unit has data.
@@ -476,7 +495,7 @@ def series(conn, s: Settings, vid: UUID, pids: list[str], lo: datetime, hi: date
         if len(produced) > 1:
             notes.append(f"unit_conflict:{pid}")
         out.extend(produced)
-    return {"series": out, "markers": markers(conn, vid, run_id=run_id, lo=lo, hi=hi),
+    return {"series": out, "markers": markers(conn, vid, run_id=run_id, lo=lo, hi=hi, data=data),
             "window": {"from": _iso(lo), "to": _iso(hi)}, "time_basis": basis, "data": data,
             "notes": notes}
 
@@ -493,15 +512,16 @@ def _with_breaks(rows, break_s: int) -> list:
     return pts
 
 
-def _bucket_points(rows, width_s: float, break_s: int) -> list:
-    pts, prev_b = [], None
+def _bucket_points(rows, break_s: float) -> list:
+    """Two samples (min, max) per (time bucket, segment); never join across a segment
+    change or a real time gap longer than break_s between neighbouring buckets."""
+    pts, prev = [], None
     for r in rows:
-        if prev_b is not None and (r["b"] - prev_b - 1) * width_s > break_s:
+        if prev is not None and (r["seg"] != prev["seg"] or r["emin"] - prev["emax"] > break_s):
             pts.append(None)
-        pair = sorted({(r["elo"], r["vlo"]), (r["ehi"], r["vhi"])})
-        for e, val in pair:
+        for e, val in sorted({(r["elo"], r["vlo"]), (r["ehi"], r["vhi"])}):
             pts.append([int(e * 1000), val])
-        prev_b = r["b"]
+        prev = r
     return pts
 
 
@@ -515,12 +535,18 @@ def haversine_m(lat1, lon1, lat2, lon2) -> float:
     return 2 * r * math.asin(min(1.0, math.sqrt(a)))
 
 
+STATIONARY_MPS = 0.5          # both fixes slower than this: step not counted as distance
+STATIONARY_MIN_STEP_M = 3.0   # without speed: steps shorter than this are not counted
+
+
 def build_track(points: list[dict], s: Settings) -> dict:
     """Split GNSS fixes into continuous segments and estimate distance.
 
     A new segment starts at a run/segment change, a time gap > gnss_break_seconds,
     a fix with accuracy worse than gnss_max_accuracy_m (dropped), or an implied
-    jump speed > gnss_max_speed_mps. Distance is summed only inside segments.
+    jump speed > gnss_max_speed_mps. Distance is summed only inside segments, and
+    steps where both fixes report < STATIONARY_MPS (or, without speed, steps shorter
+    than STATIONARY_MIN_STEP_M) are not counted, so standing-still jitter adds nothing.
     """
     segs, cur, prev = [], [], None
     dropped = 0
@@ -542,6 +568,11 @@ def build_track(points: list[dict], s: Settings) -> dict:
                 segs.append(cur)
                 cur = []
                 p = {**p, "_d": 0.0}
+            elif (p["speed"] is not None and prev["speed"] is not None
+                  and p["speed"] < STATIONARY_MPS and prev["speed"] < STATIONARY_MPS):
+                p = {**p, "_d": 0.0}      # both fixes report standing still: GNSS jitter
+            elif p["speed"] is None and d < STATIONARY_MIN_STEP_M:
+                p = {**p, "_d": 0.0}      # no speed reported and below noise floor
             else:
                 p = {**p, "_d": d}
         else:
@@ -603,11 +634,11 @@ def export_sql(data: str) -> str:
       LEFT JOIN v1_values v ON v.record_id = r.record_id
         AND (cardinality(%(pids)s::text[]) = 0 OR v.parameter_id = ANY(%(pids)s::text[]))
         AND (%(pos)s OR v.parameter_id <> ALL(%(posids)s::text[]))
-      WHERE r.vehicle_id=%(v)s AND {_cls(data)}
+      WHERE r.vehicle_id=%(v)s
         AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
         AND (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid)
-        AND ((r.kind='observation' AND v.parameter_id IS NOT NULL)
-             OR (%(markers)s AND r.kind IN ('gap','event')))"""
+        AND ((r.kind='observation' AND {_cls(data)} AND v.parameter_id IS NOT NULL)
+             OR (%(markers)s AND r.kind IN ('gap','event') AND {_marker_cls(data)}))"""
 
 
 EXPORT_COLUMNS = """r.record_id, r.run_id, r.segment_id, r.kind, r.captured_at, r.received_at,

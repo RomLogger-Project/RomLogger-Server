@@ -56,7 +56,11 @@ function draw() {
 function applyTiles() {
   if (!map) return
   if (props.tiles && !tileLayer) {
-    tileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap contributors' }).addTo(map)
+    tileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© OpenStreetMap contributors',
+      // OSM tile policy requires a Referer; send only the origin, and only to the tile server.
+      referrerPolicy: 'strict-origin-when-cross-origin',
+    }).addTo(map)
   } else if (!props.tiles && tileLayer) {
     tileLayer.remove(); tileLayer = null
   }

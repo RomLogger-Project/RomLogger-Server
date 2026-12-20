@@ -104,3 +104,21 @@ def test_security_headers():
         assert r.headers["cache-control"] == "no-store"
         assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
         assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_bucket_points_break_on_segment_and_gap():
+    rows = [{"b": 1, "seg": "a", "emin": 0.0, "emax": 9.0, "vlo": 1, "vhi": 2, "elo": 1.0, "ehi": 8.0},
+            {"b": 2, "seg": "a", "emin": 10.0, "emax": 19.0, "vlo": 1, "vhi": 2, "elo": 11.0, "ehi": 18.0},
+            {"b": 2, "seg": "b", "emin": 15.0, "emax": 19.0, "vlo": 5, "vhi": 6, "elo": 15.0, "ehi": 19.0},
+            {"b": 4, "seg": "b", "emin": 40.0, "emax": 45.0, "vlo": 5, "vhi": 6, "elo": 41.0, "ehi": 44.0}]
+    pts = q._bucket_points(rows, 5)
+    assert pts.count(None) == 2          # segment change + 21 s gap
+    assert pts[4] is None and pts[7] is None
+
+
+def test_stationary_jitter_not_counted():
+    s = Settings(database_url=None)
+    t0 = datetime(2026, 12, 10, tzinfo=timezone.utc)
+    pts = [{"lat": 35.0 + (0.00002 if i % 2 else 0.0), "lon": 139.0, "speed": 0.1, "acc": 4.0,
+            "t": t0 + timedelta(seconds=i), "run_id": "r", "segment_id": "s"} for i in range(600)]
+    assert q.build_track(pts, s)["distance_m"] == 0.0
