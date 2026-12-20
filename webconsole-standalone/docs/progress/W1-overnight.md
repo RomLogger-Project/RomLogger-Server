@@ -22,7 +22,7 @@
 | A6 | GNSS 区間化：10 秒超の途切れ／精度 50 m 超除外／90 m/s 超の跳び／静止時（<0.5 m/s）の揺らぎは距離に入れない | 設定で変更可（`WEB_GNSS_*`）。距離は「推定」と表示 |
 | A7 | 地図タイルは OSM 公式（既定 OFF、確認ダイアログで ON） | 外部送信を最小化。商用・大量利用はしない前提。Referer は origin のみ |
 | A8 | W2 の保存系（ブックマーク・メモ・タグ）は未実装 | 永続化には Web 専用ボリュームが必要で、W1 の完成度を優先 |
-| A9 | Lab 検証はオーナーの Remote Control 許可が必要なため朝以降 | クラウドの PG16 + Docker で代替検証を実施（下記） |
+| A9 | Lab 検証はオーナーの Remote Control 許可後に実施 | 夜間はクラウドの PG16 + Docker で代替検証、翌朝 Lab で実施（下記） |
 
 ## 結果（PASS / FAIL / NOT RUN）
 
@@ -43,7 +43,7 @@
 | Access JWT 再検証（任意） | PASS | `test_access_jwt_required_when_enabled`（ローカル鍵、ネットワークなし） |
 | Docker build / 起動（read-only、cap drop、loopback） | PASS | ローカル dockerd で build・起動・E2E、CI でも build |
 | CI | PASS | GitHub Actions `webconsole-transfer`（URL は PR 本文） |
-| Ubuntu Lab での隔離検証 | NOT RUN | Remote Control の開始にオーナー許可が必要（就寝中）。手順は [../ops/lab.md](../ops/lab.md)、依頼済み |
+| Ubuntu Lab での隔離検証（compose.lab.yaml、公式 postgres:16、loopback のみ） | PASS | 下記「Lab 検証結果」（HEAD 4ee07e5） |
 | 本番 VPS・Cloudflare・本番ロール | NOT RUN（対象外） | 別承認事項 |
 
 ### W2
@@ -94,6 +94,22 @@ E2E_BASE_URL=http://127.0.0.1:8091 npx playwright test --trace off              
 
 1 時間 run 1 本の全項目 CSV（約 78 万行・261 MB）は約 16 秒でストリーム完了（1 h bulk 条件）。すべて 5 秒の問い合わせ上限内（CSV はカーソルで分割取得）。期間指定の run 一覧と月カレンダーは期間内の記録数に比例するため、長期運用では日別集計 view を後続で検討（P2）。
 
+## Lab 検証結果（2026-12-21 朝、Ubuntu Lab、Docker 29.10.2 / Compose v5.8.1、HEAD 4ee07e5）
+
+| 手順 | 結果 |
+| --- | --- |
+| `up -d --build` / `run --rm seed`（LAB_BULK_HOURS=1） | PASS（112 秒 / 66 秒、records 146,947、values 1,175,580） |
+| `/api/status` | contract.ok=true、schema 0008、access_jwt_verification=false。`/calendar` は 200 で HTML |
+| web ロールで `token_sha256` の SELECT、`v1_vehicles` への INSERT | どちらも permission denied（読み取りは可） |
+| calendar / runs / trips | 0.50〜0.62 s / 0.36〜0.46 s / 0.70〜0.83 s |
+| series（1 h run、4 項目） | 2.1〜3.1 s（同時負荷下 5.7 s）、475 KB、間引き後 4000/4000/4000/2313 点 |
+| export.csv（1 h run、P8） | 5.4〜6.6 s、28,802 行、8.8 MB |
+| export.csv（1 h run、全項目） | 105 s、261 MB（P2：後続候補へ） |
+| メモリ | web 56.8 MiB（全量 export 中も最大 61 MiB）、db 195〜200 MiB |
+| 片付け | `down -v` でこのプロジェクトの資源のみ削除（イメージ `romlogger-web:local` は残置） |
+
+注：`exec` を使う場合も `--env-file lab.env` が必要（compose の変数補間のため。docs/ops/lab.md の記載どおり）。
+
 ## 独立レビュー（サブエージェント、読み取りのみ）
 
 P0/P1 なし。P2 5 件はすべて修正済み（間引き系列の run 境界、ロール所属の検査、gap/event の区分分離、静止時の距離加算、試験によるロールのパスワード変更）。P3 のうち JWT 検証のスレッド化、TZ の 422 化、解析 API の緯度経度拒否、ツールチップの許容差、received_at 軸の切断、OSM の Referer は修正済み。残り（日付なし run 一覧の件数上限、観測なし run の集計範囲、系列 API の文数）は後続候補。
@@ -105,4 +121,4 @@ P0/P1 なし。P2 5 件はすべて修正済み（間引き系列の run 境界�
 - 日別集計 materialized view（Server 側の別変更）
 - 日付なし run 一覧（最新 200 run まで）のページング
 - スマホ幅で「合成」ボタンの文字が切れる（アイコンは表示）
-- Lab（実 Docker / 公式 postgres:16 イメージ）での検証結果の追記
+- 項目を絞らない全量 CSV が Lab で遅い（1 時間 run・約 78 万行・261 MB で 105 秒）。CSV 生成（Python の行ごとの整形）の高速化、または全量出力時の確認表示を検討（P2）
