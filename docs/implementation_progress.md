@@ -635,3 +635,10 @@ Agentは既存の未マージ[PR80](https://github.com/zawa356/RomRaider_agent/p
   RLC2 実 HTTP 35 checks を Server `d8c7a2f`（CI 固定値）と `3f16a70` の両方で PASS。詳細は Agent 側 X-D evidence。
 - 変わらないもの：synthetic_only、launch/production/ACK 無効、formal_ack=DISABLED、reader_adoption=BLOCKED、WRITER_UNPROVEN、Windows ACL UNKNOWN、
   global old-binary exclusion NOT_PROVEN。開発 Phase（I〜X-D）と製品受入 D0〜D7 は別軸で、本追記は受入達成率を示さない。
+
+## 2026-12-19 — S1 / #68 GNSS・IMU任意観測（Draft PR、未マージ）
+
+- 指示書：`docs/instructions/2026-12-19_S1_ingest_gps_imu.md`、基準 main `b9f97cd86119f7ddfea97e390b7f7342d09799a5`
+- 実装：`0004_sensor_observations`、profile `sensor_kind`、観測 `source_kind=device_sensor`、固定項目・単位・範囲検証（[wire §4.5](interfaces/server_agent_wire_v1.md)、ADR-032）
+- 試験（クラウドセッションのローカルPostgreSQL 16.15）：product v1 全72件PASS（既存48＋#68 23＋契約drift 1）、旧PoC `test_x270_supervisor.py` 9件PASS、pin済みJava Agent→FastAPI→PG16 E2E PASS。GitHub ActionsのURLはPR本文に記録
+- 未実施：Android実機・実GNSS/IMU測定、実車、Docker smoke（ローカルはDocker不可、CIで確認）。#69検索、#70認証MCPは対象外

@@ -45,6 +45,7 @@
 | ADR-028 | 委任判断 | PostgreSQL／FastAPI系でServerを構成（候補） | PoC知見と保守性。SDK／依存版は実装時固定 |
 | ADR-029 | 委任判断 | シンプルなServer Worker、初版Redis／Kafka無し | 常時LLM不要、個人運用の複雑性を抑制 |
 | ADR-030 | 委任判断 | 管理CLIで端末登録・承認・認証情報更新 | MCU/MCPからの無制限な管理操作を避ける |\n| ADR-031 | 委任判断 | MCPのquery_telemetryで任意record_idを起点に同一runの次／前N観測を一括検索（is_present条件、cursor継続） | 1値1コールを防ぎ、Aの次の値を直接参照できるようにする |
+| ADR-032 | 委任判断（#68、2026-12-19） | GNSS/IMUは**センサー種別（profileの`sensor_kind`）と出所（観測の`source_kind`）を分離**して既存v1へ後方互換追加。実GNSS/IMUは新値`device_sensor`、合成は既存`synthetic`。固定項目表・単位を強制し、sequenceはrun全体一意のまま（[wire §4.5](interfaces/server_agent_wire_v1.md)） | 棄却：`source_kind`に`gps`/`imu`を追加（種別と実測/合成が混ざり合成GPSを表せない）、観測ごとの`sensor_kind`（profileと矛盾し得る）、センサー別sequence（既存一意索引と取得順不変条件の変更が必要）、専用テーブル/時系列DB（MVP外）。DB列`sensor_kind`は既存行を書換えないようNULL許容・既定値なし（NULL観測＝0004以前のECU） |
 
 ## 2. 技術検証結果を必要とする項目
 

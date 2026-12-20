@@ -132,7 +132,7 @@ IDは仕様上UUID文字列であり、その具体的生成ライブラリは�
 | record.record_id | UUID | ○ | 変化しない原本ID |
 | record.segment_id | UUID／null | 観測のみ必須 | 観測区間識別。event/gapは最初のsegment開始前等では未指定可 |
 | record.captured_at | RFC3339 | ○ | 車載観測／発生時刻 |
-| record.source_kind | enum | ○ | 観測: `ecu`／`synthetic`。イベント・gap: `agent`／`ecu`／`synthetic` |
+| record.source_kind | enum | ○ | 観測: `ecu`／`synthetic`（GNSS/IMUは§4.5の`device_sensor`も可）。イベント・gap: `agent`／`ecu`／`synthetic` |
 | record.sequence | integer | 観測のみ | run内の取得順、非負 |
 | record.profile_revision_id | UUID | 観測のみ | 先行登録済み定義 |
 | record.values | array | 観測のみ | `parameter_id`、`value`を持つ要素、同一IDは重複不可 |
@@ -202,6 +202,38 @@ Agentは、応答のbatch_idが送信したものと一致し、`record_count ==
 バッチ全体のvalidation失敗はHTTP 422（全レコード未ACK）。同一ID・異なる内容は409（全レコード未ACK）。失敗時の `details` は問題のrecord_id等を含めて診断可能とする。
 
 Agentは422で同じバッチを永久再送せず、**エラーのrecord_idを特定して分離し、正常レコードを新batch_idで再送する**。不正レコードは別の永続隔離領域に保護したままエラーとして報告する。送信失敗だけで削除しない。分離前のバッチは不可分であり、分割後はrecord_idと内容を変えない。
+
+### 4.5 任意のGNSS/IMU観測（#68、v1後方互換拡張、2026-12-19）
+
+Android等の端末のGNSS（GPS）・IMU観測を、ECUと同じバッチ／ACK／冪等規則で受け付ける。**既存Agentの要求・応答・既存値の意味は一切変えない。** 実装：Server `0004_sensor_observations`。判断の根拠は[ADR-032](../design_decisions.md)。
+
+| 項目 | 規則 |
+| --- | --- |
+| センサー種別 | `PUT profile-revisions` に**任意**の `sensor_kind`（`ecu`／`gnss`／`imu`）。省略は `ecu`（旧Agent）。1つのprofile revisionは1種別のみ |
+| 出所（実測/合成） | 観測の `source_kind` は出所のみを表す。`ecu`=実ECU（ecu profileのみ）、**`device_sensor`=端末の実GNSS/IMU（gnss/imu profileのみ）**、`synthetic`=任意種別の合成値。GNSS/IMUを`ecu`、ECUを`device_sensor`として送ると422 `SOURCE_KIND_MISMATCH`。event/gapに`device_sensor`は不可 |
+| 項目定義 | gnss/imu profileは下表の固定`parameter_id`と**完全一致の単位**のみ。表外422 `UNKNOWN_SENSOR_PARAMETER`、単位違い422 `SENSOR_UNIT_MISMATCH`。ecu profileで `gnss.`／`imu.` 接頭辞は422 `RESERVED_PARAMETER_ID` |
+| 区間 | 既存どおりsegmentは1 profileに固定。ECU・GNSS・IMUは**同じrun内の別segment**で並行して送る |
+| 取得順 | `sequence` は従来どおり**run全体で一意**。端末はrun内の全センサーで共通の単調増加カウンタを使う（センサー別の通番ではない）。到着順・センサー間の時刻を揃えない |
+| 時刻 | `captured_at` は端末上の取得時刻（UTC、ミリ秒以上）。異周期の観測を補間・同時刻化しない。端末時計とGNSS時刻の差補正は対象外 |
+| 欠測 | 未取得の項目は`values`から省略する（0／直前値で埋めない）。`gnss.latitude`と`gnss.longitude`は片方のみ不可（422 `INCOMPLETE_POSITION`） |
+| 値検証 | 有限のJSON number（既存）。範囲外は422 `VALUE_OUT_OF_RANGE`（`details`にはrecord_idとparameter_idのみ、**値・位置を返さない**）。バッチ全体をrollback |
+| 権限・上限 | 既存の端末認証・車両分離・profile/run所有者検査・128件/512KiB上限をそのまま適用。高頻度IMUは小さいバッチに分けて送る |
+
+| parameter_id | 単位 | 範囲 | 座標系・意味 |
+| --- | --- | --- | --- |
+| `gnss.latitude` | `deg` | −90〜90 | WGS84測地緯度（10進度） |
+| `gnss.longitude` | `deg` | −180〜180 | WGS84測地経度（10進度） |
+| `gnss.altitude` | `m` | 有限 | WGS84楕円体高（Android `Location#getAltitude`） |
+| `gnss.speed` | `m/s` | 0以上 | 対地速度 |
+| `gnss.bearing` | `deg` | 0以上360未満 | 真北から時計回りの進行方位 |
+| `gnss.horizontal_accuracy` | `m` | 0以上 | 端末が報告する水平精度（68%） |
+| `gnss.vertical_accuracy` | `m` | 0以上 | 垂直精度 |
+| `gnss.speed_accuracy` | `m/s` | 0以上 | 速度精度 |
+| `gnss.bearing_accuracy` | `deg` | 0〜360 | 方位精度 |
+| `imu.accel_x`／`_y`／`_z` | `m/s^2` | 有限 | 端末本体座標系（Android SensorEvent）の生加速度、**重力を含む** |
+| `imu.gyro_x`／`_y`／`_z` | `rad/s` | 有限 | 端末本体座標系の角速度 |
+
+姿勢（クォータニオン等）、車両座標系への変換、横G算出、地図表示は後続。異なる端末（Windows Agent＝ECU、Android＝GNSS/IMU）はrunが別になり、同一車両の時刻で関連付ける。診断用 `GET telemetry/recent` は `sensor_kind`、`segment_id`、`profile_revision_id` を追加で返す（0004以前の観測は `ecu`）。位置情報は端末認証・車両スコープの内側だけで扱い、匿名MCP・ログ・公開fixtureへ出さない。
 
 ### 4.4 欠番・未着
 
@@ -295,6 +327,7 @@ HTTP契約の基本的意味論とURIをv1設計選択として置いたが、**
 | 日付 | 版 | 内容 |
 | --- | --- | --- |
 | 2026-10-12 | 0.2.0 | 委任を受け、通信の初版設計選択を具体化。HTTP/JSON、原子的バッチACK、UUID、定義先行同期、初版トークン認証、誤ACK防止と結合試験を明文化 |\n| 2026-10-12 | 1.0.0 | OpenAPIおよび詳細設計との整合を確認し設計ベースライン化。機能実装は別工程 |
+| 2026-12-19 | 1.1.0 | #68：§4.5 任意GNSS/IMU観測（profile `sensor_kind`、観測 `source_kind=device_sensor`、固定項目表）を後方互換追加。OpenAPI 1.1.0-draft |
 
 ## Agent-local RLC2 integration candidate
 

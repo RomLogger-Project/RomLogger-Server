@@ -2,6 +2,22 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [S1-68] GNSS/IMU optional observations（2026-12-19、Draft PR／未マージ）
+
+### Added
+- `0004_sensor_observations`：`v1_records.sensor_kind`（NULL許容・既定値なしで既存行を書換えない）、`source_kind=device_sensor`、種別と出所の組合せをDB CHECKで強制。既存CHECKは定義一致を確認してから置換（不一致なら移行失敗）
+- `PUT profile-revisions` の任意`sensor_kind`（省略=ecu）。GNSS/IMUの固定項目表・単位・範囲検証（`product_v1/sensors.py`）
+- 診断`telemetry/recent`へ`sensor_kind`／`segment_id`／`profile_revision_id`を追加（追加のみ）
+- `tests/test_product_v1_sensors.py`：混在・異周期・後着・欠測・再送・不正値・他端末・原子的rollback・0004移行の既存行保全を実PG16で試験。CI対象へ追加
+
+### Compatibility
+- 旧Agentのprofile登録本文と内容ハッシュは不変（`exclude_none`）。旧ECU観測の要求・応答・保存は不変
+- 0004以前に保存済みのprofileが`gnss.`/`imu.`接頭辞を使っていても、同一ID・同一内容・同一所有者の再登録は`already_registered`（新規・内容違いは新規則で422）
+
+### Fixed（レビュー指摘、未配備の0004を修正）
+- P1：GNSS/IMU分岐のCHECKが`sensor_kind IS NULL`でUNKNOWNとなり`device_sensor`行を通していた。`sensor_kind IS NOT NULL`を追加し、実PGの直接INSERTでNULL＋device_sensor拒否、NULL＋ecu/synthetic維持を試験
+- OpenAPI 1.1.0-draft（追加のみ）。wire仕様§4.5、ADR-032
+
 ## [2.1-D2a] Phase 2.1-D2a — incremental Agent/PostgreSQL E2E（2026-10-13）
 
 ### Added

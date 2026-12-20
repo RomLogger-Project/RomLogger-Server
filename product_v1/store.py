@@ -8,6 +8,10 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from . import sensors
+
+SCHEMA_VERSION = "0004_sensor_observations"
+
 
 class DomainError(Exception):
     def __init__(self, status: int, code: str, message: str, details: dict | None = None):
@@ -31,7 +35,7 @@ def require_schema():
             raise RuntimeError(
                 "Product v1 schema is not migrated; run python -m product_v1.migrate upgrade"
             ) from exc
-    if row is None or row["version_num"] != "0003_commands":
+    if row is None or row["version_num"] != SCHEMA_VERSION:
         raise RuntimeError(
             "Incompatible product-v1 schema version; migrate before starting the API"
         )
@@ -55,8 +59,19 @@ def register_profile(device: dict, payload: dict):
     names = [p["parameter_id"] for p in params]
     if len(names) != len(set(names)):
         raise DomainError(422, "DUPLICATE_PARAMETER", "Repeated parameter ID")
+    problem = sensors.profile_problem(payload.get("sensor_kind", "ecu"), params)
     signature = digest(payload)
     with connect() as db:
+        if problem:
+            # Exact replay of a revision stored before the #68 rules (e.g. a legacy
+            # ECU profile using a now-reserved gnss./imu. ID) stays idempotent.
+            # Any new or different registration gets the new definition rules.
+            old = db.execute("""SELECT device_id,vehicle_id,content_hash
+                  FROM v1_profile_revisions WHERE profile_revision_id=%s""",(ident,)).fetchone()
+            if not (old and old["content_hash"] == signature
+                    and old["device_id"] == device["device_id"] and old["vehicle_id"] == vehicle):
+                raise DomainError(422, problem[0], problem[1], {"parameter_id": problem[2]})
+            return {"status": "already_registered", "profile_revision_id": ident}
         db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE", (vehicle,))
         inserted = db.execute("""INSERT INTO v1_profile_revisions
             (profile_revision_id,device_id,vehicle_id,payload,content_hash)
@@ -177,11 +192,23 @@ def ingest_batch(device: dict, payload: dict):
                                       {"record_id": rec["record_id"]})
                 if p["device_id"] != device["device_id"] or p["vehicle_id"] != vehicle_id:
                     raise DomainError(409, "PROFILE_SCOPE", "Profile belongs to another device or vehicle")
+                sensor_kind = p["payload"].get("sensor_kind", "ecu")
                 supported = {p["parameter_id"] for p in p["payload"]["parameters"]}
                 fields = [v["parameter_id"] for v in rec["values"]]
                 if len(fields) != len(set(fields)) or not set(fields).issubset(supported):
                     raise DomainError(422, "PARAMETER_MISMATCH", "Invalid or duplicate parameter",
                                       {"record_id": rec["record_id"]})
+                if rec["source_kind"] not in sensors.ALLOWED_SOURCES[sensor_kind]:
+                    # GNSS/IMU must never be stored as ECU, nor ECU as a device sensor.
+                    raise DomainError(422, "SOURCE_KIND_MISMATCH",
+                                      "source_kind is not valid for the profile sensor kind",
+                                      {"record_id": rec["record_id"],
+                                       "sensor_kind": sensor_kind})
+                bad_value = sensors.value_problem(sensor_kind, rec["values"])
+                if bad_value:
+                    raise DomainError(422, bad_value[0], "Sensor value failed validation",
+                                      {"record_id": rec["record_id"],
+                                       "parameter_id": bad_value[1]})
                 collision = db.execute("""SELECT record_id FROM v1_records
                      WHERE run_id=%s AND kind='observation' AND sequence=%s""",
                       (payload["run_id"],rec["sequence"])).fetchone()
@@ -190,17 +217,22 @@ def ingest_batch(device: dict, payload: dict):
                                       {"record_id": rec["record_id"]})
                 _ensure_segment(db,payload["run_id"],rec["segment_id"],rec["profile_revision_id"])
             else:
+                sensor_kind = None
+                if rec["source_kind"] not in ("ecu", "synthetic", "agent"):
+                    raise DomainError(422, "SOURCE_KIND_MISMATCH",
+                                      "device_sensor is valid only for GNSS/IMU observations",
+                                      {"record_id": rec["record_id"]})
                 _ensure_segment(db,payload["run_id"],rec.get("segment_id"),None)
             seq = db.execute("""UPDATE v1_ingest_clock SET last_seq=last_seq+1
                    WHERE vehicle_id=%s RETURNING last_seq""",(vehicle_id,)).fetchone()["last_seq"]
             db.execute("""INSERT INTO v1_records(record_id,device_id,vehicle_id,run_id,
                  segment_id,kind,sequence,captured_at,source_kind,profile_revision_id,
-                 content_hash,payload,ingest_seq)
-                 VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                 content_hash,payload,ingest_seq,sensor_kind)
+                 VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                 (rec["record_id"],device["device_id"],vehicle_id,payload["run_id"],
                  rec.get("segment_id"),rec["kind"],rec.get("sequence"),
                  rec["captured_at"],rec["source_kind"],rec.get("profile_revision_id"),
-                 rec_hash,Jsonb(rec),seq))
+                 rec_hash,Jsonb(rec),seq,sensor_kind))
             if rec["kind"] == "observation":
                 for value in rec["values"]:
                     db.execute("""INSERT INTO v1_values(record_id,parameter_id,value)
@@ -226,10 +258,14 @@ def update_status(device, payload):
 
 def recent_records(device, limit: int = 100):
     with connect() as db:
-        rows=db.execute("""SELECT record_id,run_id,sequence,captured_at,source_kind,
-                 payload,ingest_seq FROM v1_records WHERE vehicle_id=%s AND kind='observation'
+        rows=db.execute("""SELECT record_id,run_id,segment_id,sequence,captured_at,
+                 source_kind,COALESCE(sensor_kind,'ecu') AS sensor_kind,
+                 profile_revision_id,payload,ingest_seq FROM v1_records WHERE vehicle_id=%s AND kind='observation'
                  ORDER BY ingest_seq DESC LIMIT %s""",(device["vehicle_id"],limit)).fetchall()
     return {"rows":[{"record_id":str(r["record_id"]), "run_id":str(r["run_id"]),
+                      "segment_id":str(r["segment_id"]),
+                      "profile_revision_id":str(r["profile_revision_id"]),
+                      "sensor_kind":r["sensor_kind"],
                       "sequence":r["sequence"],"captured_at":r["captured_at"].isoformat(),
                       "source_kind":r["source_kind"],"values":r["payload"]["values"],
                       "ingest_seq":r["ingest_seq"]} for r in rows],"returned":len(rows)}

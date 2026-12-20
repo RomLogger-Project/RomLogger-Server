@@ -15,6 +15,7 @@
 | `POST /api/agent/v1/status` | 最小実装 |
 | `GET /api/agent/v1/telemetry/recent` | **Phase 1の認証付き診断専用**。公開MCPではない |
 | Agent端末・車両登録 | 最小CLI |\n| ECU/Logger能力スナップショットの登録 | 実装：不変SnapshotをPostgreSQLへ保存。実ECU自動発見は車載側の後続工程 |
+| 任意のGNSS/IMU観測（#68） | 実装：profileの`sensor_kind`（ecu/gnss/imu）と観測`source_kind`（実測`device_sensor`／`synthetic`）を分離。固定項目・単位・範囲検証、`0004_sensor_observations`。合成PG16試験のみ、Android実機・実測は未検証（[wire §4.5](../docs/interfaces/server_agent_wire_v1.md)） |
 | MCP認証／柔軟な生データ検索 | **未実装**。Phase 4で実装 |
 | Windows RRBridgeと実ECU結合 | **未実装・未検証**。Phase 2–3 |
 | AI計測操作・Supervisor・走行中切替 | **未実装・未検証**。安全確認前に有効化しない |

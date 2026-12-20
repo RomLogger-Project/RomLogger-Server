@@ -41,6 +41,8 @@ class ProfileRevision(StrictModel):
     profile_revision_id: UUID
     logger_definition_fingerprint: str = Field(min_length=1, max_length=256)
     parameters: list[ProfileParameter] = Field(min_length=1, max_length=200)
+    # #68 optional, backward compatible. Omitted == "ecu" (legacy Agent profiles).
+    sensor_kind: Literal["ecu", "gnss", "imu"] | None = None
 
 
 class CapabilityParameter(StrictModel):
@@ -83,7 +85,7 @@ class MeasurementValue(StrictModel):
 class RecordCommon(StrictModel):
     record_id: UUID
     captured_at: datetime
-    source_kind: Literal["ecu", "synthetic", "agent"]
+    source_kind: Literal["ecu", "synthetic", "agent", "device_sensor"]  # narrowed per kind
     segment_id: UUID | None = None
 
     @field_validator("captured_at")
@@ -95,7 +97,8 @@ class RecordCommon(StrictModel):
 class Observation(RecordCommon):
     kind: Literal["observation"]
     segment_id: UUID
-    source_kind: Literal["ecu", "synthetic"]
+    # device_sensor = real Android GNSS/IMU; allowed only for gnss/imu profiles.
+    source_kind: Literal["ecu", "synthetic", "device_sensor"]
     sequence: int = Field(ge=0)
     profile_revision_id: UUID
     values: list[MeasurementValue] = Field(min_length=1, max_length=200)
@@ -103,12 +106,14 @@ class Observation(RecordCommon):
 
 class Event(RecordCommon):
     kind: Literal["event"]
+    source_kind: Literal["ecu", "synthetic", "agent"]
     event_type: str = Field(min_length=1, max_length=120)
     data: dict
 
 
 class Gap(RecordCommon):
     kind: Literal["gap"]
+    source_kind: Literal["ecu", "synthetic", "agent"]
     event_type: str = Field(min_length=1, max_length=120)
     data: dict
 
@@ -330,7 +335,8 @@ def put_profile(profile_revision_id: UUID, request: ProfileRevision, response: R
                 device=Depends(require_device)):
     if profile_revision_id != request.profile_revision_id:
         raise fail(422, "PROFILE_ID_MISMATCH", "URL and body profile IDs differ")
-    result = store.register_profile(device,request.model_dump(mode="json"))
+    # exclude_none keeps legacy profiles (no sensor_kind) byte-identical in hash.
+    result = store.register_profile(device,request.model_dump(mode="json",exclude_none=True))
     response.status_code = 201 if result["status"] == "registered" else 200
     return result
 
