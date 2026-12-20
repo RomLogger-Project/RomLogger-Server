@@ -1,6 +1,6 @@
 # 専用本番VPS 本番起動と実HTTPS経路の受入（合成データ限定）
 
-[非公開構築の証跡](prod_vps_deployment_evidence.md) の続き。この文書の結果により、同文書の「状態」と P2 の Tunnel／実入口検査の NOT RUN は更新される（Tunnel 接続・実経路ゲート 1〜4 とも PASS）。実Entra・ChatGPT/Claude 接続受入（U3/U4、D1〜D6）はオーナー操作待ち。
+[非公開構築の証跡](prod_vps_deployment_evidence.md) の続き。この文書の結果により、同文書の「状態」と P2 の Tunnel／実入口検査の NOT RUN は更新される（Tunnel 接続・実経路ゲート 1〜4 とも PASS）。実Entra・ChatGPT/Claude 接続受入は下記「接続受入」のとおり（個人利用のためオーナー判断で D2 省略・D3 は自動試験で代替）。**サーバー側の構築・受入を完了と判定**（2026-12-20）。
 
 ## 本番起動と実HTTPS経路の受入（2026-12-20、合成データ限定の公開試験）
 
@@ -20,6 +20,26 @@
 | HTTP→HTTPS：両ホストで GET・POST とも 308、同一ホスト・パス・クエリ保持。HTTPS 側の応答は不変、http の POST `/mcp` を追従すると 401（1回リダイレクト） | PASS（初回は `http://` が 200 で提供されていた → 2ホスト限定 Redirect Rule で解消） |
 | U2 外部確認 P1〜P5（issuer・S256・DCR・`iss` パラメータ・CIMD なし／`POST /mcp` 401／`WWW-Authenticate` の `resource_metadata`／PRM の resource とスコープ／`/healthz`） | PASS |
 | U2-4 合成データ：車両A（合成24件＋再送は全件 duplicate、送信後に端末トークン失効）、車両B（付与しない）、非合成観測 0件 | PASS |
-| U3 ChatGPT 接続・Claude コネクタ・U4 付与・D1〜D6 | NOT RUN（オーナー操作待ち） |
+| U3 ChatGPT 接続・Claude コネクタ・U4 付与・D1〜D6 | 下記「接続受入」 |
 
 秘密（Entra secret、内部鍵、Tunnel トークン、端末トークン）は表示・記録していない。ホスト名・ID・パスは本文書に書かない。
+
+## 接続受入（実Entra・ChatGPT・Claude、合成データのみ）
+
+オーナー判断（個人利用）で受入を簡素化した。省略した本番試験は PASS に数えない。時刻は JST。
+
+| # | 内容 | 結果 | 証跡メモ |
+| --- | --- | --- | --- |
+| 前提 | 初回トークン交換で AADSTS7000215（client secret 不一致）→ オーナーが secret を更新、product-mcp のみ再作成（コンテナ内の値がファイルと一致することをハッシュで確認）。client credentials で Entra がトークンを発行することを確認（即破棄） | 解消 | 17:59 以降、プロキシ→Entra のトークン交換 200 |
+| D0 | ChatGPT 接続、`get_my_access` 応答。subject（issuer と oid を連結した形式）はオーナーが VPS 上のファイルに保存し、チャット・リポジトリには出していない | PASS | 18:03 に subject 登録、reader と合成車両A を付与（planner なし） |
+| D1 | `list_vehicles` は車両Aのみ、車両Aの値に単位・時刻・stale・synthetic、未付与の車両Bは `not_found` | PASS（ChatGPT、オーナー確認） | — |
+| D2 | 割り当てのないユーザーの拒否（AADSTS50105） | **NOT RUN**（オーナー判断で省略） | 「割り当てが必要」設定の実確認は未実施 |
+| D3 | subject 無効化の即時反映 | **NOT RUN（自動試験で代替）** | `tests/product_mcp/test_authz_pg.py::test_mcp_follows_grant_changes_immediately`（同一トークンで disable → 次の呼び出しで `forbidden`、enable で復帰）。同日 VPS 上の PG ありの実行で PASS |
+| D4 | U4 から1時間以上後、同じチャットで再サインインなしに `list_vehicles` | PASS | 19:05 に `POST /token` 200 → プロキシが Entra でトークン更新（200）→「Issued new FastMCP tokens (rotated refresh)」→ `POST /mcp` 200。refresh が使われたことをサーバーログで確認 |
+| D5 | product-mcp のみ再起動（18:05）後、再サインインなしに `list_vehicles` | PASS | 車両A が返った |
+| D6 | planner なしで `submit_plan_draft` → `forbidden` | PASS（ChatGPT、オーナー確認） | — |
+| Claude | Claude コネクタで車両Aの状態を合成データ込みで取得 | PASS | 合成のみ・stale・単位付き。合成を除くと空。位置は 0° 付近の架空値 |
+
+判定：実施した項目に重大な問題なし。D2 が NOT RUN、D3 が自動試験による代替のため、#70 は受入シートの規定どおり「条件付き」とし、完全な PASS とはしない。実車データ・実位置の投入は別承認（#91 のゲートを維持）。
+
+観察（別 Issue 候補、今回は変更しない）：`mcp-admin show` は `--actor` を省くと、コンテナに uid 10001 の passwd エントリが無いため `getpwuid` で失敗する。`list_vehicles` の `last_received_at` は合成データしか無い車両では null（既定で合成を除外する仕様と整合）。
