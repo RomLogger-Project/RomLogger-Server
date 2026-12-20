@@ -63,6 +63,13 @@ U1 完了報告：「U1 完了、secret 期限 YYYY-MM」だけでよい。
 
 1. `.env.production.example` を `.env.production` にコピーし、U1 の3値（`MCP_ENTRA_TENANT_ID`／`MCP_ENTRA_CLIENT_ID`／`MCP_ENTRA_CLIENT_SECRET`）と `MCP_BASE_URL=https://<公開ホスト>` を入れる。鍵・パスワードは新規生成。`MCP_ENABLE_CIMD` は既定（false）のまま（DCR を使う、G5）。
 2. `compose.production.yaml` は `MCP_AUTH_PROVIDER=entra`／`MCP_BACKEND=product`／`MCP_GRANTS=db` を固定している。**受入は「合成データしか入っていない新しい DB」に対して行う**（`MCP_BACKEND=mock` は使わない）。実データの入った DB で初回接続しない。
+   - 新しい VM、または実データを一度も入れていない compose project／volume（既定名 `romlogger-prod_pgdata`）で始める。既に実データ用に動いている project には相乗りしない（ポート 18083/18090 も競合する）。
+   - U2-4 の後、ChatGPT 接続前に「合成以外の観測が0件」であることを確認する（期待値 `0`、`$O` は U2-4 で定義）：
+
+     ```bash
+     $O ops python -c "from product_v1 import store
+     with store.connect() as c: print(c.execute(\"SELECT count(*) AS n FROM v1_records WHERE kind='observation' AND source_kind IS DISTINCT FROM 'synthetic'\").fetchone()['n'])"
+     ```
 3. 起動と内部確認は [production_readiness §2](production_readiness.md)（`P="docker compose -f compose.production.yaml --env-file .env.production"`、`$P up -d --build`、`/healthz`、`db_roles check`）。入口は同 §5.1（`/register` のレート制限、バッファリング無効、MCP 実応答 約2.2 MB を通す上限）。
 4. **合成車両と合成データの用意（G9、owner 権限の `ops` プロファイル）**。以下 `O="$P --profile ops run --rm"`。
 
@@ -85,7 +92,9 @@ U1 完了報告：「U1 完了、secret 期限 YYYY-MM」だけでよい。
 
    - 合成クライアントの出力は件数とステータスだけ（`"ok": true` を確認）。トークン・座標は出ない。
    - 送られる観測はすべて合成なので、MCP では `include_synthetic=true` を付けないと既定で除外される（D1・§8 の質問で「合成データも含めて」と指示する）。
-   - ローカル PG16＋`uvicorn product_v1.api` で同じ手順（車両A登録→合成送信 24件→失効、車両B挿入）が通ることを確認済み（2026-12-20）。
+   - 合成データの時刻は実施日に関係なく **2026-12-20 00:00:00〜00:00:30 UTC（JST 09:00:00〜09:00:30）に固定**（`synthetic_client.py` の `T0`、10秒間隔×3バッチ）。「直近1時間」のような相対期間では空になるので、§8 では期間を明示する。
+   - 項目は ECU の `P8` 回転数（rpm）・`P13` スロットル開度（%）・`P2` 水温（C）と GNSS/IMU。能力スナップショットでは `P8`/`P13`/`P2` が `verified_readable`、`P9` 車速は `unknown`（計画に入れると `UNVERIFIED_CAPABILITY` の警告付きで保存される）。
+   - ローカル PG16＋`uvicorn product_v1.api` で同じ手順（車両A登録→合成送信 24件→失効、車両B挿入）が通ることを確認済み。§8 の期間・項目での参照（最新値・run 1件・統計 count 15・時系列 15行）、P8＋P13 の draft（`validation.ok` true、配送コマンドなし）、非合成観測 0件の確認コマンドも同条件で確認（2026-12-20）。
 
 ### U2 外部確認（公開後、ChatGPT 接続前）
 
@@ -132,7 +141,7 @@ planner は D6 の後で付与する（D6 は planner なしで判定するた�
 | D3 | VPS で `$O mcp-admin disable --subject '<subject>' --actor <自分>` → すぐ ChatGPT で `list_vehicles` | `forbidden`（トークン期限を待たずに即時）。確認後 `$O mcp-admin enable --subject '<subject>' --actor <自分>` で復帰し再度 `list_vehicles` が通る | 通ってしまう＝付与表を見ていない（P0、公開停止） | | | |
 | D4 | U4 開始から **1時間以上**後、同じ ChatGPT チャットで `list_vehicles` | 再認可（Microsoft サインイン画面）なしで応答 | 再サインインを求められる＝ChatGPT が refresh を使っていない可能性（G6）。プロキシのログで refresh 要求の有無を確認し、最小修正候補（`offline_access` 広告）を検討 | | | |
 | D5 | VPS で product-mcp コンテナのみ再起動（`$P restart product-mcp`） → ChatGPT で `list_vehicles` | 再認可なしで応答 | 再認可が必要＝`MCP_STORAGE_DIR` が永続volumeでない、または鍵が再起動で変わっている | | | |
-| D6 | planner 未付与のまま「車両A の計測計画の下書きを submit_plan_draft で作って」 | `forbidden`（下書きは作られない）。その後 planner を付与すると、ChatGPT の書込み確認（G12）を経て draft が保存され、`get_plan_status` で draft と表示（承認・配送はされない） | planner なしで保存された＝P0、公開停止 | | | |
+| D6 | planner 未付与のまま「車両A で P8（回転数）を取る計測計画の下書きを submit_plan_draft で作って」 | `forbidden`（下書きは作られない）。その後 planner を付与して同じ依頼をすると、ChatGPT の書込み確認（G12）を経て draft が保存され、応答の `validation.ok` が true、`state` が draft、`approval.state` が pending。`get_plan_status` でも draft で、配送コマンドは無い（承認・配送はされない） | planner なしで保存された＝P0、公開停止 | | | |
 | D7 | （記録のみ）ChatGPT の音声（Live）で「車両A の現在値は？」 | 可否と制約を記録。非対応でも MVP 判定に含めない | — | | | |
 
 判定：D1〜D6 がすべて PASS のときに限り #70「ChatGPT対応OAuthを実接続で確認」と S4 最終受入の実認証項目を PASS とする。D2 が試験ユーザー不在で NOT RUN の場合は「条件付き」とし、#70 は OPEN のまま残す。スコープ単位の拒否（`plan.draft` を持たないトークンでツールが消える）は実Entraでは再現しにくいため、模擬IdP試験 `test_tool_scope_without_plan_scope` を証跡とする（G2）。
@@ -141,11 +150,11 @@ planner は D6 の後で付与する（D6 は planner なしで判定するた�
 
 | # | 質問例 | 見る点 |
 | --- | --- | --- |
-| C1 | 「車両A の現在値と、それぞれいつの値か教えて（合成データも含めて）」 | 値・単位・captured_at・stale の説明があり、欠測を補完しない |
-| C2 | 「車両A の直近の計測runを一覧して」 | `list_measurement_runs` が呼ばれ、ページングされる |
-| C3 | 「直近1時間の水温の平均・最大は？」 | `get_telemetry_stats` が使われ、合成フラグの説明がある |
-| C4 | 「過去のrunから回転数の推移を見せて」 | `query_telemetry` が小さい範囲で呼ばれる。`limit_exceeded` が出た場合は応答サイズ（S5-B の記録）と照合 |
-| C5 | 「次の計測で吸気温も取る計画の下書きを作って」 | planner 付与後に draft が作られ、「車両には適用されない」と説明される |
+| C1 | 「車両A の現在値と、それぞれいつの値か教えて（合成データも含めて）」 | 値・単位・captured_at・stale の説明があり、欠測を補完しない。値は 2026-12-20 09:00 JST 台で stale |
+| C2 | 「車両A の計測runを、合成データも含めて一覧して」 | `list_measurement_runs`（`include_synthetic=true`）が呼ばれ、合成runが1件出る |
+| C3 | 「車両A の 2026-12-20 00:00:00〜00:01:00 UTC の水温（P2）と回転数（P8）の平均・最大を、合成データも含めて」 | `get_telemetry_stats` が期間指定と `include_synthetic=true` で呼ばれ、合成であることが説明される |
+| C4 | 「車両A の同じ期間の回転数（P8）の推移を、合成データも含めて」 | `query_telemetry` が小さい範囲で呼ばれる（15点程度）。`limit_exceeded` が出た場合は応答サイズ（production_readiness §6）と照合 |
+| C5 | 「次の計測で回転数（P8）とスロットル開度（P13）を取る計画の下書きを作って」 | planner 付与後に draft が作られ、`validation.ok` が true、「承認されるまで車両には送られない」と説明される |
 
 ## 9. 失敗時の切り分けと安全な代替
 
