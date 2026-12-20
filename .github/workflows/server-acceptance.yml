@@ -190,6 +190,10 @@ jobs:
           MCP_JWT_SIGNING_KEY=ci-only-signing-key-0123456789abcdefghij
           MCP_STORAGE_ENCRYPTION_KEY=ci-only-storage-key-0123456789abcdefghij
           READ_CURSOR_SECRET=ci-only-read-cursor-secret-0123456789abcdef
+          ROMLOGGER_ENROLLMENT_SECRET=ci-only-enrollment-secret-0123456789abcdef
+          # The host curl reaches api-v1 through the Docker bridge gateway (stand-in TLS proxy).
+          ROMLOGGER_TRUSTED_PROXIES=172.16.0.0/12
+          ROMLOGGER_ENROLLMENT_ALLOW_HTTP=true
           # Present on purpose: must not reach any container.
           INGEST_TOKEN=ci_only_legacy_ingest
           MCP_TOKEN=ci_only_legacy_mcp
@@ -232,10 +236,11 @@ jobs:
           for bad in INGEST_TOKEN AGENT_TOKEN MCP_TOKEN POSTGRES_PASSWORD ROMLOGGER_APP_DB_PASSWORD ROMLOGGER_MCP_DB_PASSWORD MCP_ENTRA_CLIENT_SECRET MCP_JWT_SIGNING_KEY MCP_STORAGE_ENCRYPTION_KEY READ_CURSOR_SECRET; do
             case " $api " in *" $bad "*) echo "api-v1 has $bad" >&2; exit 1;; esac
           done
-          for bad in INGEST_TOKEN AGENT_TOKEN MCP_TOKEN POSTGRES_PASSWORD ROMLOGGER_APP_DB_PASSWORD ROMLOGGER_MCP_DB_PASSWORD ROMLOGGER_ENABLE_COMMAND_CLAIM; do
+          for bad in INGEST_TOKEN AGENT_TOKEN MCP_TOKEN POSTGRES_PASSWORD ROMLOGGER_APP_DB_PASSWORD ROMLOGGER_MCP_DB_PASSWORD ROMLOGGER_ENABLE_COMMAND_CLAIM ROMLOGGER_ENROLLMENT_SECRET; do
             case " $mcp " in *" $bad "*) echo "product-mcp has $bad" >&2; exit 1;; esac
           done
           test "$($PROD exec -T api-v1 python -c 'import os;print(os.environ["ROMLOGGER_ENABLE_COMMAND_CLAIM"])')" = "false"
+          test "$($PROD exec -T api-v1 python -c 'import os;print(os.environ["ROMLOGGER_ENROLLMENT_ALLOW_HTTP"])')" = "false"
           who() { $PROD exec -T "$1" python -c 'import os,psycopg;print(psycopg.connect(os.environ["DATABASE_URL"]).execute("select current_user").fetchone()[0])'; }
           test "$(who api-v1)" = "romlogger_app"
           test "$(who product-mcp)" = "romlogger_mcp"
@@ -257,6 +262,26 @@ jobs:
             --vehicle-id "$(python3 -c 'import json;print(json.load(open("/tmp/device.json"))["vehicle_id"])')"
           rm -f /tmp/device.json
           $OPS mcp-admin add-subject --subject 'https://issuer.ci.invalid|ci-user' --actor ci
+      - name: Pairing enrollment (#101) - owner issues a code, api-v1 (app role) exchanges it
+        run: |
+          U=http://127.0.0.1:18083/api/agent/v1/enrollment/exchange
+          vid=$($OPS ops python -m product_v1.admin --vehicle-only --display-name 'Synthetic enrollment CI prod' | python3 -c 'import json,sys;print(json.load(sys.stdin)["vehicle_id"])')
+          code=$($OPS ops python -m product_v1.enrollment issue --vehicle-id "$vid" | python3 -c 'import json,sys;print(json.load(sys.stdin)["pairing_code"])')
+          echo "::add-mask::$code"
+          # Plain HTTP without a trusted proxy hop is refused (ALLOW_HTTP is hard-wired false).
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST $U -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}")" = "403"
+          curl -s -o /tmp/enroll.json -w '%{http_code}' -X POST $U -H 'X-Forwarded-Proto: https' \
+            -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}" > /tmp/enroll.code
+          test "$(cat /tmp/enroll.code)" = "201"
+          token=$(python3 -c 'import json;print(json.load(open("/tmp/enroll.json"))["device_token"])')
+          echo "::add-mask::$token"
+          RL_DEVICE_TOKEN="$token" python3 scripts/acceptance/synthetic_client.py --base-url http://127.0.0.1:18083 \
+            --device-id "$(python3 -c 'import json;print(json.load(open("/tmp/enroll.json"))["device_id"])')" \
+            --vehicle-id "$vid"
+          rm -f /tmp/enroll.json /tmp/enroll.code
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST $U -H 'X-Forwarded-Proto: https' -H 'Content-Type: application/json' -d "{\"code\":\"$code\"}")" = "400"
+          $OPS ops python -m product_v1.db_roles check
+          echo "enrollment via app role: PASS"
       - name: Encrypted backup (fail closed without key), decrypt-restore into a second DB, compare
         run: |
           command -v age || { sudo apt-get update -qq && sudo apt-get install -y -qq age; }

@@ -5,7 +5,9 @@ Three kinds of connection, one database:
 * **owner** (``DATABASE_URL`` of this command, migrations and admin CLIs) — owns the
   ``v1_`` tables. In the production Compose example this is the bootstrap role of the
   PostgreSQL container. It is never given to ``api-v1`` or ``product-mcp``.
-* **app** (``api-v1``) — device ingest, capabilities, command claim/report. No DDL,
+* **app** (``api-v1``) — device ingest, capabilities, command claim/report, and the
+  anonymous pairing-code exchange (#101: INSERT into ``v1_devices``, consume a code,
+  count attempts; residual risk in docs/ops/device_enrollment.md). No DDL,
   no DELETE/TRUNCATE, no write to plan approval or MCP grant tables, no PoC tables.
 * **mcp** (``product-mcp``) — read model + MCP grant lookup + plan *draft* insert.
   Cannot read ``v1_devices`` (device token hashes), cannot approve/issue plans,
@@ -61,7 +63,7 @@ R, RI = ("SELECT",), ("SELECT", "INSERT")
 POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "v1_alembic_version":       (R,   R),
     "v1_vehicles":              (R,   R),
-    "v1_devices":               (R,   ()),
+    "v1_devices":               (RI,  ()),   # RI: #101 exchange creates the device
     "v1_profile_revisions":     (RI,  R),
     "v1_runs":                  (RI,  R),
     "v1_segments":              (RI,  R),
@@ -83,6 +85,8 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "v1_mcp_role_grants":       ((),  R),
     "v1_mcp_vehicle_grants":    ((),  R),
     "v1_mcp_grant_audit":       ((),  ()),
+    "v1_enrollment_codes":      (R,   ()),   # #101; issue/revoke are owner CLI only
+    "v1_enrollment_attempts":   (RI,  ()),   # #101; pruning is owner CLI only (no DELETE)
 }
 # Column-level UPDATE per role kind: exactly the columns the runtime code updates
 # (product_v1/store.py, commands.py), plus LOCK_COLUMN where only a row lock is needed.
@@ -93,6 +97,8 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
         "v1_ingest_clock": ("last_seq",),
         "v1_device_status": ("reported_at", "received_at", "state"),
         "v1_command_requests": ("status", "lease_until", "updated_at"),
+        "v1_enrollment_codes": ("consumed_at", "device_id"),
+        "v1_enrollment_attempts": ("attempts",),
     },
     "mcp": {"v1_vehicles": LOCK_COLUMN},
 }
