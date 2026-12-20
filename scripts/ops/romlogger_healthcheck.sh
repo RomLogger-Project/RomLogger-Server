@@ -33,7 +33,9 @@ done
 
 # Newest backup must be younger than 26 hours when BACKUP_DIR is given.
 if [ -n "${BACKUP_DIR:-}" ]; then
-  newest="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name 'romlogger_*.dump*' -mmin -1560 | head -1)"
+  # Completed generations only (never *.partial left by a failed run).
+  newest="$(find "$BACKUP_DIR" -maxdepth 1 -type f \( -name 'romlogger_*.dump' -o -name 'romlogger_*.dump.age' \) \
+    -mmin -1560 | head -1)"
   [ -n "$newest" ] || alert "no backup newer than 26h in BACKUP_DIR"
 fi
 

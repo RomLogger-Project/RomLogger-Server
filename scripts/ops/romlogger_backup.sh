@@ -23,9 +23,10 @@ case "$KEEP" in ''|*[!0-9]*) echo "KEEP must be a positive integer" >&2; exit 2;
 
 compose=(docker compose -f "$ROMLOGGER_DIR/compose.production.yaml" --env-file "$ROMLOGGER_DIR/.env.production")
 mkdir -p "$BACKUP_DIR"
-ts="$(date -u +%Y%m%dT%H%M%SZ)"
+ts="$(date -u +%Y%m%dT%H%M%S.%NZ)"   # nanoseconds: two runs never share a name
 partial="$BACKUP_DIR/.romlogger_${ts}.dump.partial"
-trap 'rm -f "$partial"' EXIT
+final=""
+trap 'rm -f "$partial" ${final:+"$final.partial"}' EXIT
 
 "${compose[@]}" exec -T db pg_dump -U romlogger -d romlogger --format=custom > "$partial"
 [ -s "$partial" ] || { echo "backup is empty" >&2; exit 1; }
@@ -33,12 +34,16 @@ trap 'rm -f "$partial"' EXIT
 
 if [ -n "${AGE_RECIPIENT:-}" ]; then
   final="$BACKUP_DIR/romlogger_${ts}.dump.age"
-  age -r "$AGE_RECIPIENT" -o "$final.partial" "$partial"
-  mv "$final.partial" "$final"
+  src="$final.partial"
+  age -r "$AGE_RECIPIENT" -o "$src" "$partial"
 else
   final="$BACKUP_DIR/romlogger_${ts}.dump"
-  mv "$partial" "$final"
+  src="$partial"
 fi
+# Never overwrite an existing generation (mv -n), and fail loudly if the name was taken.
+[ ! -e "$final" ] || { echo "refusing to overwrite $(basename "$final")" >&2; exit 1; }
+mv -n "$src" "$final"
+[ ! -e "$src" ] || { echo "refusing to overwrite $(basename "$final")" >&2; exit 1; }
 echo "backup ok: $(basename "$final") $(stat -c %s "$final") bytes"
 
 # Prune older generations created by this script (newest KEEP are kept).

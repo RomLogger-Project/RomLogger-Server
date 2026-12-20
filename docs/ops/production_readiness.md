@@ -75,20 +75,22 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 | ロール | 用途 | 主な権限 | できないこと |
 | --- | --- | --- | --- |
 | `romlogger`（owner） | migration、管理CLI、バックアップ | `v1_` 表の所有者（コンテナ初期化ロール） | — |
-| `romlogger_app` | `api-v1` | 取込表の SELECT/INSERT（`v1_segments`・`v1_ingest_clock`・`v1_device_status` は UPDATE も）、`v1_command_requests` の UPDATE、報告・照合の INSERT、計画表は SELECT のみ、`v1_devices` は SELECT のみ | DDL、DELETE/TRUNCATE、承認・配送発行（`v1_plan_decisions`/`v1_approval_scopes`/`v1_tasks` の書込み、`v1_command_requests` の INSERT）、MCP付与表、PoC 表 |
+| `romlogger_app` | `api-v1` | 取込表の SELECT/INSERT、UPDATE はコードが更新する列だけ（`v1_segments.profile_revision_id`、`v1_ingest_clock.last_seq`、`v1_device_status` の `reported_at`/`received_at`/`state`、`v1_command_requests` の `status`/`lease_until`/`updated_at`）、報告・照合の INSERT、計画表は SELECT のみ、`v1_devices` は SELECT のみ | DDL、DELETE/TRUNCATE、承認・配送発行（`v1_plan_decisions`/`v1_approval_scopes`/`v1_tasks` の書込み、`v1_command_requests` の INSERT）、MCP付与表、PoC 表 |
 | `romlogger_mcp` | `product-mcp` | 参照層の表と MCP 付与表の SELECT、計画 draft（`v1_measurement_plans`/`v1_plan_revisions`/`v1_tasks`）の INSERT | **`v1_devices`（端末トークンハッシュ）の読取り**、付与表・監査表の書込み、承認・配送、取込表の書込み、DDL、PoC 表 |
 
+- UPDATE は表単位では付与せず、すべて列単位（`POLICY` と `COLUMN_UPDATE`）。
+- パスワードはクライアント側で SCRAM-SHA-256 の検証子に変換してから `ALTER ROLE … PASSWORD` に渡す。平文はサーバーに送られないため、`log_statement` の設定にかかわらずサーバーログに平文は残らない（受入試験で、送信文に平文が無く `pg_authid` が SCRAM 検証子であることを確認）。
 - どちらの実行ロールも `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`、他ロールへの所属なし、`public` スキーマへの CREATE なし。
 - `apply` は1トランザクションで「全権限 REVOKE → 方針どおり GRANT」。**方針に無い `v1_` 表があれば何も変えずに失敗**する（新しい migration を足したら `POLICY` の更新が必要、fail closed）。`check` は実際の権限と方針の差（過不足・属性・所属）を報告し、差があれば exit 1。
 - 新しい migration の手順：`POLICY` を更新したコードで `up -d --build`（`db-setup` が migrate→apply を続けて実行）。
-- 検証：`tests/acceptance/test_acceptance_s5_db_roles.py`（ローカル PG16 で 6件 PASS）。app ロールで合成端末の取込→承認済み計画の claim→report、mcp ロールで参照・付与照会・draft 作成が通り、上表の「できないこと」がすべて `InsufficientPrivilege` で拒否されること、冪等性、未分類表・権限ドリフトの検出、バックアップ→別DB復元→`apply` で app ロールが復元データを扱えることを確認。
+- 検証：`tests/acceptance/test_acceptance_s5_db_roles.py`（ローカル PG16 で 7件 PASS）。app ロールで合成端末の取込→承認済み計画の claim→report、mcp ロールで参照・付与照会・draft 作成が通り、上表の「できないこと」がすべて `InsufficientPrivilege` で拒否されること、冪等性、未分類表・権限ドリフトの検出、バックアップ→別DB復元→`apply` で app ロールが復元データを扱えることを確認。
 
 ### 4.1 残余リスク（公開前にオーナー確認）
 
 1. **行ロックのための列 UPDATE**：`SELECT … FOR UPDATE` には対象表の少なくとも1列の UPDATE 権限が必要なため、両実行ロールに `v1_vehicles.created_at` だけの UPDATE を付与している。侵害時に車両の作成時刻を書き換えられる（表示名・ID は不可）。
 2. **owner がスーパーユーザー**：公式 postgres イメージの初期化ロールをそのまま owner にしている。owner の URL は `db-setup`／`ops`／`mcp-admin` と `.env.production` にのみ存在。owner を非スーパーユーザーに分ける運用は個人規模では過剰と判断し見送り。
-3. **ロールのパスワード設定文**：`ALTER ROLE … PASSWORD` はサーバー側の文ログ（`log_statement=all` 等）を有効にすると記録されうる。既定設定では記録されない。文ログを有効にしない。
-4. **app ロールは承認済みかどうかに関わらず `v1_command_requests` の状態を UPDATE できる**（claim/report に必要）。新規の指示は作れず、配送は claim 系フラグ（本番は false 固定）でも止まる。
+3. **ロールのパスワード設定文**：平文は送らず SCRAM 検証子を送る（上記）。ただし検証子自体もオフライン総当たりの対象になりうるため、`log_statement=ddl/all` は常用しない。パスワードは 24 文字以上の乱数（`token_urlsafe(48)` 推奨）。
+4. **app ロールは `v1_command_requests` の `status`/`lease_until`/`updated_at` を UPDATE できる**（claim/report に必要な列のみ。宛先端末・内容・期限・action は変更不可）。新規の指示は作れず、配送は claim 系フラグ（本番は false 固定）でも止まる。
 5. **app ロールは全車両の取込表へ書ける**：車両境界はアプリの端末認証（`DEVICE_SCOPE`）で守る。行レベルセキュリティは導入しない（複雑化を避ける判断）。
 
 ## 5. 公開前チェックリスト
@@ -135,7 +137,7 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 
 1. db コンテナ内の `pg_dump -Fc`（サーバーと同じ PG16 クライアント）を `.partial` に書き出し、
 2. `pg_restore --list` で読めることを確認、
-3. `AGE_RECIPIENT`（age の公開鍵）が設定されていれば暗号化して平文を削除、
+3. `AGE_RECIPIENT`（age の公開鍵）が設定されていれば暗号化して平文を削除し、確定名へ移動（ファイル名にナノ秒を含め、`mv -n` で既存の世代は上書きせず失敗。失敗時は暗号化途中のものも含め `.partial` を削除）、
 4. 成功した場合だけ、このスクリプトが作った `romlogger_*.dump[.age]` を新しい順に `KEEP`（既定7）世代残して削除。
 
 ```bash
@@ -181,7 +183,7 @@ $P --profile ops run --rm -e DATABASE_URL=postgresql://romlogger:<pw>@db:5432/ro
 
 ## 9. 稼働・ディスク監視
 
-`scripts/ops/romlogger_healthcheck.sh`：`api-v1 /health`、`product-mcp /healthz`（DB・付与表到達）、`pg_isready`、各コンテナが running、ディスク使用率（既定 80% で警告）、`BACKUP_DIR` 指定時は 26 時間以内のバックアップ有無。異常時は `ALERT:` 行と exit 1。
+`scripts/ops/romlogger_healthcheck.sh`：`api-v1 /health`、`product-mcp /healthz`（DB・付与表到達）、`pg_isready`、各コンテナが running、ディスク使用率（既定 80% で警告）、`BACKUP_DIR` 指定時は 26 時間以内の**完成した**バックアップ（`romlogger_*.dump`／`romlogger_*.dump.age`、`.partial` は数えない）の有無。異常時は `ALERT:` 行と exit 1。
 
 ```bash
 # /etc/systemd/system/romlogger-health.service
