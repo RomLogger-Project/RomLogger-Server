@@ -85,9 +85,19 @@ class MockDevice:
         assert r.status_code == 201, r.text
         return pid
 
-    def send(self, profile_id, param_ids):
+    def profile(self, param_ids):
+        """Register a plain profile (e.g. the configuration in use before a plan)."""
+        pid = str(uuid4())
+        r = self.c.put(f"{URL}/profile-revisions/{pid}", headers=self.h, json=self.body(
+            profile_revision_id=pid, logger_definition_fingerprint="synthetic-def",
+            parameters=[{"parameter_id": p, "name": "Synthetic " + p, "unit": "u"}
+                        for p in param_ids]))
+        assert r.status_code == 201, r.text
+        return pid
+
+    def send(self, profile_id, param_ids, captured_at=None):
         rec = {"kind": "observation", "record_id": str(uuid4()), "segment_id": str(uuid4()),
-               "sequence": 0, "captured_at": datetime.now(UTC).isoformat(),
+               "sequence": 0, "captured_at": (captured_at or datetime.now(UTC)).isoformat(),
                "source_kind": "synthetic", "profile_revision_id": profile_id,
                "values": [{"parameter_id": p, "value": 1.0} for p in param_ids]}
         r = self.c.post(f"{URL}/telemetry/batches", headers=self.h, json=self.body(
@@ -373,3 +383,83 @@ def test_queued_suspend_on_active_task_blocks_approval_and_stays_deliverable(env
     dev.current_plan = d["plan_revision_id"]
     dev.reconcile(last_command_id=str(suspend))
     assert dev.claim()["command"]["command_id"] == str(cmd)
+
+
+def _applied(env, params=("P8", "P13"), observed=None):
+    """Plan delivered to the mock device and reported applied. Returns (draft, cid, profile)."""
+    dev = env["dev"]
+    d, cmd = approved_plan(env, params=params, issue_to=dev)
+    dev.reconcile()
+    lease = dev.claim()["command"]
+    cid = cmd["command_id"]
+    prof = observed or dev.apply(lease["measurement_plan"])
+    for state in ("received", "applying"):
+        assert dev.report(cid, state).status_code == 200
+    assert dev.report(cid, "applied_unverified", observed_profile_revision_id=prof).status_code == 200
+    return d, cid, prof
+
+
+def quality(env, d):
+    return status(env, d)["commands"][0]["stages"]["quality"]
+
+
+def test_quality_ignores_late_pre_apply_data_and_counts_only_post_apply_plan_profile(env):
+    """PR #88 review P1: late resends of pre-apply data must not make a plan 'observed'."""
+    dev = env["dev"]
+    old = dev.profile(["P8", "P13"])            # configuration in use before the plan
+    before = datetime.now(UTC) - timedelta(minutes=5)
+    d, cid, prof = _applied(env)
+    # (1) unACKed log of the OLD profile resent after the applied report
+    dev.send(old, ["P8", "P13"], captured_at=before)
+    dev.send(old, ["P8", "P13"])                # even with a recent device timestamp
+    assert quality(env, d)["state"] == "awaiting_observations"
+    # (2) data of the plan's profile captured BEFORE the applied report, arriving late
+    dev.send(prof, ["P8", "P13"], captured_at=before)
+    q = quality(env, d)
+    assert q["state"] == "awaiting_observations" and q["missing_parameter_ids"] == ["P8", "P13"]
+    # (3) genuine post-apply observation of the plan's profile
+    dev.send(prof, ["P8", "P13"], captured_at=datetime.now(UTC) + timedelta(seconds=1))
+    q = quality(env, d)
+    assert q["state"] == "observed" and q["missing_parameter_ids"] == []
+    assert q["observed_profile_revision_id"] == prof
+    # Synthetic delivery test data is reported as synthetic, never as measured data.
+    assert q["synthetic"] is True and q["source_kinds"] == ["synthetic"]
+
+
+def test_quality_with_reused_profile_needs_capture_after_report(env):
+    dev = env["dev"]
+    old = dev.profile(["P8", "P13"])
+    before = datetime.now(UTC) - timedelta(minutes=5)
+    d, cid, _ = _applied(env, observed=old)     # device reports it kept an existing profile
+    dev.send(old, ["P8", "P13"], captured_at=before)
+    assert quality(env, d)["state"] == "awaiting_observations"
+    dev.send(old, ["P8", "P13"], captured_at=datetime.now(UTC) + timedelta(seconds=1))
+    assert quality(env, d)["state"] == "observed"
+
+
+def test_quality_unverifiable_when_profile_lacks_planned_items_or_other_vehicle(env):
+    dev = env["dev"]
+    partial = dev.profile(["P8"])               # P13 not in the reported profile
+    d, cid, _ = _applied(env, observed=partial)
+    dev.send(partial, ["P8"], captured_at=datetime.now(UTC) + timedelta(seconds=1))
+    q = quality(env, d)
+    assert q == {"state": "unverifiable", "reason": "observed_profile_lacks_planned_parameters",
+                 "missing_parameter_ids": ["P13"]}
+    # Observations of the same parameters from another vehicle never count.
+    other_vehicle = uuid4()
+    with store.connect() as db:
+        db.execute("INSERT INTO v1_vehicles(vehicle_id,display_name) VALUES (%s,%s)",
+                   (other_vehicle, "Synthetic vehicle S3C other"))
+    other = make_device(env["client"], other_vehicle)
+    op = other.profile(["P8", "P13"])
+    other.send(op, ["P8", "P13"], captured_at=datetime.now(UTC) + timedelta(seconds=1))
+    assert quality(env, d)["state"] == "unverifiable"
+
+
+def test_cancelled_before_lease_is_not_delivered(env):
+    """PR #88 review P2: queued -> cancelled without a lease or report is not 'delivered'."""
+    dev = env["dev"]
+    d, cmd = approved_plan(env, issue_to=dev)
+    approval.revoke_approval(env["who"]("approver"), d["plan_revision_id"])
+    c = status(env, d)["commands"][0]
+    assert c["status"] == "cancelled" and c["stages"]["delivery"] == "not_delivered"

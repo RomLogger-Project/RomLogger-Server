@@ -2,6 +2,13 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [PR88-review] 最終統合レビュー対応（2026-12-20）
+
+### Fixed
+- P1 計測計画 `quality`：命令の車両・端末、適用報告の observed profile（計画項目をすべて含む）、適用報告後の受信かつ端末時計で報告後の取得、をすべて満たす観測だけで判定。旧profile・適用前取得の後着再送で `observed` にならない。判定不能は `unverifiable`。`source_kinds`／`synthetic` を付与
+- P2 `get_plan_status`：未リース・未報告で取消/失効した命令は `delivery=not_delivered`
+- P2 `get_vehicle_status`：Server 時刻より未来の `captured_at` は `stale=true`・`future_timestamp=true`（原本は不変）
+
 ## [S3B-70] 認証付き製品MCPの付与表（2026-12-20、Draft PR／未マージ）
 
 ### Added

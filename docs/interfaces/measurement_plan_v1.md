@@ -31,7 +31,7 @@
 | `accepted` | `pending` / `approved` | 人の明示承認（`v1_plan_decisions`） |
 | `delivery` | `pending`（queued）/ `leased` / `delivered` | Server の配送リース |
 | `application` | `not_started` / `received` / `applying` / `applied_unverified` / `verified` / `failed` / `rejected` / `expired` / `cancelled` / `unknown` | 端末 report（端末の主張） |
-| `quality` | `not_applicable` / `unverifiable` / `awaiting_observations` / `observed` | **Server が受信した観測**から独立に判定（適用報告以降に同端末から計画項目の値が届いたか。値そのものは返さない） |
+| `quality` | `not_applicable` / `unverifiable` / `awaiting_observations` / `observed` | **Server が受信した観測**から独立に判定。数えるのは、(1) 命令と同じ車両・端末、(2) 適用報告の `observed_profile_revision_id`（同端末・同車両に登録済みで計画項目をすべて含む）の観測、(3) 適用報告の受信以降に Server が受信、(4) 端末時計で適用報告の `reported_at` 以降に取得、をすべて満たす観測だけ（PR #88 レビュー P1）。旧profileや適用前取得の後着再送は数えない。報告profileが計画項目を含まない（GNSS/IMU 子profile等）・profile不明は `unverifiable`。結果に `source_kinds`／`synthetic` を付け、合成を実測扱いしない。値そのものは返さない |
 
 ## 2. 公開関数（MCP 境界、共有契約 §4）
 
@@ -82,6 +82,7 @@ python -m product_v1.measurement.cli --operator NAME simulated-device --device-i
 
 - 実車への動的適用（独立安全条件・受入が必要。値を許す設定自体が無い）。
 - Android の表示 preset 遠隔変更: 既存 wire v1 に表示設定の概念がないため今回は扱わない（Issue 候補: 「Android 表示 preset の Server 配信契約」。計測計画 payload とは独立させる）。Android repo は未変更。
+- `delivery` は lease または report の証跡があるときだけ `delivered`。queued のまま取消/失効したものは `not_delivered`（PR #88 レビュー P2）。
 - 参照（S2）との接続は統合後。現状 `quality` は `v1_values` を直接見る診断実装。
 - MCP ツール化は S3-B（`list_plannable_parameters` / `submit_plan_draft` / `get_plan_status` の薄い adapter）。
 - 残課題（P2、統括了承済み）: lease の `content_hash` は Server 側正規化（`store.digest`）の値で、Agent が独自に再計算する前提ではない／CLI `--operator` は自己申告（DB アクセス権＝管理者の信頼境界）／`simulated` は管理者ラベル／reconcile の `server_expected_plan_revision_id` は承認済み計画を示し端末の実適用とは別。

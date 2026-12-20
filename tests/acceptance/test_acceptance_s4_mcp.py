@@ -169,7 +169,12 @@ def test_s4_final_end_to_end_through_mcp(stack, api, monkeypatch, caplog):
             assert dev.report(issued["command_id"], state).status_code == 200
         assert dev.report(issued["command_id"], "applied_unverified",
                           observed_profile_revision_id=dev.profiles["ecu"]).status_code == 200
+        # Pre-apply data resent late never counts (PR #88 review P1); post-apply capture does.
         assert dev.send(dev.ecu_records(2, start=start + timedelta(seconds=60))).status_code == 200
+        pre = call("get_plan_status", {"vehicle_id": V, "plan_revision_id": plan})
+        assert pre["commands"][0]["stages"]["quality"]["state"] == "awaiting_observations"
+        after = datetime.now(timezone.utc) + timedelta(seconds=1)
+        assert dev.send(dev.ecu_records(2, start=after)).status_code == 200
     status = call("get_plan_status", {"vehicle_id": V, "plan_revision_id": plan})
     stages = status["commands"][0]["stages"]
     assert (status["approval"]["state"], stages["delivery"], stages["application"],

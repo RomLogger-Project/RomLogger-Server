@@ -467,6 +467,11 @@ NOTE_SEPARATE_OBSERVATIONS = (
     "compare record_id/captured_at before treating them as simultaneous")
 NOTE_SYNTHETIC_EXCLUDED = "synthetic observations are excluded (include_synthetic=false)"
 NOTE_PARAMETERS_TRUNCATED = "parameter list truncated to 50 parameters"
+NOTE_FUTURE_TIMESTAMP = (
+    "some latest values have captured_at in the future relative to the Server clock "
+    "(device clock skew suspected); they are marked stale and future_timestamp=true")
+# Tolerated device-ahead skew before a captured_at counts as "future" (PR #88 review P2).
+FUTURE_SKEW_SECONDS = 2.0
 RESPONSE_HEADROOM = 16 * 1024
 
 
@@ -474,14 +479,17 @@ def latest_cell(hit: dict | None, now: datetime, stale_after: float) -> dict:
     if hit is None:
         return {**value_cell(None, None, "no_data"), "source_kind": None, "sensor_kind": None,
                 "synthetic": None, "captured_at": None, "received_at": None, "age_seconds": None,
-                "stale": True, "stale_after_seconds": stale_after, "record_id": None,
-                "run_id": None, "segment_id": None, "profile_revision_id": None, "sequence": None}
+                "stale": True, "stale_after_seconds": stale_after, "future_timestamp": False,
+                "record_id": None, "run_id": None, "segment_id": None, "profile_revision_id": None, "sequence": None}
     age = (now - hit["captured_at"]).total_seconds()
+    # A captured_at ahead of the Server clock is never "fresh": the device clock
+    # may be wrong. The stored original is not modified or discarded.
+    future = age < -FUTURE_SKEW_SECONDS
     return {**value_cell(hit["value"], hit["unit"]),
             **provenance(hit["source_kind"], hit["sensor_kind"]),
             "captured_at": iso(hit["captured_at"]), "received_at": iso(hit["received_at"]),
-            "age_seconds": round(age, 3), "stale": age > stale_after,
-            "stale_after_seconds": stale_after, "record_id": str(hit["record_id"]),
+            "age_seconds": round(age, 3), "stale": future or age > stale_after,
+            "stale_after_seconds": stale_after, "future_timestamp": future, "record_id": str(hit["record_id"]),
             "run_id": str(hit["run_id"]), "segment_id": str(hit["segment_id"]),
             "profile_revision_id": str(hit["profile_revision_id"]), "sequence": hit["sequence"]}
 
