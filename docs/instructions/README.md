@@ -26,3 +26,4 @@ Claude Code / Codex 等に渡す実装・研究指示書をこのディレクト
 | [S5 本番配備準備](2026-12-20_S5_production_readiness.md) | #70 / #72 | 本番準備・実認証準備 |
 | [端末簡易ペアリング](2026-12-20_pairing_enrollment.md) | #101 | 実装・契約照合 |
 | [専用本番VPS構築（公開前）](2026-12-20_PROD_vps_deployment.md) | #70 / #72 / #101 / #91 | VPS非公開構築・受入・引継ぎ |
+| [本番MCP：ChatGPT / Claude共通接続](2026-12-20_PROD_mcp_multi_client.md) | #70 / #72 | VPS構築追補・認証設定 |
