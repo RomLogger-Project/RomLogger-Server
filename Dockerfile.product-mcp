@@ -1,0 +1,16 @@
+# Authenticated product MCP (#70). Separate image: fastmcp 4.x / mcp 2.x never enter the
+# PoC or product-API image (requirements.txt keeps mcp<2).
+FROM python:3.12-slim
+WORKDIR /srv
+COPY product_mcp/requirements.txt product_mcp/requirements.txt
+RUN pip install --no-cache-dir -r product_mcp/requirements.txt
+# product_v1 provides Principal and the read model / plan service (no fastapi/alembic needed here).
+COPY product_v1 ./product_v1
+COPY product_mcp ./product_mcp
+RUN mkdir -p /data/mcp-store && chown 10001:10001 /data/mcp-store && chmod 700 /data/mcp-store
+ENV PYTHONUNBUFFERED=1 PYTHONPATH=/srv MCP_STORAGE_DIR=/data/mcp-store MCP_PORT=8090
+USER 10001
+EXPOSE 8090
+HEALTHCHECK --interval=15s --timeout=5s --retries=5 \
+  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/healthz',timeout=4).status==200 else 1)"
+CMD ["python", "-m", "product_mcp"]

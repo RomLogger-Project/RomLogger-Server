@@ -48,8 +48,9 @@ def load(kind: str) -> Backends:
         else:
             read = mock_backend.MockReadModel()
         plan_mod = _module("product_v1.measurement")
-        if plan_mod is not None and hasattr(plan_mod, "MockPlanService"):
-            plan, errors = plan_mod.MockPlanService(), errors + [plan_mod.PlanError]
+        plan_fx = _module("product_v1.measurement.fixtures") if plan_mod is not None else None
+        if plan_fx is not None and hasattr(plan_fx, "MockPlanService"):
+            plan, errors = plan_fx.MockPlanService(), errors + [plan_mod.PlanError]
         else:
             plan = mock_backend.MockPlanService()
         return Backends(read, plan, tuple(errors), True)

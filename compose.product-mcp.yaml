@@ -1,0 +1,36 @@
+# Opt-in authenticated product MCP overlay (#70, S3-B). Use together with the product-v1 overlay:
+#   docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d product-mcp
+# Loopback only. TLS terminates at the existing reverse proxy, which forwards
+# https://<public host>/ (incl. /.well-known/*, /authorize, /token, /register, /auth/callback, /mcp)
+# to 127.0.0.1:18090. Nothing here publishes a port to the internet or changes the PoC MCP.
+# Secrets come from .env (never commit it); see docs/ops/product_mcp.md for every variable.
+services:
+  product-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile.product-mcp
+    env_file: .env
+    environment:
+      MCP_AUTH_PROVIDER: ${MCP_AUTH_PROVIDER:-entra}
+      MCP_BACKEND: ${MCP_BACKEND:-product}
+      MCP_GRANTS: db
+      MCP_BASE_URL: ${MCP_BASE_URL:?Set MCP_BASE_URL (https public origin) in .env}
+      MCP_JWT_SIGNING_KEY: ${MCP_JWT_SIGNING_KEY:?Set MCP_JWT_SIGNING_KEY in .env}
+      MCP_STORAGE_ENCRYPTION_KEY: ${MCP_STORAGE_ENCRYPTION_KEY:?Set MCP_STORAGE_ENCRYPTION_KEY in .env}
+      READ_CURSOR_SECRET: ${READ_CURSOR_SECRET:?Set READ_CURSOR_SECRET (>=32 bytes) in .env}
+      MCP_STORAGE_DIR: /data/mcp-store
+    volumes:
+      - product_mcp_store:/data/mcp-store
+    ports:
+      - "127.0.0.1:18090:8090"
+    depends_on:
+      product-v1-migrate:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+volumes:
+  product_mcp_store:
