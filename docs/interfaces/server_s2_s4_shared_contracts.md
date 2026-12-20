@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 状態 | 2026-12-20 統括が固定（v0.2）。変更は統括経由のみ（`sprint/server-s2-s4` への PR で版を上げる） |
+| 状態 | 2026-12-20 統括が固定（v0.3）。変更は統括経由のみ（`sprint/server-s2-s4` への PR で版を上げる） |
 | 指示書 | [統括](../instructions/2026-12-20_S2-S4_parallel.md) / [S2](../instructions/2026-12-20_S2_read_model.md) / [S3-B](../instructions/2026-12-20_S3B_product_mcp.md) / [S3-C](../instructions/2026-12-20_S3C_measurement_delivery.md) / [S4](../instructions/2026-12-20_S4_release_acceptance.md) |
 | 基準 | main `acbdbf6`（#78/#80/#81 統合後） |
 | 上位 | [MCP IF](mcp.md)、[MCP詳細](../mcp_detailed_design.md)、[検索Schema](telemetry_query_v1.schema.json)、[wire v1 §4.5](server_agent_wire_v1.md) |
@@ -79,9 +79,9 @@
 
 | revision ID | 所有 | 内容（予定） |
 | --- | --- | --- |
-| `0005_read_indexes` | S2 | 参照用インデックスのみ（必要な場合）。不要なら作らない |
+| ~~`0005_read_indexes`~~ | S2 | **欠番**（S2が不要と判断、#82）。0006 は 0004 を直接 down_revision とする |
 | `0006_measurement_plans` | S3-C | 計画draft/承認/配送拡張に必要な追加表・列（既存表の破壊的変更なし） |
-| `0007_mcp_authz` | S3-B | MCP subject→roles/vehicle付与表、必要なら永続鍵メタデータ |
+| `0007_mcp_authz`（down_revision=`0006_measurement_plans`） | S3-B | MCP subject→roles/vehicle付与表、必要なら永続鍵メタデータ |
 
 - 子ブランチでは各自 `down_revision = "0004_sensor_observations"` で作り単独試験してよい。**統合時に統括が down_revision を 0004→0005→0006→0007 に繋ぎ替え**、`store.SCHEMA_VERSION` と head を検査する既存試験を更新する。子は `store.SCHEMA_VERSION` と既存 migration・既存試験の head 期待値を変更しない（統合で衝突するため）。ただし子ブランチ単独のCIを通すために必要なら、その変更を1コミットに分離しPR本文に明記する。
 
@@ -99,5 +99,6 @@
 
 | 日付 | 版 | 内容 |
 | --- | --- | --- |
+| 2026-12-20 | 0.3 | #82/#83/#84 統合後：0005 欠番、chain は 0004→0006→0007。S3-B は 0007 の down_revision を `0006_measurement_plans` に、`store.SCHEMA_VERSION` と head 期待値（2試験）を 0007 に更新してよい |
 | 2026-12-20 | 0.2 | S2要望：`list_parameters`／`list_measurement_runs` に任意引数 `include_synthetic=False` を追加（後方互換。合成のみのrun/項目は既定で除外、明示時のみ返す） |
 | 2026-12-20 | 0.1 | 初版。配置、Principal、参照6関数、計画提案境界、migration番号、共有ファイル所有 |
