@@ -80,7 +80,7 @@ def upgrade():
         ON v1_plan_decisions(plan_revision_id) WHERE decision = 'revoked'
     """)
     op.execute("""
-        CREATE FUNCTION v1_reject_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+        CREATE FUNCTION v1_mp_reject_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
           RAISE EXCEPTION 'immutable row in %', TG_TABLE_NAME
             USING ERRCODE = 'restrict_violation';
@@ -89,7 +89,7 @@ def upgrade():
     for table in ("v1_measurement_plans", "v1_plan_decisions"):
         op.execute(f"""
             CREATE TRIGGER {table}_immutable BEFORE UPDATE OR DELETE ON {table}
-            FOR EACH ROW EXECUTE FUNCTION v1_reject_mutation()
+            FOR EACH ROW EXECUTE FUNCTION v1_mp_reject_mutation()
         """)
     # A plan revision's identity and content never change after creation
     # (server_detailed_design: commands link to an immutable plan revision).

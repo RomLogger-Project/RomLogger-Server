@@ -315,3 +315,61 @@ def test_status_scope_and_unknown_ids(env):
     with pytest.raises(measurement.PlanError) as e:
         measurement.get_plan_status(env["who"]("reader"), env["vehicle"], "not-a-uuid")
     assert e.value.code == "invalid_argument"
+
+
+def test_queued_suspend_on_active_task_blocks_approval_and_stays_deliverable(env):
+    """Coordinator P1: approval must never silently strand a safety command."""
+    dev = env["dev"]
+    task, plan, scope, suspend = uuid4(), uuid4(), uuid4(), uuid4()
+    now = datetime.now(UTC)
+    with store.connect() as db:   # pre-existing (non-measurement) active task
+        db.execute("INSERT INTO v1_tasks(task_id,vehicle_id,state) VALUES (%s,%s,'active')",
+                   (task, env["vehicle"]))
+        db.execute("""INSERT INTO v1_plan_revisions(plan_revision_id,task_id,revision_number)
+            VALUES (%s,%s,1)""", (plan, task))
+        db.execute("""INSERT INTO v1_approval_scopes(approval_scope_id,task_id,vehicle_id,
+            approved_by,allowed_actions,starts_at,expires_at) VALUES (%s,%s,%s,'synthetic',%s,%s,%s)""",
+                   (scope, task, env["vehicle"], ["suspend_ai_changes"],
+                    now - timedelta(minutes=1), now + timedelta(minutes=30)))
+        db.execute("""INSERT INTO v1_command_requests(command_id,vehicle_id,device_id,task_id,
+            plan_revision_id,approval_scope_id,action,issued_at,expires_at)
+            VALUES (%s,%s,%s,%s,%s,%s,'suspend_ai_changes',%s,%s)""",
+                   (suspend, env["vehicle"], dev.device, task, plan, scope,
+                    now - timedelta(seconds=5), now + timedelta(minutes=20)))
+    d = measurement.create_plan_draft(env["who"]("planner"), env["vehicle"], "synthetic",
+                                      [{"parameter_id": "P8", "rate_hz": None}], None, 3600)
+    with pytest.raises(measurement.PlanError) as e:
+        approval.approve_plan(env["who"]("approver"), d["plan_revision_id"],
+                              d["content_hash"][:12])
+    assert e.value.code == "conflict"
+    assert e.value.details["commands"][0]["command_id"] == str(suspend)
+    with store.connect() as db:   # nothing changed: old task still active
+        assert db.execute("SELECT state FROM v1_tasks WHERE task_id=%s",
+                          (task,)).fetchone()["state"] == "active"
+    assert status(env, d)["state"] == "draft"
+    # The suspend command is still delivered and can be completed.
+    dev.current_plan = str(plan)
+    dev.reconcile()
+    got = dev.claim()
+    assert got["command"]["command_id"] == str(suspend)
+    for s in ("received", "applying", "applied_unverified", "verified"):
+        assert dev.report(str(suspend), s).status_code == 200
+    a = approval.approve_plan(env["who"]("approver"), d["plan_revision_id"],
+                              d["content_hash"][:12])
+    assert a["previous_plan_revision_id"] == str(plan)
+    # The new measurement scope keeps the suspend control available.
+    with store.connect() as db:
+        allowed = db.execute("SELECT allowed_actions FROM v1_approval_scopes "
+                             "WHERE approval_scope_id=%s", (a["approval_scope_id"],)
+                             ).fetchone()["allowed_actions"]
+        assert "suspend_ai_changes" in allowed
+        cmd = uuid4()
+        db.execute("""INSERT INTO v1_command_requests(command_id,vehicle_id,device_id,task_id,
+            plan_revision_id,approval_scope_id,action,issued_at,expires_at)
+            VALUES (%s,%s,%s,%s,%s,%s,'suspend_ai_changes',now()-interval '1 second',
+                    now()+interval '10 minutes')""",
+                   (cmd, env["vehicle"], dev.device, d["task_id"], d["plan_revision_id"],
+                    a["approval_scope_id"]))
+    dev.current_plan = d["plan_revision_id"]
+    dev.reconcile(last_command_id=str(suspend))
+    assert dev.claim()["command"]["command_id"] == str(cmd)

@@ -19,6 +19,12 @@ from .service import (_connect, _now, _uuid, LIMITS, _catalog, decisions, load_p
                       plan_state, validate_parameters)
 
 ACTION = "apply_measurement_plan"
+# A measurement approval must not take away the non-actuating safety controls
+# of the vehicle's active task (suspend_ai_changes; restore_basic_logging is
+# included for when it becomes deliverable). Delivery is still restricted by
+# commands.DELIVERABLE_ACTIONS / simulated-only gates.
+APPROVED_ACTIONS = [ACTION, "suspend_ai_changes", "restore_basic_logging"]
+OPEN_STATUSES = ["queued", "leased", "received", "applying", "applied_unverified", "unknown"]
 MIN_CONFIRM = 12
 APPROVAL_MAX_SECONDS = 24 * 3600
 COMMAND_MAX_SECONDS = 3600
@@ -91,6 +97,17 @@ def approve_plan(principal: Principal, plan_revision_id, confirm_hash: str,
             FROM v1_tasks t WHERE t.vehicle_id=%s AND t.state='active'
         """, (vid,)).fetchone()
         if previous:
+            pending = db.execute("""SELECT command_id, action, status FROM v1_command_requests
+                WHERE task_id=%s AND action<>%s AND status=ANY(%s)
+                ORDER BY issued_at, command_id""",
+                                 (previous["task_id"], ACTION, OPEN_STATUSES)).fetchall()
+            if pending:
+                # Never silently strand a safety command of the current task.
+                raise PlanError("conflict",
+                                "Active task has unresolved safety commands; resolve them first",
+                                {"commands": [{"command_id": str(r["command_id"]),
+                                               "action": r["action"], "status": r["status"]}
+                                              for r in pending]})
             # The previously active plan is superseded on the Server. Already
             # leased commands of it are invalidated as UNKNOWN by claim();
             # the device keeps its current configuration until it applies the new one.
@@ -102,7 +119,7 @@ def approve_plan(principal: Principal, plan_revision_id, confirm_hash: str,
         db.execute("""INSERT INTO v1_approval_scopes
             (approval_scope_id,task_id,vehicle_id,approved_by,allowed_actions,starts_at,expires_at)
             VALUES (%s,%s,%s,%s,%s,%s,%s)""",
-                   (scope_id, row["task_id"], vid, actor, [ACTION], now, expires))
+                   (scope_id, row["task_id"], vid, actor, APPROVED_ACTIONS, now, expires))
         db.execute("""INSERT INTO v1_plan_decisions
             (decision_id,plan_revision_id,decision,decided_by,approval_scope_id,content_hash,reason)
             VALUES (%s,%s,'approved',%s,%s,%s,%s)""",
