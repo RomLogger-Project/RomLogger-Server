@@ -2,6 +2,11 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [S3B-70] 認証付き製品MCPの付与表（2026-12-20、Draft PR／未マージ）
+
+### Added
+- `0007_mcp_authz`：`v1_mcp_subjects`／`v1_mcp_role_grants`／`v1_mcp_vehicle_grants`／`v1_mcp_grant_audit`（追加のみ、既存表・制約は不変）。down_revision=0006（共有契約 v0.3）
+- `store.SCHEMA_VERSION` と head 期待値を 0007 に更新（v0.3 で統括が許可）
 ## [S2-69] 製品DB参照層 MVP（2026-12-20、Draft PR／base=sprint/server-s2-s4、未マージ）
 
 ### Added

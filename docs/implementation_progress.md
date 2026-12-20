@@ -649,6 +649,12 @@ Agentは既存の未マージ[PR80](https://github.com/zawa356/RomRaider_agent/p
 - 試験（クラウドセッションのローカルPostgreSQL 16.15）：product v1 全72件PASS（既存48＋#68 23＋契約drift 1）、旧PoC `test_x270_supervisor.py` 9件PASS、pin済みJava Agent→FastAPI→PG16 E2E PASS。GitHub ActionsのURLはPR本文に記録
 - 未実施：Android実機・実GNSS/IMU測定、実車、Docker smoke（ローカルはDocker不可、CIで確認）。#69検索、#70認証MCPは対象外
 
+## 2026-12-20 — S3-B / #70 認証付き製品MCP（Draft PR、base=`sprint/server-s2-s4`、未マージ）
+
+- 指示書：`docs/instructions/2026-12-20_S3B_product_mcp.md`（統括 `2026-12-20_S2-S4_parallel.md`）、基準 `sprint/server-s2-s4` `b2c1e7a`（共有契約 v0.2）
+- 実装：`product_mcp/`（別プロセス、fastmcp 4.2.10 / mcp 2.4.0 pin、`requirements.txt` は不変）、`0007_mcp_authz`（付与表＋追記式監査）、管理CLI、`Dockerfile.product-mcp`、`compose.product-mcp.yaml`、`product-mcp-ci.yml`、[運用](ops/product_mcp.md)・[人間操作手順](ops/product_mcp_entra_chatgpt_setup.md)
+- 試験（ローカルPG16）：模擬OIDC IdPで DCR/PKCE S256/token/MCP、スコープ・役割・車両・無認証・改ざん・偽造・期限・refresh・再起動永続性・鍵ローテーション・付与変更の即時反映・DB障害時 fail closed。S2(#82)＋S3-C(#84)との試行統合で product v1 121件・product MCP 39件 PASS（詳細はPR本文）
+- 未実施：実Entra・ChatGPT実接続・Live音声・公開配備（人間操作待ち）。#70 は OPEN 維持
 ## 2026-12-20 — S3-C / #71 計測計画の作成・承認・模擬配送（Draft PR、base=`sprint/server-s2-s4`、未マージ）
 
 - 実装: `product_v1/measurement/`、migration `0006_measurement_plans`、claim/report 最小拡張。仕様は [計測計画 v1](interfaces/measurement_plan_v1.md)。
