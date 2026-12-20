@@ -2,7 +2,7 @@
 
 指示書: [docs/instructions/2026-12-20_S5_production_readiness.md](../instructions/2026-12-20_S5_production_readiness.md)
 main: `a38ec19`（S5指示書 #89 統合後）
-統合ブランチ: `sprint/server-s5-readiness`（暫定基準 = PR #88 HEAD `84ae580`。#88 の main マージ後に main を取り込み、固定SHAで要点を再確認する）
+統合ブランチ: `sprint/server-s5-readiness`（暫定基準 = PR #88 HEAD `84ae580` → 2026-12-20 `e21d459`（#88 レビュー修正、共有契約 v0.4）を取り込み済み。#88 の main マージ後に main を取り込み、固定SHAで要点を再確認する）
 統合ゲート: PR #88（`sprint/server-s2-s4` → main）レビュー待ち。S5での重複実装・別統合PRは作らない。
 
 状態の語: PASS（対象HEADで実行し成功）/ FAIL / NOT RUN / BLOCKED（外部要因・承認待ち）/ WIP / 暫定（#88 HEADで実施、最終main未確認）
@@ -26,6 +26,7 @@ main: `a38ec19`（S5指示書 #89 統合後）
 | 2026-12-20 | 統合ブランチ作成（#88 HEAD 起点、暫定）、本台帳追加 | `96601fe` | 文書のみ。#88 CI 全11 job 成功（#88 側記録） |
 | 2026-12-20 | #96 S5-D Issue番号追記 | `9f6d845` | NOT RUN（文書のみ） |
 | 2026-12-20 | #97 S5-C 統合（受入シート U0〜U4/D1〜D6、差異 G1〜G14、setup.md 管理者同意・mock車両登録、preflight試験） | `6644fa1` | tests/product_mcp 50 passed（S5-C、PG16）、CI 4 job 成功 @0689115 |
+| 2026-12-20 | sprint/server-s2-s4 `e21d459`（#88 レビュー P1/P2 修正、共有契約 v0.4）を取り込み | `02e96eb` | push CI で確認 |
 | 2026-12-20 | #98 S5-B 統合（compose.production.yaml、product-v1 env_file 廃止、db_roles owner/app/mcp、production_readiness.md、backup/healthcheck、CI production-compose）。独立レビュー P0/P1 なし、P2 4件（healthcheck の .partial 誤検知、ALTER ROLE PASSWORD のログ露出、command_requests 全列UPDATE、同秒backup上書き） | — | CI 10 check 成功 @d9dbd27 |
 | 2026-12-20 | #90 S5-D 統合（設計メモ・Issue案 D-1〜D-6、文書のみ） | `343e1d4` | NOT RUN（文書のみ） |
 
