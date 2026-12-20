@@ -1,0 +1,161 @@
+# Product-only production Compose example (S5-B). Standalone: do NOT combine with
+# compose.yaml — the PoC services (api / mcp / proxy / voice-demo) are not defined here
+# and therefore can never start from this file.
+#
+#   cp .env.production.example .env.production   # fill every CHANGE_ME, never commit it
+#   docker compose -f compose.production.yaml --env-file .env.production up -d --build
+#
+# * Every container receives an explicit variable allowlist (no env_file). PoC tokens,
+#   MCP keys and the Entra secret only reach the containers that need them.
+# * db publishes no port. api-v1 / product-mcp bind to loopback only; the TLS entry
+#   (any reverse proxy, run separately) forwards HTTPS to 127.0.0.1:18083 / :18090.
+# * db-setup runs once per `up`: migrations as the owner, then the least-privilege
+#   runtime roles (product_v1.db_roles). api-v1 and product-mcp never get the owner URL.
+# * Command claim and simulated plan delivery are hard-wired off (not overridable from
+#   .env). Container logs rotate via the json-file driver options below.
+# Passwords must be URL-safe ([A-Za-z0-9_-]) because they are embedded in DB URLs.
+# ROMLOGGER_TARGET_DB (shell variable, default romlogger) points only the owner-side
+# one-shots (db-setup / ops / mcp-admin) at another database of the same server, e.g. a
+# restore candidate, without typing the owner password on the command line.
+# api-v1 and product-mcp always use the database "romlogger".
+# Full procedure: docs/ops/production_readiness.md
+
+name: romlogger-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: romlogger
+      POSTGRES_USER: romlogger
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U romlogger -d romlogger"]
+      interval: 5s
+      retries: 12
+    logging: *logging
+    restart: unless-stopped
+
+  db-setup:
+    build: .
+    command: ["sh", "-c", "python -m product_v1.migrate upgrade && python -m product_v1.migrate check && python -m product_v1.db_roles apply"]
+    environment:
+      DATABASE_URL: postgresql://romlogger:${POSTGRES_PASSWORD:?}@db:5432/${ROMLOGGER_TARGET_DB:-romlogger}
+      ROMLOGGER_APP_DB_PASSWORD: ${ROMLOGGER_APP_DB_PASSWORD:?Set ROMLOGGER_APP_DB_PASSWORD in .env.production}
+      ROMLOGGER_MCP_DB_PASSWORD: ${ROMLOGGER_MCP_DB_PASSWORD:?Set ROMLOGGER_MCP_DB_PASSWORD in .env.production}
+    depends_on:
+      db:
+        condition: service_healthy
+    <<: *hardening
+    logging: *logging
+    restart: "no"
+
+  api-v1:
+    build: .
+    command: ["uvicorn", "product_v1.api:app", "--host", "0.0.0.0", "--port", "8003", "--no-server-header"]
+    environment:
+      DATABASE_URL: postgresql://romlogger_app:${ROMLOGGER_APP_DB_PASSWORD:?}@db:5432/romlogger
+      ROMLOGGER_ENABLE_COMMAND_CLAIM: "false"
+      ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY: "false"
+    ports:
+      - "127.0.0.1:18083:8003"
+    depends_on:
+      db-setup:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8003/health',timeout=4).status==200 else 1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    <<: *hardening
+    logging: *logging
+    restart: unless-stopped
+
+  product-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile.product-mcp
+    environment:
+      DATABASE_URL: postgresql://romlogger_mcp:${ROMLOGGER_MCP_DB_PASSWORD:?}@db:5432/romlogger
+      MCP_AUTH_PROVIDER: entra
+      MCP_BACKEND: product
+      MCP_GRANTS: db
+      MCP_ENTRA_TENANT_ID: ${MCP_ENTRA_TENANT_ID:?Set MCP_ENTRA_TENANT_ID in .env.production}
+      MCP_ENTRA_CLIENT_ID: ${MCP_ENTRA_CLIENT_ID:?Set MCP_ENTRA_CLIENT_ID in .env.production}
+      MCP_ENTRA_CLIENT_SECRET: ${MCP_ENTRA_CLIENT_SECRET:?Set MCP_ENTRA_CLIENT_SECRET in .env.production}
+      MCP_ENTRA_IDENTIFIER_URI: ${MCP_ENTRA_IDENTIFIER_URI:-}
+      MCP_BASE_URL: ${MCP_BASE_URL:?Set MCP_BASE_URL (https public origin) in .env.production}
+      MCP_ALLOWED_REDIRECTS: ${MCP_ALLOWED_REDIRECTS:-}
+      MCP_ACCESS_TOKEN_TTL: ${MCP_ACCESS_TOKEN_TTL:-3600}
+      MCP_CLIENT_REGISTRATION_TTL: ${MCP_CLIENT_REGISTRATION_TTL:-604800}
+      MCP_ENABLE_CIMD: ${MCP_ENABLE_CIMD:-false}
+      MCP_MAX_RESPONSE_BYTES: ${MCP_MAX_RESPONSE_BYTES:-1048576}
+      MCP_JWT_SIGNING_KEY: ${MCP_JWT_SIGNING_KEY:?Set MCP_JWT_SIGNING_KEY in .env.production}
+      MCP_STORAGE_ENCRYPTION_KEY: ${MCP_STORAGE_ENCRYPTION_KEY:?Set MCP_STORAGE_ENCRYPTION_KEY in .env.production}
+      READ_CURSOR_SECRET: ${READ_CURSOR_SECRET:?Set READ_CURSOR_SECRET (>=32 bytes) in .env.production}
+      MCP_STORAGE_DIR: /data/mcp-store
+    volumes:
+      - product_mcp_store:/data/mcp-store
+    ports:
+      - "127.0.0.1:18090:8090"
+    depends_on:
+      db-setup:
+        condition: service_completed_successfully
+    <<: *hardening
+    logging: *logging
+    restart: unless-stopped
+
+  # --- Operator one-shots (profile "ops"; never started by a plain `up`) -------------
+  # Owner connection for admin CLIs: device provisioning/rotation, plan approval,
+  # migrate check, db_roles check. Example:
+  #   docker compose -f compose.production.yaml --env-file .env.production --profile ops \
+  #     run --rm ops python -m product_v1.db_roles check
+  ops:
+    profiles: ["ops"]
+    build: .
+    command: ["python", "-m", "product_v1.migrate", "check"]
+    environment:
+      DATABASE_URL: postgresql://romlogger:${POSTGRES_PASSWORD:?}@db:5432/${ROMLOGGER_TARGET_DB:-romlogger}
+    depends_on:
+      db:
+        condition: service_healthy
+    <<: *hardening
+    logging: *logging
+    restart: "no"
+
+  # MCP grant administration (python -m product_mcp.admin ...) as the owner: the
+  # product-mcp runtime role can read grants but not change them.
+  mcp-admin:
+    profiles: ["ops"]
+    build:
+      context: .
+      dockerfile: Dockerfile.product-mcp
+    entrypoint: ["python", "-m", "product_mcp.admin"]
+    command: ["--help"]
+    environment:
+      DATABASE_URL: postgresql://romlogger:${POSTGRES_PASSWORD:?}@db:5432/${ROMLOGGER_TARGET_DB:-romlogger}
+    depends_on:
+      db:
+        condition: service_healthy
+    <<: *hardening
+    logging: *logging
+    restart: "no"
+
+volumes:
+  pgdata:
+  product_mcp_store:
