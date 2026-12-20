@@ -16,7 +16,10 @@ everything they hold on tables/sequences in ``public`` and re-grants the explici
 policy below. Run it after every ``product_v1.migrate upgrade``: a ``v1_`` table that
 the policy does not classify aborts ``apply`` (fail closed) instead of being silently
 left without, or with too many, privileges. ``check`` compares the live grants with
-the policy without changing anything (exit 1 on any difference).
+the policy without changing anything (exit 1 on any difference): role attributes and
+membership, table-level privileges, effective column privileges (SELECT/INSERT/UPDATE/
+REFERENCES on every column of every public table, so a stray per-column grant is caught)
+and sequence privileges.
 
 Passwords come only from ``ROMLOGGER_APP_DB_PASSWORD`` / ``ROMLOGGER_MCP_DB_PASSWORD``
 (URL-safe, 24+ characters) and are never printed. Output is JSON without secrets.
@@ -195,10 +198,7 @@ def apply(db, app_role: str, mcp_role: str) -> dict:
             db.execute(sql.SQL("GRANT UPDATE ({}) ON TABLE {} TO {}").format(
                 sql.SQL(", ").join(sql.Identifier(c) for c in cols), sql.Identifier(table), ident))
         for table in SEQUENCE_USE[kind]:
-            for (seq,) in db.execute("""SELECT pg_get_serial_sequence(quote_ident(%s), a.attname)
-                                        FROM pg_attribute a WHERE a.attrelid=%s::regclass AND a.attnum>0
-                                          AND pg_get_serial_sequence(quote_ident(%s), a.attname) IS NOT NULL""",
-                                     (table, table, table)).fetchall():
+            for seq in _serial_sequences(db, table):
                 db.execute(sql.SQL("GRANT USAGE ON SEQUENCE {} TO {}").format(sql.SQL(seq), ident))
     return {"status": "applied", "owner": owner, "database": dbname,
             "roles": {"app": app_role, "mcp": mcp_role}, "tables": len(POLICY)}
@@ -216,6 +216,45 @@ def inspect(db, role: str) -> dict:
         if privs:
             out[table] = privs
     return out
+
+
+COLUMN_PRIVS = ("SELECT", "INSERT", "UPDATE", "REFERENCES")
+
+
+def inspect_columns(db, role: str) -> set[tuple[str, str, str]]:
+    """(table, column, privilege) the role effectively holds on every public table column,
+    whether granted table-wide or per column."""
+    rows = db.execute("""SELECT c.relname, a.attname, p.priv
+                         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                         JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+                         CROSS JOIN unnest(%s::text[]) AS p(priv)
+                         WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')
+                           AND has_column_privilege(%s, c.oid, a.attnum, p.priv)""",
+                      (list(COLUMN_PRIVS), role)).fetchall()
+    return {(r[0], r[1], r[2]) for r in rows}
+
+
+def expected_columns(db, kind: str) -> set[tuple[str, str, str]]:
+    want = expected(kind)
+    rows = db.execute("""SELECT c.relname, a.attname FROM pg_class c
+                         JOIN pg_namespace n ON n.oid=c.relnamespace
+                         JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+                         WHERE n.nspname='public' AND c.relname = ANY(%s)""",
+                      (list(want),)).fetchall()
+    out = set()
+    for table, col in rows:
+        for priv in COLUMN_PRIVS:
+            if priv in want[table] or (priv == "UPDATE" and col in COLUMN_UPDATE[kind].get(table, ())):
+                out.add((table, col, priv))
+    return out
+
+
+def _serial_sequences(db, table: str) -> list[str]:
+    rows = db.execute("""SELECT pg_get_serial_sequence(quote_ident(%s), a.attname)
+                         FROM pg_attribute a WHERE a.attrelid=%s::regclass AND a.attnum>0
+                           AND pg_get_serial_sequence(quote_ident(%s), a.attname) IS NOT NULL""",
+                      (table, table, table)).fetchall()
+    return [r[0] for r in rows]
 
 
 def check(db, app_role: str, mcp_role: str) -> dict:
@@ -242,17 +281,28 @@ def check(db, app_role: str, mcp_role: str) -> dict:
             have, need = live.get(table, set()), want.get(table, set())
             if have != need:
                 problems.append(f"{kind}: {table} has {sorted(have)}, policy {sorted(need)}")
-        for table, cols in COLUMN_UPDATE[kind].items():
-            for col in cols:
-                if not db.execute("SELECT has_column_privilege(%s,%s,%s,'UPDATE')",
-                                  (role, table, col)).fetchone()[0]:
-                    problems.append(f"{kind}: missing UPDATE({col}) on {table}")
-            others = db.execute("""SELECT attname FROM pg_attribute WHERE attrelid=%s::regclass
-                                   AND attnum>0 AND NOT attisdropped AND NOT (attname = ANY(%s))
-                                   AND has_column_privilege(%s, attrelid, attnum, 'UPDATE')""",
-                                (table, list(cols), role)).fetchall()
-            if others:
-                problems.append(f"{kind}: extra column UPDATE on {table}: {[o[0] for o in others]}")
+        # Column level, every public table: catches column grants on tables the policy
+        # gives no table-level privilege for (e.g. SELECT(token_sha256) on v1_devices).
+        have_cols = inspect_columns(db, role)
+        want_cols = expected_columns(db, kind)
+        for item in sorted(have_cols - want_cols):
+            problems.append(f"{kind}: extra column privilege {item[2]}({item[1]}) on {item[0]}")
+        for item in sorted(want_cols - have_cols):
+            problems.append(f"{kind}: missing column privilege {item[2]}({item[1]}) on {item[0]}")
+        # Sequences: only USAGE on the serial sequences of SEQUENCE_USE[kind].
+        want_seq = {db.execute("SELECT %s::regclass::text", (seq,)).fetchone()[0]
+                    for t in SEQUENCE_USE[kind] for seq in _serial_sequences(db, t)}
+        for seq, priv in db.execute("""SELECT c.oid::regclass::text, p.priv
+                                       FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                                       CROSS JOIN unnest(ARRAY['USAGE','SELECT','UPDATE']) AS p(priv)
+                                       WHERE n.nspname='public' AND c.relkind='S'
+                                         AND has_sequence_privilege(%s, c.oid, p.priv)""",
+                                    (role,)).fetchall():
+            if not (priv == "USAGE" and seq in want_seq):
+                problems.append(f"{kind}: extra sequence privilege {priv} on {seq}")
+        for seq in sorted(want_seq):
+            if not db.execute("SELECT has_sequence_privilege(%s, %s, 'USAGE')", (role, seq)).fetchone()[0]:
+                problems.append(f"{kind}: missing USAGE on {seq}")
     return {"status": "ok" if not problems else "mismatch", "problems": problems}
 
 

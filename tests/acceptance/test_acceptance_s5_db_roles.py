@@ -102,6 +102,30 @@ def test_unclassified_table_fails_closed(roles):
     assert drift.returncode == 1 and "v1_records" in drift.stdout
 
 
+
+@pytest.mark.parametrize("grant, who, needle", [
+    ("GRANT SELECT (token_sha256) ON v1_devices TO {mcp}", "mcp", "SELECT(token_sha256) on v1_devices"),
+    ("GRANT UPDATE (state) ON v1_tasks TO {app}", "app", "UPDATE(state) on v1_tasks"),
+    ("GRANT INSERT (subject) ON v1_mcp_subjects TO {mcp}", "mcp", "INSERT(subject) on v1_mcp_subjects"),
+    ("GRANT UPDATE (action) ON v1_command_requests TO {app}", "app", "UPDATE(action) on v1_command_requests"),
+    ("GRANT SELECT (secret) ON samples TO {app}", "app", "SELECT(secret) on samples"),
+    ("GRANT USAGE ON SEQUENCE v1_mcp_grant_audit_audit_id_seq TO {mcp}", "mcp", "v1_mcp_grant_audit_audit_id_seq"),
+])
+def test_check_catches_stray_column_and_sequence_grants(roles, grant, who, needle):
+    """A per-column (or sequence) grant on a table the policy gives nothing for must not
+    pass check; apply removes it again."""
+    stmt = grant.format(app=sql.Identifier(roles["app"]).as_string(None),
+                        mcp=sql.Identifier(roles["mcp"]).as_string(None))
+    with psycopg.connect(roles["owner"]) as db:
+        db.execute(stmt)
+    drift = roles_cmd(roles["owner"], "check", roles["app"], roles["mcp"])
+    assert drift.returncode == 1, drift.stdout
+    assert needle in drift.stdout and f"{who}:" in drift.stdout, drift.stdout
+    fixed = roles_cmd(roles["owner"], "apply", roles["app"], roles["mcp"], **roles["pw"])
+    assert fixed.returncode == 0, fixed.stderr
+    assert roles_cmd(roles["owner"], "check", roles["app"], roles["mcp"]).returncode == 0
+
+
 def test_app_role_runs_device_flow_and_delivery(roles, api, monkeypatch):
     """Ingest, capabilities, reconcile/claim/report through api-v1 as the app role; the
     management CLI (approve/issue) runs as the owner."""

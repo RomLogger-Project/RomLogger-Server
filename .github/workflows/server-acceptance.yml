@@ -83,6 +83,8 @@ jobs:
             sudo apt-get install -y -qq postgresql-client-16
             echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
           fi
+      - name: age (encrypted-backup tests, S5-B)
+        run: command -v age || { sudo apt-get update -qq && sudo apt-get install -y -qq age; }
       - name: Install product MCP + product API test dependencies (one venv)
         # product_mcp/requirements-dev.txt pins fastmcp/mcp 2.x and includes fastapi,
         # psycopg, sqlalchemy and alembic for product_v1. The root requirements.txt
@@ -255,19 +257,27 @@ jobs:
             --vehicle-id "$(python3 -c 'import json;print(json.load(open("/tmp/device.json"))["vehicle_id"])')"
           rm -f /tmp/device.json
           $OPS mcp-admin add-subject --subject 'https://issuer.ci.invalid|ci-user' --actor ci
-      - name: Backup script, restore into a second DB, compare
+      - name: Encrypted backup (fail closed without key), decrypt-restore into a second DB, compare
         run: |
+          command -v age || { sudo apt-get update -qq && sudo apt-get install -y -qq age; }
+          age-keygen -o /tmp/ci_backup_key.txt 2>/dev/null
+          export AGE_RECIPIENT="$(age-keygen -y /tmp/ci_backup_key.txt)"
+          # No recipient -> refused, nothing written.
+          if env -u AGE_RECIPIENT ROMLOGGER_DIR="$PWD" BACKUP_DIR=/tmp/rlbackup scripts/ops/romlogger_backup.sh; then
+            echo "backup without AGE_RECIPIENT must fail" >&2; exit 1; fi
+          test -z "$(ls -A /tmp/rlbackup 2>/dev/null)"
           ROMLOGGER_DIR="$PWD" BACKUP_DIR=/tmp/rlbackup KEEP=2 scripts/ops/romlogger_backup.sh
-          dump=$(ls /tmp/rlbackup/romlogger_*.dump | head -1)
+          dump=$(ls /tmp/rlbackup/romlogger_*.dump.age | head -1)
+          if head -c 5 "$dump" | grep -q PGDMP; then echo "backup is not encrypted" >&2; exit 1; fi
           $PROD exec -T db createdb -U romlogger rl_restore
-          $PROD exec -T db pg_restore -U romlogger -d rl_restore --no-owner --no-privileges \
-            --exit-on-error --single-transaction < "$dump"
-          SRC=postgresql://romlogger:ci_only_owner_password_0123456789@db:5432/romlogger
-          DST=postgresql://romlogger:ci_only_owner_password_0123456789@db:5432/rl_restore
-          $OPS ops python scripts/acceptance/disposable_pg.py digest --url "$SRC" > /tmp/a.json
-          $OPS ops python scripts/acceptance/disposable_pg.py digest --url "$DST" > /tmp/b.json
+          # Decrypt into the pipe only (no plaintext dump on disk).
+          age -d -i /tmp/ci_backup_key.txt "$dump" | $PROD exec -T db pg_restore -U romlogger -d rl_restore \
+            --no-owner --no-privileges --exit-on-error --single-transaction
+          # Owner-side one-shots target the restore DB by name; no password on the command line.
+          $OPS ops sh -c 'python scripts/acceptance/disposable_pg.py digest --url "$DATABASE_URL"' > /tmp/a.json
+          ROMLOGGER_TARGET_DB=rl_restore $OPS ops sh -c 'python scripts/acceptance/disposable_pg.py digest --url "$DATABASE_URL"' > /tmp/b.json
           python3 scripts/acceptance/disposable_pg.py compare /tmp/a.json /tmp/b.json
-          $OPS -e DATABASE_URL="$DST" ops python -m product_v1.migrate check
+          ROMLOGGER_TARGET_DB=rl_restore $OPS ops python -m product_v1.migrate check
       - name: Restart and full down/up keep data, roles and health
         run: |
           before=$($OPS ops python -c 'import os,psycopg;print(psycopg.connect(os.environ["DATABASE_URL"]).execute("select count(*) from v1_records").fetchone()[0])')
@@ -281,7 +291,7 @@ jobs:
           after=$($OPS ops python -c 'import os,psycopg;print(psycopg.connect(os.environ["DATABASE_URL"]).execute("select count(*) from v1_records").fetchone()[0])')
           test "$before" = "$after" && test "$before" -gt 0
           $OPS ops python -m product_v1.db_roles check >/dev/null
-          ROMLOGGER_DIR="$PWD" BACKUP_DIR=/tmp/rlbackup scripts/ops/romlogger_healthcheck.sh
+          ROMLOGGER_DIR="$PWD" BACKUP_DIR=/tmp/rlbackup scripts/ops/romlogger_healthcheck.sh   # counts the .dump.age only
           docker inspect --format '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}}' \
             $($PROD ps -q api-v1) | grep -q '^json-file 10m$'
       - name: Logs on failure (no secrets are logged)

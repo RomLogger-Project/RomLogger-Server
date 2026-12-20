@@ -106,6 +106,7 @@ docker compose ... exec -T -e DATABASE_URL=postgresql://romlogger:<pw>@db:5432/r
   api-v1 python -m product_v1.migrate check
 ```
 
+- 本番（`compose.production.yaml`）では、暗号化バックアップの復号をパイプで行い、owner のパスワードをコマンド行に入れない手順（`ROMLOGGER_TARGET_DB`）を使う：[本番運用の最小準備 §7.2](production_readiness.md)。上の `-e DATABASE_URL=...` は使い捨て環境向け。
 - 既存データのある DB へ上書き復元はしない（受入試験で「非空DBへの復元は全体失敗し、内容不変」を確認）。
 - 復元後に API の接続先を切り替える場合は `DATABASE_URL` を変更して `api-v1` を再起動する。
 - 復元直後、端末の再送は同じ record ID なら `duplicate_count` として扱われ、新規データは取込連番（`ingest_seq`）の続きから入る（受入試験で確認）。
