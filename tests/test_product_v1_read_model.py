@@ -546,3 +546,21 @@ def test_synthetic_hidden_from_last_received_and_run_segments(client):
     assert runs[0]["observation_count"] == 1
     both = rm.list_measurement_runs(p, vehicle_id=dev["vehicle"], include_synthetic=True)["runs"]
     assert {s["segment_id"] for s in both[0]["segments"]} == {str(real_seg), str(synth_seg)}
+
+
+def test_future_captured_at_is_never_fresh(client):
+    """PR #88 review P2: a device clock ahead of the Server must not look fresh.
+    The stored original is kept (not rewritten or discarded)."""
+    dev = make_device(client)
+    prof = register(dev, (("P8", "rpm"), ("P2", "C")))
+    run, seg = uuid4(), uuid4()
+    now = datetime.now(timezone.utc)
+    post(dev, run, [obs(prof, 0, seg, now - timedelta(seconds=1), {"P2": 70.0}),
+                    obs(prof, 1, seg, now + timedelta(minutes=10), {"P8": 3000.0})])
+    s = rm.get_vehicle_status(reader(dev), vehicle_id=dev["vehicle"], parameter_ids=["P8", "P2"])
+    p8, p2 = s["latest"]["P8"], s["latest"]["P2"]
+    assert p8["value"] == 3000.0 and p8["age_seconds"] < 0
+    assert p8["future_timestamp"] is True and p8["stale"] is True
+    assert p2["future_timestamp"] is False and p2["stale"] is False
+    assert rm.NOTE_FUTURE_TIMESTAMP in s["notes"] if hasattr(rm, "NOTE_FUTURE_TIMESTAMP") \
+        else any("future" in n for n in s["notes"])

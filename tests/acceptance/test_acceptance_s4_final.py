@@ -15,7 +15,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -214,8 +214,14 @@ def test_approval_cli_delivery_and_ack(populated, api, monkeypatch):
         stages = status["commands"][0]["stages"]
         assert stages["application"] == "applied_unverified"
         assert stages["quality"]["state"] == "awaiting_observations"
-        # Quality is judged from observations the Server receives AFTER the report.
-        assert dev.send(dev.ecu_records(2, rpm0=3000.0)).status_code == 200
+        # Quality is judged from observations the Server receives AFTER the report and
+        # that were captured (device clock) after it: a resend of pre-apply data never counts.
+        assert dev.send(dev.ecu_records(2, rpm0=2000.0)).status_code == 200  # T0 = pre-apply
+        stages = ms.get_plan_status(planner, vehicle_id=a["vehicle_id"],
+                                    plan_revision_id=plan)["commands"][0]["stages"]
+        assert stages["quality"]["state"] == "awaiting_observations"
+        after = datetime.now(timezone.utc) + timedelta(seconds=1)
+        assert dev.send(dev.ecu_records(2, start=after, rpm0=3000.0)).status_code == 200
         stages = ms.get_plan_status(planner, vehicle_id=a["vehicle_id"],
                                     plan_revision_id=plan)["commands"][0]["stages"]
         assert stages["quality"]["state"] == "observed"

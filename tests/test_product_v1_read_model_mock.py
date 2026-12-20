@@ -17,7 +17,8 @@ from product_v1.read_model import fixtures as f
 
 CELL = {"value", "unit", "missing_reason"}
 PROV = {"source_kind", "sensor_kind", "synthetic"}
-FRESH = {"captured_at", "received_at", "age_seconds", "stale", "stale_after_seconds"}
+FRESH = {"captured_at", "received_at", "age_seconds", "stale", "stale_after_seconds",
+         "future_timestamp"}
 LATEST = CELL | PROV | FRESH | {"record_id", "run_id", "segment_id", "profile_revision_id", "sequence"}
 WSTAT = {"count", "min", "max", "mean", "unit", "first_captured_at", "last_captured_at"}
 STATUS = {"vehicle_id", "server_time", "device", "latest", "window_stats", "notes"}

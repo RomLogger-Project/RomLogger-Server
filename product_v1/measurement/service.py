@@ -336,6 +336,14 @@ def plan_state(row, decided, now=None):
 
 # Command status -> independent stage view (accepted/delivered/applied/quality).
 _DELIVERY = {"queued": "pending", "leased": "leased"}
+
+
+def _delivery(command) -> str:
+    """Delivery stage from evidence: a command cancelled/expired while still
+    queued (never leased, no report) was not delivered (PR #88 review P2)."""
+    if command["status"] in _DELIVERY:
+        return _DELIVERY[command["status"]]
+    return "delivered" if command["delivered_evidence"] else "not_delivered"
 _APPLY = {"received": "received", "applying": "applying",
           "applied_unverified": "applied_unverified", "verified": "verified",
           "failed": "failed", "rejected": "rejected", "expired": "expired",
@@ -343,29 +351,67 @@ _APPLY = {"received": "received", "applying": "applying",
 
 
 def _quality(db, command, plan_payload):
-    """Server-side observation check, independent of the device's own claim."""
+    """Server-side observation check, independent of the device's own claim.
+
+    Conservative by design (PR #88 review P1): only observations that can be
+    tied to the applied plan count. An observation counts when it
+      * belongs to the command's vehicle AND device,
+      * carries the observed_profile_revision_id named in the applied report
+        (a profile of this device/vehicle that contains every planned parameter),
+      * was received by the Server after that report, and
+      * was captured (device clock) at or after the report's reported_at, so a
+        late resend of data captured before the apply - same or older profile -
+        never counts. Both timestamps come from the same device clock; data
+        captured between apply and report is ignored (stays awaiting).
+    Anything that cannot be tied to the plan is unverifiable, never observed.
+    Synthetic observations are reported as such and never as measured data.
+    """
     if command["status"] not in ("applied_unverified", "verified"):
         return {"state": "not_applicable"}
     rep = db.execute("""
-        SELECT payload->>'observed_profile_revision_id' AS profile, received_at
+        SELECT payload->>'observed_profile_revision_id' AS profile, received_at, reported_at
         FROM v1_command_reports WHERE command_id=%s
           AND state IN ('applied_unverified','verified')
         ORDER BY received_at LIMIT 1
     """, (command["command_id"],)).fetchone()
     if not rep or not rep["profile"]:
         return {"state": "unverifiable", "reason": "no_observed_profile"}
+    try:
+        profile_id = UUID(rep["profile"])
+    except ValueError:
+        return {"state": "unverifiable", "reason": "observed_profile_unknown"}
+    prof = db.execute("""
+        SELECT payload FROM v1_profile_revisions
+        WHERE profile_revision_id=%s AND device_id=%s AND vehicle_id=%s
+    """, (profile_id, command["device_id"], command["vehicle_id"])).fetchone()
+    if not prof:
+        return {"state": "unverifiable", "reason": "observed_profile_unknown"}
     planned = [p["parameter_id"] for p in plan_payload["parameters"]]
-    # Observations from THIS device, received after the device's applied report,
-    # that carry the planned parameters. Values themselves are never returned.
-    seen = {r["parameter_id"] for r in db.execute("""
-        SELECT DISTINCT v.parameter_id
+    in_profile = {p.get("parameter_id") for p in prof["payload"].get("parameters", [])}
+    not_in_profile = [p for p in planned if p not in in_profile]
+    if not_in_profile:
+        # e.g. GNSS/IMU items that live in another (child) profile: the current
+        # contract cannot tie them to this report, so do not claim success.
+        return {"state": "unverifiable", "reason": "observed_profile_lacks_planned_parameters",
+                "missing_parameter_ids": not_in_profile}
+    rows = db.execute("""
+        SELECT v.parameter_id, array_agg(DISTINCT r.source_kind) AS kinds
         FROM v1_records r JOIN v1_values v ON v.record_id=r.record_id
-        WHERE r.device_id=%s AND r.kind='observation'
-          AND r.received_at>=%s AND v.parameter_id = ANY(%s)
-    """, (command["device_id"], rep["received_at"], planned)).fetchall()}
+        WHERE r.vehicle_id=%s AND r.device_id=%s AND r.kind='observation'
+          AND r.profile_revision_id=%s
+          AND r.received_at>=%s AND r.captured_at>=%s
+          AND v.parameter_id = ANY(%s)
+        GROUP BY v.parameter_id
+    """, (command["vehicle_id"], command["device_id"], profile_id,
+          rep["received_at"], rep["reported_at"], planned)).fetchall()
+    seen = {r["parameter_id"] for r in rows}
+    kinds = sorted({k for r in rows for k in r["kinds"]})
     missing = [p for p in planned if p not in seen]
     return {"state": "observed" if not missing else "awaiting_observations",
-            "observed_parameter_ids": sorted(seen), "missing_parameter_ids": missing}
+            "observed_parameter_ids": sorted(seen), "missing_parameter_ids": missing,
+            "observed_profile_revision_id": str(profile_id),
+            "source_kinds": kinds, "synthetic": "synthetic" in kinds,
+            "time_basis": "device_clock_after_applied_report"}
 
 
 def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
@@ -377,8 +423,12 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
         state, approval_state = plan_state(row, decided)
         approved = decided.get("approved")
         cmds = db.execute("""
-            SELECT command_id, device_id, status, issued_at, expires_at, updated_at
-            FROM v1_command_requests WHERE plan_revision_id=%s
+            SELECT c.command_id, c.device_id, c.vehicle_id, c.status, c.issued_at,
+                   c.expires_at, c.updated_at,
+                   (c.lease_until IS NOT NULL OR EXISTS (
+                      SELECT 1 FROM v1_command_reports cr WHERE cr.command_id=c.command_id
+                   )) AS delivered_evidence
+            FROM v1_command_requests c WHERE plan_revision_id=%s
               AND action='apply_measurement_plan'
             ORDER BY issued_at, command_id
         """, (pid,)).fetchall()
@@ -390,7 +440,7 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
                 "expires_at": c["expires_at"].isoformat(),
                 "stages": {
                     "accepted": "approved" if approved else "pending",
-                    "delivery": _DELIVERY.get(c["status"], "delivered"),
+                    "delivery": _delivery(c),
                     "application": _APPLY.get(c["status"], "not_started"),
                     "quality": _quality(db, c, row["plan_payload"]),
                 },

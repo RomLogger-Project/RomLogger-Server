@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 状態 | 2026-12-20 統括が固定（v0.3）。変更は統括経由のみ（`sprint/server-s2-s4` への PR で版を上げる） |
+| 状態 | 2026-12-20 統括が固定（v0.4）。変更は統括経由のみ（`sprint/server-s2-s4` への PR で版を上げる） |
 | 指示書 | [統括](../instructions/2026-12-20_S2-S4_parallel.md) / [S2](../instructions/2026-12-20_S2_read_model.md) / [S3-B](../instructions/2026-12-20_S3B_product_mcp.md) / [S3-C](../instructions/2026-12-20_S3C_measurement_delivery.md) / [S4](../instructions/2026-12-20_S4_release_acceptance.md) |
 | 基準 | main `acbdbf6`（#78/#80/#81 統合後） |
 | 上位 | [MCP IF](mcp.md)、[MCP詳細](../mcp_detailed_design.md)、[検索Schema](telemetry_query_v1.schema.json)、[wire v1 §4.5](server_agent_wire_v1.md) |
@@ -38,7 +38,7 @@
 共通の結果要素:
 - `ValueCell = {"value": float|null, "unit": str|null, "missing_reason": null|"not_measured"|"not_in_profile"|"no_data"|"unit_conflict"}`（欠測を0や補間で埋めない）
 - `Provenance = {"source_kind": "ecu"|"device_sensor"|"synthetic", "sensor_kind": "ecu"|"gnss"|"imu", "synthetic": bool}`（旧 `sensor_kind NULL` は `ecu`）
-- `Freshness = {"captured_at", "received_at", "age_seconds": float, "stale": bool, "stale_after_seconds": float}`（`age` は Server の `now()` 基準）
+- `Freshness = {"captured_at", "received_at", "age_seconds": float, "stale": bool, "stale_after_seconds": float, "future_timestamp": bool}`（`age` は Server の `now()` 基準。v0.4: 未来時刻は stale 扱い）
 - 合成は既定で除外。`include_synthetic: bool = False` を明示したときのみ含め、各行・各値に `synthetic` を必ず付ける。
 
 | 関数 | 主な引数 | 結果（キー固定） |
@@ -99,6 +99,7 @@
 
 | 日付 | 版 | 内容 |
 | --- | --- | --- |
+| 2026-12-20 | 0.4 | PR #88 レビュー対応：Freshness に `future_timestamp` を追加（追加のみ）。計画 quality の判定条件と `delivery=not_delivered` は計測計画 v1 に記載 |
 | 2026-12-20 | 0.3 | #82/#83/#84 統合後：0005 欠番、chain は 0004→0006→0007。S3-B は 0007 の down_revision を `0006_measurement_plans` に、`store.SCHEMA_VERSION` と head 期待値（2試験）を 0007 に更新してよい |
 | 2026-12-20 | 0.2 | S2要望：`list_parameters`／`list_measurement_runs` に任意引数 `include_synthetic=False` を追加（後方互換。合成のみのrun/項目は既定で除外、明示時のみ返す） |
 | 2026-12-20 | 0.1 | 初版。配置、Principal、参照6関数、計画提案境界、migration番号、共有ファイル所有 |

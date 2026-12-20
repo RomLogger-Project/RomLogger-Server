@@ -32,7 +32,7 @@ mock = MockReadModel(); mock.query_telemetry(principal, vehicle_id=…, …)   #
 | 欠測 | 値を 0 や補間で埋めない。`query_telemetry` の各値は、その行の profile が項目を宣言していれば `not_measured`、宣言していなければ `not_in_profile`。`get_vehicle_status` で観測が一度も無い項目は `no_data` |
 | 単位 | 単位は観測の profile revision の宣言値。異単位を合算しない：`get_telemetry_stats` は単位ごとの別グループ、`get_vehicle_status.window_stats` は単位が混在すると min/max/mean を null にし `notes` に `unit_conflict:<pid>` を出す。`quality.unit_conflicts` に該当項目を列挙 |
 | 最新値 | 項目ごとに `captured_at DESC, ingest_seq DESC` の先頭。古い取得時刻の後着行は最新を上書きしない。異なる項目の最新値は別観測でありうるため `record_id` を必ず返し、`notes` で同時測定でないことを明示 |
-| 鮮度 | `age_seconds = Server now() − captured_at`。`stale = age > stale_after_seconds`（既定10秒、上限86400）。端末時計が進んでいると age は負になりうる（補正しない） |
+| 鮮度 | `age_seconds = Server now() − captured_at`。`stale = age > stale_after_seconds`（既定10秒、上限86400）。端末時計が進んでいると age は負になりうる（原本は補正・破棄しない）。`captured_at` が Server 時刻より2秒超未来なら `future_timestamp=true` かつ `stale=true` とし、notes に時計ずれの疑いを出す（PR #88 レビュー P2） |
 | 短期統計 | `window_seconds`（1〜3600、既定60）で `captured_at >= now() − window`。上限側は切らない（端末時計の進みで落とさない） |
 | 端末状態 | `v1_device_status` の最新 `reported_at` 1件。`state` は許可キー（logger_state、agent_version、acquisition、spool、run/segment/profile ID、ecu_state、link_error_count）のみ |
 | 自動項目 | `get_vehicle_status` の `parameter_ids=[]` は直近200観測に現れた項目（ID順、最大50、超過は `notes`） |

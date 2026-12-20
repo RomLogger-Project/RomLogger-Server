@@ -218,6 +218,8 @@ def get_vehicle_status(principal, **args):
         latest[pid] = c.latest_cell(
             None if h is None else {**h, "unit": _unit(profiles, h["profile_revision_id"], pid)},
             now, stale_after)
+    if any(cell["future_timestamp"] for cell in latest.values()):
+        notes.append(c.NOTE_FUTURE_TIMESTAMP)
     stats = {pid: c.window_stat(pid, groups.get(pid, []), notes) for pid in pids}
     device = None if dev is None else {
         "device_id": str(dev["device_id"]), "reported_at": c.iso(dev["reported_at"]),
