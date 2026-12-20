@@ -6,7 +6,7 @@
 | 基準 | 統合ブランチ `sprint/server-s5-readiness` @ `96601fe`（PR #88 HEAD `84ae580` 起点）。**#88 の main 統合前の暫定**。最終 main で要点（§2 起動、§4 ロール check、§5 チェックリスト）を再確認する |
 | 状態 | ローカル PostgreSQL 16 と CI の使い捨て Compose でのみ検証。**実VM・公開DNS/TLS・実Entra/ChatGPT は NOT RUN**（別承認） |
 | 関連 | [runbook](server_runbook.md)、[製品MCP運用](product_mcp.md)、[Entra/ChatGPT手順](product_mcp_entra_chatgpt_setup.md)、[受入](acceptance_s4.md) |
-| 成果物 | `compose.production.yaml`、`.env.production.example`、`product_v1/db_roles.py`、`scripts/ops/romlogger_backup.sh`、`scripts/ops/romlogger_healthcheck.sh` |
+| 成果物 | `compose.production.yaml`、`.env.production.example`、`product_v1/db_roles.py`、`scripts/ops/romlogger_backup.sh`、`scripts/ops/romlogger_healthcheck.sh`、`scripts/ops/check_ingress_log.sh` |
 
 ## 1. 方針
 
@@ -81,9 +81,9 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 - UPDATE は表単位では付与せず、すべて列単位（`POLICY` と `COLUMN_UPDATE`）。
 - パスワードはクライアント側で SCRAM-SHA-256 の検証子に変換してから `ALTER ROLE … PASSWORD` に渡す。平文はサーバーに送られないため、`log_statement` の設定にかかわらずサーバーログに平文は残らない（受入試験で、送信文に平文が無く `pg_authid` が SCRAM 検証子であることを確認）。
 - どちらの実行ロールも `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`、他ロールへの所属なし、`public` スキーマへの CREATE なし。
-- `apply` は1トランザクションで「全権限 REVOKE → 方針どおり GRANT」。**方針に無い `v1_` 表があれば何も変えずに失敗**する（新しい migration を足したら `POLICY` の更新が必要、fail closed）。`check` は実際の権限と方針の差（過不足・属性・所属）を報告し、差があれば exit 1。
+- `apply` は1トランザクションで「全権限 REVOKE → 方針どおり GRANT」。**方針に無い `v1_` 表があれば何も変えずに失敗**する（新しい migration を足したら `POLICY` の更新が必要、fail closed）。`check` は実際の権限と方針の差を報告し、差があれば exit 1。検査範囲：ロール属性・他ロールへの所属・`public` への CREATE、`public` の全表の表単位権限、**全表・全列の実効列権限（SELECT/INSERT/UPDATE/REFERENCES。方針に無い表への列単位付与、例 mcp への `v1_devices.token_sha256` の SELECT も検出）**、`public` の全シーケンスの権限。PUBLIC 経由の付与も実効権限として数える。
 - 新しい migration の手順：`POLICY` を更新したコードで `up -d --build`（`db-setup` が migrate→apply を続けて実行）。
-- 検証：`tests/acceptance/test_acceptance_s5_db_roles.py`（ローカル PG16 で 7件 PASS）。app ロールで合成端末の取込→承認済み計画の claim→report、mcp ロールで参照・付与照会・draft 作成が通り、上表の「できないこと」がすべて `InsufficientPrivilege` で拒否されること、冪等性、未分類表・権限ドリフトの検出、バックアップ→別DB復元→`apply` で app ロールが復元データを扱えることを確認。
+- 検証：`tests/acceptance/test_acceptance_s5_db_roles.py`（ローカル PG16 で 13件 PASS）。app ロールで合成端末の取込→承認済み計画の claim→report、mcp ロールで参照・付与照会・draft 作成が通り、上表の「できないこと」がすべて `InsufficientPrivilege` で拒否されること、冪等性、未分類表・権限ドリフトの検出、バックアップ→別DB復元→`apply` で app ロールが復元データを扱えることを確認。
 
 ### 4.1 残余リスク（公開前にオーナー確認）
 
@@ -109,16 +109,21 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 | 8 | OAuth redirect/scope 制限 | `MCP_ALLOWED_REDIRECTS` 既定（ChatGPT の2種）以外の redirect_uri が拒否、`telemetry.read` 無しは 401、`plan.draft` 無しは draft ツール不可視 | 模擬OIDCで PASS／実Entra NOT RUN（S5-C） |
 | 9 | DCR（`/register`）レート制限 | 入口で送信元IPごとに制限し、試験環境で超過時に拒否されることを再現（§5.1） | NOT RUN（入口未構築）→ **公開 BLOCKED 要因** |
 | 10 | 入口の受信上限 | 入口のプロキシ・タイムアウトが MCP 実応答（最大約2.2 MB、§6）を通す | NOT RUN |
-| 11 | バックアップ／復元 | §7 のスクリプトで取得→別DBへ復元→`migrate check`・件数比較。VM 外への複製が動いている | CI PASS（スクリプト＋復元）／VM外複製 NOT RUN |
+| 11 | バックアップ／復元 | §7 のスクリプトで**暗号化**取得（`AGE_RECIPIENT` 未設定は失敗）→復号しながら別DBへ復元→`migrate check`・件数比較。VM 外への複製が動いている | CI PASS（暗号化取得・鍵未設定の拒否・復号復元・比較）／VM外複製 NOT RUN |
 | 12 | 再起動 | `restart` と `down`→`up` 後も health OK、件数・ロール・付与が保持 | CI PASS（Compose）／MCP セッション保持は受入試験 PASS |
 | 13 | 管理経路 | SSH は鍵認証のみ・送信元制限または VPN。Docker socket/TCP、ADB を公開しない | NOT RUN（VM 未選定） |
 | 14 | 監視・ディスク | §9 の healthcheck タイマーが動作、ディスク 80% 未満 | NOT RUN（VM 未選定） |
 | 15 | 残余リスクの確認 | §4.1 と §6 をオーナーが確認 | 未確認（オーナー確認待ち） |
+| 16 | OAuth 情報がログに残らない | `scripts/ops/check_ingress_log.sh` が合成の識別可能なダミー（query の `code`/`state`、`Authorization`/`Cookie`、`/token`・`/register` の本文）を入口ログと product-mcp ログのどちらにも見つけない（§5.1） | スクリプトは偽ログで PASS／入口 NOT RUN → **公開 BLOCKED 要因** |
 
 ### 5.1 入口の要件（製品は特定しない）
 
 - 専用 MCP ホスト（例 `mcp.<domain>`）の全パスを `127.0.0.1:18090` へ、端末 API は別ホスト（例 `api.<domain>`）で `/api/agent/v1/` と `/health` だけを `127.0.0.1:18083` へ。
 - `/register` のレート制限は**入口で実効性のある方法**を使う。nginx は標準の `limit_req` で可能（例：`limit_req_zone $binary_remote_addr zone=mcp_register:10m rate=1r/m;` と `location = /register { limit_req zone=mcp_register burst=5 nodelay; limit_req_status 429; proxy_pass http://127.0.0.1:18090; }`）。Caddy の標準ビルドにはレート制限が無いため、使う場合はレート制限モジュール入りのビルドが必要。どちらでも、試験環境で連続登録が 429 になることを確認してから公開する。
+- **MCP ホストのアクセスログは path-only にするか無効にする。** OAuth の認可 code/state は `/auth/callback`・`/authorize` 等のクエリ文字列で届くため、通常のリクエスト行（`$request`・`request>uri`）を記録すると、product-mcp 側で `access_log=False` にしている意味が無くなる。保持期間の短縮では代替しない。クエリ・`Authorization`・`Cookie`・本文を記録しない。
+  - nginx：MCP ホストの `server` で `log_format mcp_path '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent $request_time';` と `access_log /var/log/nginx/mcp_access.log mcp_path;`（`$uri` はクエリを含まない。`$request`・`$request_uri`・`$args`・`$http_authorization`・`$http_cookie` を使わない）。OAuth 経路だけ `location ~ ^/(authorize|auth/callback|consent|token|register)$ { access_log off; proxy_pass …; }` としてもよい。`error_log` は `warn` 以上（`debug`/`info` はリクエスト行を出しうる）。
+  - Caddy：MCP ホストのサイトブロックに `log` ディレクティブを書かない（アクセスログは既定で無効）。必要な場合は `format filter` で `request>uri` を削除し、`log_credentials` を有効にしない。クエリ単位の `query { delete … }` は削除漏れがありうるので使わない。
+  - 公開前に `MCP_PUBLIC_URL=https://<mcp host> LOG_FILES="<入口のアクセス/エラーログ>" ROMLOGGER_DIR=/opt/romlogger scripts/ops/check_ingress_log.sh` を実行し、`ok` を確認する（合成ダミーのみを送る。実 code/token を使わない）。
 - SSE／ストリーミング応答のため、MCP ホストではプロキシのバッファリングを無効化し、読み取りタイムアウトを 60 秒以上にする。
 - 既存の Caddy／Traefik／Authentik 等には手を加えない。新しい入口を立てる場合も、この Compose とは独立させる。
 
@@ -137,8 +142,10 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 
 1. db コンテナ内の `pg_dump -Fc`（サーバーと同じ PG16 クライアント）を `.partial` に書き出し、
 2. `pg_restore --list` で読めることを確認、
-3. `AGE_RECIPIENT`（age の公開鍵）が設定されていれば暗号化して平文を削除し、確定名へ移動（ファイル名にナノ秒を含め、`mv -n` で既存の世代は上書きせず失敗。失敗時は暗号化途中のものも含め `.partial` を削除）、
-4. 成功した場合だけ、このスクリプトが作った `romlogger_*.dump[.age]` を新しい順に `KEEP`（既定7）世代残して削除。
+3. `AGE_RECIPIENT`（age の公開鍵）で暗号化して平文を削除し、確定名 `romlogger_<UTC>.dump.age` へ移動（ファイル名にナノ秒を含め、`mv -n` で既存の世代は上書きせず失敗。失敗時は暗号化途中のものも含め `.partial` を削除）、
+4. 成功した場合だけ、`romlogger_*.dump.age` を新しい順に `KEEP`（既定7）世代残して削除（平文ファイルは消さない）。
+
+**暗号化は必須**：`AGE_RECIPIENT` が未設定、または `age` が無い場合は、ダンプを取る前に exit 2 で失敗し、既存のバックアップは削除しない。平文の出力は合成データの CI/Lab 試験だけで、`ROMLOGGER_BACKUP_PLAINTEXT_FOR_SYNTHETIC_TEST=1` を明示した場合に限る（本番では設定しない）。監視（§9）の鮮度判定も完成した暗号化世代だけを数える。
 
 ```bash
 # /etc/systemd/system/romlogger-backup.service
@@ -165,11 +172,17 @@ WantedBy=timers.target
 
 ```bash
 $P exec -T db createdb -U romlogger romlogger_restore
-$P exec -T db pg_restore -U romlogger -d romlogger_restore --no-owner --no-privileges \
-  --exit-on-error --single-transaction < romlogger_YYYYMMDDTHHMMSSZ.dump   # .age は先に age -d で復号
-$P --profile ops run --rm -e DATABASE_URL=postgresql://romlogger:<pw>@db:5432/romlogger_restore ops python -m product_v1.migrate check
+# 復号はパイプの中だけ（平文ダンプをディスクに置かない）。秘密鍵は復元作業時だけ VM に持ち込む。
+age -d -i /path/to/backup_key.txt romlogger_YYYYMMDDTHHMMSS.NNNNNNNNNZ.dump.age \
+  | $P exec -T db pg_restore -U romlogger -d romlogger_restore --no-owner --no-privileges \
+      --exit-on-error --single-transaction
+# owner 側の一回実行コンテナだけを復元先へ向ける（DB 名だけを指定。パスワードをコマンド行・履歴に入れない）
+ROMLOGGER_TARGET_DB=romlogger_restore $P --profile ops run --rm ops python -m product_v1.migrate check
+ROMLOGGER_TARGET_DB=romlogger_restore $P run --rm db-setup     # 復元先にロール権限を再適用
 ```
 
+- `ROMLOGGER_TARGET_DB` は `db-setup`／`ops`／`mcp-admin` の接続先 DB 名だけを変える（既定 `romlogger`）。`api-v1`／`product-mcp` は常に `romlogger` を使う。作業後はシェルに残さない（`unset ROMLOGGER_TARGET_DB`）。owner のパスワードは `.env.production` からだけ読まれる。
+- CI（production-compose）で、鍵未設定の拒否、暗号化取得、復号しながらの復元、件数・内容の比較、`migrate check` を使い捨て環境で確認している。
 - `--no-privileges` で復元し、ロールの権限は復元先で `db_roles apply` により作り直す（ロールはクラスタ単位でダンプに含まれないため。受入試験で確認）。
 - 切替は `.env.production` を変えるのではなく、確認後に原本を別名で残したまま DB 名を入れ替える等、元に戻せる方法で行う。手順を決めてから実施し、原本の DROP はしない。
 - 月1回程度、最新バックアップを使い捨て DB に復元して件数を比較する（`scripts/acceptance/disposable_pg.py digest|compare` が使える）。
@@ -178,12 +191,12 @@ $P --profile ops run --rm -e DATABASE_URL=postgresql://romlogger:<pw>@db:5432/ro
 
 - コンテナログ：`compose.production.yaml` で json-file ドライバに `max-size: 10m`、`max-file: 5`（1コンテナ最大約50 MB）。CI で設定を確認。ホストの logrotate は不要。
 - systemd タイマーの出力は journald（`journalctl -u romlogger-backup`）。journald の上限は既定（ディスクの10%等）で十分。必要なら `SystemMaxUse=` を設定。
-- TLS 入口のアクセスログはその入口側でローテーションする（nginx はパッケージ同梱の logrotate 設定、Caddy は `log` のロール設定）。アクセスログにクエリ文字列の OAuth パラメータが残る点に注意し、保持期間を短くする。
+- TLS 入口のアクセスログはその入口側でローテーションする（nginx はパッケージ同梱の logrotate 設定、Caddy は `log` のロール設定）。MCP ホストのアクセスログは §5.1 のとおり path-only か無効にする（保持期間の短縮では代替しない）。
 - アプリは秘密・位置の値をログに出さない設計（受入試験で確認済み）。障害報告にログを貼る前に、トークン・パスワード・座標が無いことを確認する。
 
 ## 9. 稼働・ディスク監視
 
-`scripts/ops/romlogger_healthcheck.sh`：`api-v1 /health`、`product-mcp /healthz`（DB・付与表到達）、`pg_isready`、各コンテナが running、ディスク使用率（既定 80% で警告）、`BACKUP_DIR` 指定時は 26 時間以内の**完成した**バックアップ（`romlogger_*.dump`／`romlogger_*.dump.age`、`.partial` は数えない）の有無。異常時は `ALERT:` 行と exit 1。
+`scripts/ops/romlogger_healthcheck.sh`：`api-v1 /health`、`product-mcp /healthz`（DB・付与表到達）、`pg_isready`、各コンテナが running、ディスク使用率（既定 80% で警告）、`BACKUP_DIR` 指定時は 26 時間以内の**完成した暗号化**バックアップ（`romlogger_*.dump.age`。平文 `.dump` と `.partial` は数えない。合成試験フラグ設定時のみ平文を数える）の有無。異常時は `ALERT:` 行と exit 1。
 
 ```bash
 # /etc/systemd/system/romlogger-health.service

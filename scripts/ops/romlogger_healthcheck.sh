@@ -31,12 +31,14 @@ for p in $DISK_PATHS; do
   [ "${pct:-100}" -lt "$DISK_MAX_PCT" ] || alert "disk $p at ${pct}% (limit ${DISK_MAX_PCT}%)"
 done
 
-# Newest backup must be younger than 26 hours when BACKUP_DIR is given.
+# Newest COMPLETED ENCRYPTED backup (romlogger_*.dump.age) must be younger than 26 hours
+# when BACKUP_DIR is given. Plaintext dumps and *.partial never count, except plaintext
+# with ROMLOGGER_BACKUP_PLAINTEXT_FOR_SYNTHETIC_TEST=1 (synthetic CI/Lab only).
 if [ -n "${BACKUP_DIR:-}" ]; then
-  # Completed generations only (never *.partial left by a failed run).
-  newest="$(find "$BACKUP_DIR" -maxdepth 1 -type f \( -name 'romlogger_*.dump' -o -name 'romlogger_*.dump.age' \) \
-    -mmin -1560 | head -1)"
-  [ -n "$newest" ] || alert "no backup newer than 26h in BACKUP_DIR"
+  if [ "${ROMLOGGER_BACKUP_PLAINTEXT_FOR_SYNTHETIC_TEST:-}" = "1" ]; then pattern='romlogger_*.dump'
+  else pattern='romlogger_*.dump.age'; fi
+  newest="$(find "$BACKUP_DIR" -maxdepth 1 -type f -name "$pattern" -mmin -1560 | head -1)"
+  [ -n "$newest" ] || alert "no completed $pattern newer than 26h in BACKUP_DIR"
 fi
 
 [ "$fail" -eq 0 ] && echo "ok"
