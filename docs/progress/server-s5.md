@@ -15,7 +15,7 @@ main: `a38ec19`（S5指示書 #89 統合後）
 | S5-A | 子スレッド | Lab（Remote Control） | `task/server-s5-lab-smoke` | `sprint/server-s5-readiness` | — | — | 隔離smoke・backup/restore・再起動保持・容量実測・Android wire照合 | WIP |
 | S5-B | 子スレッド | Cloud | `task/server-s5-ops` | `sprint/server-s5-readiness` | — | — | 製品専用起動手順・env許可リスト・公開前チェック・DBロール・バックアップ/監視手順 | WIP |
 | S5-C | 子スレッド | Cloud | `task/server-s5-entra` | `sprint/server-s5-readiness` | — | — | Entra/ChatGPT A〜D のユーザー操作整理・公式手順との差異・D1〜D6 | WIP（実接続は公開承認まで BLOCKED） |
-| S5-D | 子スレッド | Cloud | `task/server-s5-data-design` | `96601fe` | `c6732dc` | #90 | データ活用の次期設計・Issue案のみ | PASS（統合済み、文書のみ・試験 NOT RUN）。Issue起票承認済み |
+| S5-D | 子スレッド | Cloud | `task/server-s5-data-design` | `96601fe` | `c6732dc` | #90 | データ活用の次期設計・Issue案のみ | PASS（統合済み、文書のみ・試験 NOT RUN）。起票 #91〜#95、Android#23（#96 で追記） |
 
 所有範囲: 共有 compose / env 例 / README は S5-B が所有し、他タスクが変更する場合は統括経由で調整する。本台帳と指示書は統括のみ更新する。
 
@@ -34,7 +34,7 @@ main: `a38ec19`（S5指示書 #89 統合後）
 | HTTPS・未認証401・別車両拒否・OAuth redirect/scope・DCR rate limit・実バインド・PoC非公開 | S5-B（手順）/S5-A（Lab再現） | NOT RUN |
 | backup→別DB restore・再起動保持 | S5-A | NOT RUN |
 | 容量目安（1日/1か月概算） | S5-A | NOT RUN |
-| MCP位置情報の既定（S5-D D-1）：実GNSSを ChatGPT 接続へ付与する前に方針決定・実装 | オーナー判断→後続Issue | 未決（合成データ受入の阻害ではない） |
+| MCP位置情報の既定（S5-D D-1）：実GNSSを ChatGPT 接続へ付与する前に方針決定・実装 | オーナー判断→#91 | 未決（合成データ受入の阻害ではない） |
 | 本番候補VMの選定・公開許可 | ユーザー | 未依頼（A/B完了後に依頼） |
 | 実Entra/ChatGPT A〜D（D1〜D6） | S5-C＋ユーザー操作 | BLOCKED（公開承認待ち）。#70/#72 OPEN |
 
