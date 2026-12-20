@@ -13,3 +13,7 @@ __pycache__/
 # Build-only outputs of the pinned Agent E2E fixture (prepare-agent-e2e.sh)
 tests/e2e/agent_v1_snapshot/build/
 tests/e2e/agent_v1_snapshot/lib/
+
+# Ingress tunnel token (never commit)
+deploy/ingress/secrets/
+!deploy/ingress/.env.ingress.example

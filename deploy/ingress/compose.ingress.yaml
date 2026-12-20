@@ -1,0 +1,75 @@
+# RomLogger ingress: nginx (loopback only) + Cloudflare Tunnel connector (outbound only).
+# Independent of compose.production.yaml. Both use host networking so they can reach the
+# product's loopback ports (127.0.0.1:18083 / :18090); neither listens on a public address.
+#
+#   cp .env.ingress.example .env.ingress && chmod 600 .env.ingress   # hostnames, ports
+#   docker compose -f compose.ingress.yaml --env-file .env.ingress up -d nginx
+#   # Only after owner approval of public exposure (token file written by the owner, 0600):
+#   docker compose -f compose.ingress.yaml --env-file .env.ingress --profile tunnel up -d cloudflared
+#
+# Never print `docker compose config` (it would expand file paths and settings) or the token.
+name: romlogger-ingress
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  nginx:
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce  # 1.30.9
+    network_mode: host
+    environment:
+      INGRESS_PORT: ${INGRESS_PORT:-18080}
+      API_HOST: ${API_HOST:?Set API_HOST in .env.ingress}
+      MCP_HOST: ${MCP_HOST:?Set MCP_HOST in .env.ingress}
+      API_UPSTREAM_PORT: ${API_UPSTREAM_PORT:-18083}
+      MCP_UPSTREAM_PORT: ${MCP_UPSTREAM_PORT:-18090}
+      REGISTER_RATE: ${REGISTER_RATE:-1r/m}
+      REGISTER_BURST: ${REGISTER_BURST:-5}
+      NGINX_ENTRYPOINT_QUIET_LOGS: "1"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/templates:/etc/nginx/templates:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+      - /etc/nginx/conf.d
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    restart: unless-stopped
+
+  cloudflared:
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4  # 2026.12.2
+    network_mode: host
+    # Runs as the host owner of the token file so a 0600 file can be read.
+    user: "${CLOUDFLARED_UID:-65532}:${CLOUDFLARED_GID:-65532}"
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --metrics
+      - 127.0.0.1:20241          # default would bind 0.0.0.0 under host networking
+      - --loglevel
+      - info                     # never debug: it logs request headers
+      - --management-diagnostics=false
+      - run
+    environment:
+      TUNNEL_TOKEN_FILE: /run/secrets/tunnel_token
+    secrets:
+      - tunnel_token
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      - nginx
+    logging: *logging
+    restart: unless-stopped
+
+secrets:
+  tunnel_token:
+    file: ${TUNNEL_TOKEN_FILE:-./secrets/tunnel_token}
