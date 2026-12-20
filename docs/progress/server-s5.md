@@ -1,0 +1,43 @@
+# Server S5 進捗台帳（統括所有）
+
+指示書: [docs/instructions/2026-12-20_S5_production_readiness.md](../instructions/2026-12-20_S5_production_readiness.md)
+main: `a38ec19`（S5指示書 #89 統合後）
+統合ブランチ: `sprint/server-s5-readiness`（暫定基準 = PR #88 HEAD `84ae580`。#88 の main マージ後に main を取り込み、固定SHAで要点を再確認する）
+統合ゲート: PR #88（`sprint/server-s2-s4` → main）レビュー待ち。S5での重複実装・別統合PRは作らない。
+
+状態の語: PASS（対象HEADで実行し成功）/ FAIL / NOT RUN / BLOCKED（外部要因・承認待ち）/ WIP / 暫定（#88 HEADで実施、最終main未確認）
+
+## タスク
+
+| ID | 担当 | 実行場所 | branch | base | HEAD | PR | 受入 | 状態 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| INT | 統括スレッド | Cloud | `sprint/server-s5-readiness` | #88 `84ae580` | （本コミット） | — | 台帳・統合・最終Draft PR | WIP |
+| S5-A | 子スレッド | Lab（Remote Control） | `task/server-s5-lab-smoke` | `sprint/server-s5-readiness` | — | — | 隔離smoke・backup/restore・再起動保持・容量実測・Android wire照合 | 起動依頼中 |
+| S5-B | 子スレッド | Cloud | `task/server-s5-ops` | `sprint/server-s5-readiness` | — | — | 製品専用起動手順・env許可リスト・公開前チェック・DBロール・バックアップ/監視手順 | 起動依頼中 |
+| S5-C | 子スレッド | Cloud | `task/server-s5-entra` | `sprint/server-s5-readiness` | — | — | Entra/ChatGPT A〜D のユーザー操作整理・公式手順との差異・D1〜D6 | 起動依頼中（実接続は公開承認まで BLOCKED） |
+| S5-D | 子スレッド | Cloud | `task/server-s5-data-design` | `sprint/server-s5-readiness` | — | — | データ活用の次期設計・Issue案のみ | 起動依頼中 |
+
+所有範囲: 共有 compose / env 例 / README は S5-B が所有し、他タスクが変更する場合は統括経由で調整する。本台帳と指示書は統括のみ更新する。
+
+## 統合履歴
+
+| 日時 (UTC) | 内容 | 統合後HEAD | 試験 |
+| --- | --- | --- | --- |
+| 2026-12-20 | 統合ブランチ作成（#88 HEAD 起点、暫定）、本台帳追加 | （本コミット） | 文書のみ。#88 CI 全11 job 成功（#88 側記録） |
+
+## 公開前 readiness（指示書 §3）
+
+| 項目 | 担当 | 状態 |
+| --- | --- | --- |
+| PR #88 レビュー・main統合 | オーナー/ChatGPT | 待ち |
+| HTTPS・未認証401・別車両拒否・OAuth redirect/scope・DCR rate limit・実バインド・PoC非公開 | S5-B（手順）/S5-A（Lab再現） | NOT RUN |
+| backup→別DB restore・再起動保持 | S5-A | NOT RUN |
+| 容量目安（1日/1か月概算） | S5-A | NOT RUN |
+| 本番候補VMの選定・公開許可 | ユーザー | 未依頼（A/B完了後に依頼） |
+| 実Entra/ChatGPT A〜D（D1〜D6） | S5-C＋ユーザー操作 | BLOCKED（公開承認待ち）。#70/#72 OPEN |
+
+## 人間の操作待ち
+
+- PR #88 のレビューとマージ。
+- 本番候補VM/VPSの選定と公開許可（S5-A/B 完了後にまとめて依頼）。
+- Entra 管理センター・ChatGPT コネクタ操作（S5-C がまとめて依頼）。
