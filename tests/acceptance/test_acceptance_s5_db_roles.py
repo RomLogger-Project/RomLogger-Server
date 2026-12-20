@@ -171,6 +171,42 @@ def test_app_role_runs_device_flow_and_delivery(roles, api, monkeypatch):
     assert stages["application"] == "applied_unverified"
 
 
+def test_app_role_runs_enrollment_exchange(roles, monkeypatch):
+    """#101: the owner CLI issues a pairing code; api-v1 as the app role exchanges it
+    (device INSERT + code consume + attempt counting) and the new token ingests."""
+    from fastapi.testclient import TestClient
+    from product_v1 import enrollment
+    from product_v1.api import app
+
+    monkeypatch.setenv(enrollment.SECRET_ENV, "acceptance-only-enrollment-secret-0123456789")
+    monkeypatch.delenv("ROMLOGGER_ENROLLMENT_ALLOW_HTTP", raising=False)
+    vehicle = uuid4()
+    with psycopg.connect(roles["owner"]) as db:
+        db.execute("INSERT INTO v1_vehicles(vehicle_id,display_name) VALUES (%s,%s)",
+                   (vehicle, "s5 enrollment synthetic"))
+    monkeypatch.setenv("DATABASE_URL", roles["owner"])  # operator CLI
+    code = enrollment.issue_code(vehicle)["pairing_code"]
+
+    monkeypatch.setenv("DATABASE_URL", roles["app_url"])  # api-v1 runtime role
+    with TestClient(app, base_url="https://testserver") as client:
+        assert client.post("/api/agent/v1/enrollment/exchange",
+                           json={"code": "00000000" if code != "00000000" else "00000001"}
+                           ).status_code == 400
+        resp = client.post("/api/agent/v1/enrollment/exchange", json={"code": code})
+        assert resp.status_code == 201, resp.text
+        body = resp.json()
+        assert body["vehicle_id"] == str(vehicle)
+        agent = SyntheticAgent(client, body["device_id"], body["vehicle_id"], body["device_token"])
+        assert run_scenario(agent, batches=1, per_batch=2)["ok"]
+        assert client.post("/api/agent/v1/enrollment/exchange",
+                           json={"code": code}).status_code == 400
+
+    monkeypatch.setenv("DATABASE_URL", roles["owner"])
+    assert enrollment.vehicle_status(vehicle)["codes"][0]["device_id"] == body["device_id"]
+    assert enrollment.reset_rate_limit()["deleted_attempt_rows"] >= 1
+    assert roles_cmd(roles["owner"], "check", roles["app"], roles["mcp"]).returncode == 0
+
+
 def test_app_role_forbidden_operations(roles):
     url, vid = roles["app_url"], str(uuid4())
     for stmt in ("CREATE TABLE v1_evil (id int)",
@@ -192,7 +228,17 @@ def test_app_role_forbidden_operations(roles):
                  "UPDATE v1_command_requests SET expires_at=now()",
                  "UPDATE v1_device_status SET vehicle_id=vehicle_id",
                  "UPDATE v1_segments SET run_id=run_id",
-                 "UPDATE v1_ingest_clock SET vehicle_id=vehicle_id"):
+                 "UPDATE v1_ingest_clock SET vehicle_id=vehicle_id",
+                 # #101: only consume a code / count attempts; never re-bind or prune.
+                 "UPDATE v1_enrollment_codes SET vehicle_id=vehicle_id",
+                 "UPDATE v1_enrollment_codes SET code_hmac=code_hmac",
+                 "UPDATE v1_enrollment_codes SET expires_at=now()",
+                 "UPDATE v1_enrollment_codes SET revoked_at=NULL",
+                 "INSERT INTO v1_enrollment_codes SELECT * FROM v1_enrollment_codes LIMIT 0",
+                 "DELETE FROM v1_enrollment_codes",
+                 "DELETE FROM v1_enrollment_attempts",
+                 "UPDATE v1_enrollment_attempts SET bucket=bucket",
+                 "DELETE FROM v1_devices"):
         denied(url, stmt)
     denied(url, "INSERT INTO v1_vehicles(vehicle_id,display_name) VALUES (%s,'x')", (vid,))
 
@@ -234,7 +280,9 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch):
                  "UPDATE v1_tasks SET state='approved'",
                  "INSERT INTO v1_records SELECT * FROM v1_records LIMIT 0",
                  "UPDATE v1_vehicles SET display_name='x'",
-                 "DELETE FROM v1_measurement_plans"):
+                 "DELETE FROM v1_measurement_plans",
+                 "SELECT * FROM v1_enrollment_codes",
+                 "SELECT * FROM v1_enrollment_attempts"):
         denied(url, stmt)
 
 

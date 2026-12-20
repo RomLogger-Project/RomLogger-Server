@@ -215,7 +215,8 @@ def check_rate_limit(key: bytes, source: str) -> None:
         wait = _count(db, source_bucket(key, source), source_limit)
         if wait is None:
             wait = _count(db, GLOBAL_BUCKET, global_limit)
-        db.execute("DELETE FROM v1_enrollment_attempts WHERE slot < now() - interval '1 day'")
+        # No DELETE here: the runtime role has none. Old slots are pruned by the owner
+        # CLI (issue / reset-rate-limit), and only the last window is ever summed.
     if wait is not None:
         raise EnrollmentError(429, "ENROLLMENT_RATE_LIMITED",
                               "Too many pairing attempts; wait before retrying",
@@ -285,6 +286,7 @@ def issue_code(vehicle_id: UUID, ttl_seconds: int = DEFAULT_TTL_SECONDS) -> dict
                     (vehicle_id,)).fetchone()
                 if not vehicle:
                     raise AdminError("Unknown vehicle_id (create it with product_v1.admin)")
+                prune_attempts(db)
                 # Re-issuing supersedes every still-pending code for the vehicle.
                 db.execute("""UPDATE v1_enrollment_codes SET revoked_at=now()
                               WHERE vehicle_id=%s AND consumed_at IS NULL
@@ -347,6 +349,11 @@ def revoke_pending(vehicle_id: UUID) -> dict:
                           WHERE vehicle_id=%s AND consumed_at IS NULL
                             AND revoked_at IS NULL""", (vehicle_id,)).rowcount
     return {"vehicle_id": str(vehicle_id), "revoked_codes": n}
+
+
+def prune_attempts(db) -> int:
+    return db.execute("DELETE FROM v1_enrollment_attempts "
+                      "WHERE slot < now() - interval '1 day'").rowcount
 
 
 def reset_rate_limit() -> dict:

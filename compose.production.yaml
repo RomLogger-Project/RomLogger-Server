@@ -72,6 +72,11 @@ services:
       DATABASE_URL: postgresql://romlogger_app:${ROMLOGGER_APP_DB_PASSWORD:?}@db:5432/romlogger
       ROMLOGGER_ENABLE_COMMAND_CLAIM: "false"
       ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY: "false"
+      # #101 pairing exchange: disabled while the secret is empty (fail closed). HTTP is
+      # never allowed here; only TLS-proxy hops in ROMLOGGER_TRUSTED_PROXIES are trusted.
+      ROMLOGGER_ENROLLMENT_SECRET: ${ROMLOGGER_ENROLLMENT_SECRET:-}
+      ROMLOGGER_TRUSTED_PROXIES: ${ROMLOGGER_TRUSTED_PROXIES:-}
+      ROMLOGGER_ENROLLMENT_ALLOW_HTTP: "false"
     ports:
       - "127.0.0.1:18083:8003"
     depends_on:
@@ -131,6 +136,8 @@ services:
     command: ["python", "-m", "product_v1.migrate", "check"]
     environment:
       DATABASE_URL: postgresql://romlogger:${POSTGRES_PASSWORD:?}@db:5432/${ROMLOGGER_TARGET_DB:-romlogger}
+      # #101: python -m product_v1.enrollment issue needs the same secret as api-v1.
+      ROMLOGGER_ENROLLMENT_SECRET: ${ROMLOGGER_ENROLLMENT_SECRET:-}
     depends_on:
       db:
         condition: service_healthy

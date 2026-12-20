@@ -13,11 +13,12 @@
 | `ROMLOGGER_ENROLLMENT_ALLOW_HTTP` | 未設定 | `true` で HTTP を許可。**ローカル試験専用**。公開環境では設定しない |
 
 - 鍵の作成例：`python -c "import secrets;print(secrets.token_urlsafe(48))"`。`.env`（コミットしない）にだけ置く。鍵を変更すると未使用コードはすべて無効になる（登録済み端末のトークンには影響しない）。
-- 開発用 overlay（`compose.product-v1.yaml`）は `.env` を api-v1 に渡すので、`.env` に追記して api-v1 を再作成する。本番 Compose（S5）は環境変数の許可リスト方式なので、api-v1 と ops に上記変数を追加する必要がある（S5 側と調整）。
+- 開発用 overlay（`compose.product-v1.yaml`）は `.env` を api-v1 に渡すので、`.env` に追記して api-v1 を再作成する。本番 `compose.production.yaml` は許可リスト方式で、api-v1 に `ROMLOGGER_ENROLLMENT_SECRET`／`ROMLOGGER_TRUSTED_PROXIES`、ops に `ROMLOGGER_ENROLLMENT_SECRET` だけを渡す（`.env.production` で空なら無効）。api-v1 の `ROMLOGGER_ENROLLMENT_ALLOW_HTTP` は `false` に固定。発行CLIは `--profile ops run --rm ops python -m product_v1.enrollment issue ...`。
 - 交換APIは HTTPS 必須。プロキシ→api-v1 が平文でも、`ROMLOGGER_TRUSTED_PROXIES` にプロキシのアドレス（Docker の場合はブリッジのゲートウェイ等、api-v1 から見た接続元）を入れ、プロキシが `X-Forwarded-Proto: https` を付ける構成にする。未設定のままだと交換は 403 `HTTPS_REQUIRED`（fail closed）。
 - uvicorn は既定で 127.0.0.1 からの転送ヘッダーを自身でも信用する（`--forwarded-allow-ips`）。プロキシが同一ホストの loopback から直接接続する構成以外では影響しないが、意図しない場合は `--forwarded-allow-ips ''` を付ける。
 - 確認：`curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<server>/api/agent/v1/enrollment/exchange -H 'Content-Type: application/json' -d '{"code":"00000000"}'` が `400`（無効コード）なら HTTPS・鍵の設定は通っている。`403` は HTTPS 判定、`503` は鍵未設定。
-- DB 権限：交換は api-v1 の DB ロールで `v1_enrollment_codes` の SELECT/UPDATE、`v1_devices` の INSERT、`v1_enrollment_attempts` の SELECT/INSERT/UPDATE/DELETE、`v1_vehicles` の SELECT が必要。発行CLIは管理ロールで実行する。
+- DB 権限（`product_v1/db_roles.py`）：app ロールは `v1_enrollment_codes` の SELECT と UPDATE(`consumed_at`,`device_id`)、`v1_enrollment_attempts` の SELECT/INSERT と UPDATE(`attempts`)、`v1_devices` の INSERT。DELETE は持たない（古い試行計数は発行CLI・`reset-rate-limit` が owner で削除）。mcp ロールは新2表に一切アクセスできない。発行・失効CLIは owner で実行する。
+- **残余リスク**：app ロールに `v1_devices` の INSERT を付与したため、api-v1 が侵害された場合は任意の既存車両に端末を追加できる（従来は SELECT のみ）。コード照合を経ない追加は `v1_enrollment_codes.device_id` に対応が無いので、`enrollment status` と `v1_devices` の突合で検出できる。SECURITY DEFINER 関数に交換を閉じ込める案は後続検討。
 
 ## 2. 発行（管理者）
 
@@ -64,5 +65,5 @@ python -m product_v1.credentials rotate --device-id <device_id>    # トーク�
 - [ ] TLS 終端プロキシ経由でのみ到達でき、`ROMLOGGER_TRUSTED_PROXIES` が最小範囲
 - [ ] `ROMLOGGER_ENROLLMENT_ALLOW_HTTP` が未設定
 - [ ] プロキシのアクセスログに要求本文を記録しない設定
-- [ ] 本番 DB ロール（S5 `db_roles` POLICY）に新表 `v1_enrollment_codes` / `v1_enrollment_attempts` と `v1_devices` INSERT を追加済み
+- [x] 本番 DB ロール（`db_roles` POLICY）に新表と `v1_devices` INSERT を追加済み（`db_roles check` で確認）
 - [ ] §1 の curl 確認で 400 が返る

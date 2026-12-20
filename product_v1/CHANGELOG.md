@@ -14,6 +14,7 @@
 ### Compatibility
 - 既存 Bearer 認証・既存トークン・PoC・MCP 認証は不変。`store.SCHEMA_VERSION` と head 期待値（3試験）を 0008 に更新
 - wire v1 の7操作の照合試験では交換APIを別契約として除外
+- S5 統合後追従：`db_roles` POLICY に `v1_enrollment_codes`（app: SELECT＋UPDATE(consumed_at,device_id)）・`v1_enrollment_attempts`（app: SELECT/INSERT＋UPDATE(attempts)）・app の `v1_devices` INSERT を追加（mcp は新表アクセス無し、app に DELETE 無し。試行計数の掃除は owner CLI へ移動）。`compose.production.yaml`／`.env.production.example` に `ROMLOGGER_ENROLLMENT_SECRET`・`ROMLOGGER_TRUSTED_PROXIES`（api-v1、ops は秘密鍵のみ、ALLOW_HTTP は false 固定）
 
 ## [PR88-review] 最終統合レビュー対応（2026-12-20）
 
