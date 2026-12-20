@@ -37,13 +37,17 @@ main: `a38ec19`（S5指示書 #89 統合後）
 
 | 項目 | 担当 | 状態 |
 | --- | --- | --- |
-| PR #88 レビュー・main統合 | オーナー/ChatGPT | 待ち |
+| PR #88 レビュー・main統合 | オーナー/ChatGPT | 最終再レビュー P0/P1 なし・main 統合可（e21d459）、マージ待ち |
 | HTTPS・未認証401・別車両拒否・OAuth redirect/scope・DCR rate limit・実バインド・PoC非公開 | S5-B（手順）/S5-A（Lab再現） | NOT RUN |
 | backup→別DB restore・再起動保持 | S5-B（CI production-compose で PASS）/S5-A（Lab） | CI PASS、Lab NOT RUN |
 | 容量目安（1日/1か月概算） | S5-A | NOT RUN |
 | MCP位置情報の既定（S5-D D-1）：実GNSSを ChatGPT 接続へ付与する前に方針決定・実装 | オーナー判断→#91 | 未決（合成データ受入の阻害ではない） |
 | 本番候補VMの選定・公開許可 | ユーザー | 未依頼（A/B完了後に依頼） |
 | 実Entra/ChatGPT A〜D（D1〜D6） | S5-C＋ユーザー操作 | BLOCKED（公開承認待ち）。#70/#72 OPEN |
+
+## 後続候補（非ブロッキング）
+
+- #88 最終再レビュー残余：read_model `_WINDOW` が `captured_at >= since` のみで上限が無く、未来時刻が短期統計に残り得る。運転中音声受入の前に now＋許容差で除外するか不確かさを明示（最終PR時に Issue 化）。
 
 ## 他タスクとの調整
 
