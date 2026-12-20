@@ -26,8 +26,9 @@
 
 ## B. 公開HTTPSホスト（VPS管理者）
 
-1. 開発用サブドメイン（例 `mcp-dev.<自分のドメイン>`）の DNS を VPS に向ける。
-2. TLS入口に、そのホストの全パスを `127.0.0.1:18090` へ転送する設定を追加（[運用ガイド §1](product_mcp.md)）。既存PoCの `/mcp` 経路とは別ホストにする。S5 以降は指示書 §1 のとおり製品専用VMの独立した入口を使い、既存VPSの入口は変更しない（起動・入口は S5-B の製品専用手順に従う）。
+1. 入口は [deploy/ingress の README](../../deploy/ingress/README.md) を正本とする。API ホストと MCP ホストの2つを、Cloudflare の named tunnel の published application route から `127.0.0.1:18080`（nginx）へ向け、nginx がホストとパスを限定して `127.0.0.1:18083`（api-v1）と `127.0.0.1:18090`（product-mcp）へ振り分ける。**DNS を VPS の IP に直接向けたり、18083／18090 を直接公開したり、別の入口からホストの全パスを 18090 へ転送したりしない**（nginx のパス制限、`/register` のレート制限、path-only ログ、未知ホストの拒否を迂回してしまう）。
+2. 既存PoCの `/mcp` 経路や既存VPSの入口とは混ぜない（S5 以降は製品専用の入口だけを使う）。
+   （2026-12-20 S6 修正：旧版の「DNS を VPS に向ける」「全パスを 18090 へ転送」は S3-B 時点の案内で、現行の入口構成と合わないため置き換えた）
 3. `.env.production.example` を `.env.production`（chmod 600）にコピーし、A の3値と `MCP_BASE_URL=https://mcp-dev.<ドメイン>` ほかを設定（[本番運用の最小準備 §2・§3](production_readiness.md)）。`MCP_AUTH_PROVIDER=entra`／`MCP_BACKEND=product`／`MCP_GRANTS=db` は `compose.production.yaml` が固定する。
 4. `docker compose -f compose.production.yaml --env-file .env.production up -d --build`（db-setup が migrate→check→DBロール適用を行う。PoC の `compose.yaml` とは重ねない）。
 5. 外部から確認：`curl https://<host>/.well-known/oauth-authorization-server` の `issuer` が https で `S256` を含む、`POST https://<host>/mcp`（トークンなし）が 401（詳細は受入シート P1〜P5）。
@@ -58,6 +59,8 @@
 
 D1〜D6 が PASS した後に限り、`MCP_BACKEND=product` と実データ車両の付与へ進む（別途ユーザー判断）。
 
+> **2026-12-20 オーナー判断（個人利用のための簡素化）**：本番受入では D2 を省略し、D3 は既存の自動試験で代替する。どちらも本番では未実施で、PASS としては数えない。上の条件と下の E は S3-B／S5-C 時点の受入条件として残す。今回の判定は D1・D4・D5・D6 と証跡化で行い、現況は [Server MVP 現況 §4](../server_mvp_status.md) を正とする。
+
 ## C2. Claude カスタムコネクタ（利用者、任意。C の代わりまたは追加。付与と確認は D）
 
 1. Claude の設定 → コネクタ → カスタムコネクタを追加。URL は `https://<host>/mcp`。クライアント ID・シークレットは空欄（本サーバーは CIMD を広告しないため、Claude は DCR で自動登録する）。
@@ -67,7 +70,7 @@ D1〜D6 が PASS した後に限り、`MCP_BACKEND=product` と実データ車�
 
 ## E. 判定
 
-- #70 の「ChatGPT対応OAuthを実接続で確認」は D1〜D6 の実施結果でのみ PASS とする。未実施なら #70 は OPEN のまま、S4 最終受入の実認証項目は **BLOCKED（人間操作待ち）** と記載する。
+- （S3-B 時点の条件。2026-12-20 のオーナー判断による簡素化は D の注記を参照）#70 の「ChatGPT対応OAuthを実接続で確認」は D1〜D6 の実施結果でのみ PASS とする。未実施なら #70 は OPEN のまま、S4 最終受入の実認証項目は **BLOCKED（人間操作待ち）** と記載する。
 - FAIL 時は失敗点（例：CIMD 取得失敗、Entra の scope 形式、redirect 不一致）を記録し、S3-A 報告の代替（`enable_cimd=False` で DCR 限定等）を検討する。
 
 ## F. 運用上の注意（S6 追補）

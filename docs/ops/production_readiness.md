@@ -121,7 +121,8 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 
 ### 5.1 入口の要件（製品は特定しない）
 
-- 専用 MCP ホスト（例 `mcp.<domain>`）の全パスを `127.0.0.1:18090` へ、端末 API は別ホスト（例 `api.<domain>`）で `/api/agent/v1/` と `/health` だけを `127.0.0.1:18083` へ。
+- （2026-12-20 S6 注記：本項は入口製品を選ぶ前の要件。採用した実装は [deploy/ingress](../../deploy/ingress/README.md) で、Cloudflare named tunnel → `127.0.0.1:18080` の nginx → ホスト・パス限定で 18083／18090 という構成。nginx を迂回して 18083／18090 を直接公開しない）
+- MCP ホスト（例 `mcp.<domain>`）は MCP と OAuth に必要なパスだけを `127.0.0.1:18090` へ（許可パスは入口 README の一覧。それ以外は 404）、端末 API は別ホスト（例 `api.<domain>`）で `/api/agent/v1/` と `/health` だけを `127.0.0.1:18083` へ。
 - `/register` のレート制限は**入口で実効性のある方法**を使う。nginx は標準の `limit_req` で可能（例：`limit_req_zone $binary_remote_addr zone=mcp_register:10m rate=1r/m;` と `location = /register { limit_req zone=mcp_register burst=5 nodelay; limit_req_status 429; proxy_pass http://127.0.0.1:18090; }`）。Caddy の標準ビルドにはレート制限が無いため、使う場合はレート制限モジュール入りのビルドが必要。どちらでも、試験環境で連続登録が 429 になることを確認してから公開する。
 - **MCP ホストのアクセスログは path-only にするか無効にする。** OAuth の認可 code/state は `/auth/callback`・`/authorize` 等のクエリ文字列で届くため、通常のリクエスト行（`$request`・`request>uri`）を記録すると、product-mcp 側で `access_log=False` にしている意味が無くなる。保持期間の短縮では代替しない。クエリ・`Authorization`・`Cookie`・本文を記録しない。
   - nginx：`log_format` は **`http` コンテキスト**に置く（`server` 内に書くと設定エラー）：`log_format mcp_path '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent $request_time';`。MCP ホストの `server`（または `location`）で `access_log /var/log/nginx/mcp_access.log mcp_path;` を指定する（`$uri` はクエリを含まない。`$request`・`$request_uri`・`$args`・`$http_authorization`・`$http_cookie` を使わない）。OAuth 経路だけ `location ~ ^/(authorize|auth/callback|consent|token|register)$ { access_log off; proxy_pass …; }` としてもよい。`error_log` は `warn` 以上（`debug`/`info` はリクエスト行を出しうる）。エラーログにもクエリが出ないことを、実入口でエラーログも `LOG_FILES` に含めて検査する。

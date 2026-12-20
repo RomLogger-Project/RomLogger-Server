@@ -61,10 +61,11 @@ API の一覧は [Agent API v1 OpenAPI](docs/interfaces/agent_api_v1.openapi.jso
 | 端末を登録する管理者 | [ペアリング登録 runbook](docs/ops/device_enrollment.md) |
 | 開発者 | [AGENTS.md](AGENTS.md)、[ドキュメント一覧](docs/README.md)、[総合受入の手順と受入表](docs/ops/acceptance_s4.md) |
 
-本番での最小手順は次のとおりです。詳細と注意点は上記の資料を正本としてください。
+本番での初回の最小手順は次のとおりです。詳細と注意点、更新時の手順（`git` で固定 SHA に更新してから `up -d --build`。`.env.production` はコピーし直さない）は上記の資料を正本としてください。
 
 ```bash
-cp .env.production.example .env.production   # chmod 600。CHANGE_ME をすべて置換
+# 初回だけ：既存の .env.production を上書きしない（-n）。秘密を入れる前に 0600 にする
+cp -n .env.production.example .env.production && chmod 600 .env.production   # CHANGE_ME をすべて端末で置換
 docker compose -f compose.production.yaml --env-file .env.production up -d --build
 docker compose -f compose.production.yaml --env-file .env.production ps
 # 管理操作（owner 接続の一回実行コンテナ）
@@ -84,7 +85,7 @@ docker compose -f compose.production.yaml --env-file .env.production --profile o
 
 | リポジトリ | 役割 |
 | --- | --- |
-| [RomLogger_AndroidApp](https://github.com/zawa356/RomLogger_AndroidApp) | Android 車載クライアント（ECU・GNSS・IMU の取得、送信、表示）。現状は模擬入力の段階で、実機試験は未実施 |
+| [RomLogger_AndroidApp](https://github.com/zawa356/RomLogger_AndroidApp) | Android 車載クライアント（ECU・GNSS・IMU の取得、送信、表示）。Lab での実機検証（Android 端末から隔離 Server への HTTPS 送信・再送、実測 IMU など）は Android 側で実施済み。本番 Server との結合と実 ECU は未検証 |
 | [RomRaider_agent](https://github.com/zawa356/RomRaider_agent) | Windows 版 RomRaider 連携 Agent（RRBridge）。Server MVP の間は追加開発を凍結 |
 
 ## 旧PoC について

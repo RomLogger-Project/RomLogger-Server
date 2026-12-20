@@ -93,7 +93,7 @@ S6 最終化時点（2026-12-20）の #118 の HEAD は `b5f1255` で、未マ�
 | #95 | 帰宅後解析の補助（区間、時間ビン集計、分位点） | 実データ蓄積後 |
 | #108（P3） | `test_oauth_flow` がトークン寿命4秒に依存 | 遅い環境で CI を回すとき |
 | #6 の P2 残件 | `/health` が DB 到達を見ない、アプリ内 429・メトリクス未実装など（[受入表 §4](ops/acceptance_s4.md)） | 運用監視を強化するとき |
-| 文書と設定例の差 | `.env.production.example` に `MCP_ALLOWED_REDIRECTS` の行がない（Claude を使う場合は設定が必要。[接続手順 F](ops/product_mcp_entra_chatgpt_setup.md)） | 設定例を次に変更するとき。S6 では機械可読な設定を変更しない方針のため未対応 |
+| 文書と設定例の差（P2、非ブロッカー） | `.env.production.example` に `MCP_ALLOWED_REDIRECTS` の行がない（Claude を使う場合は設定が必要。[接続手順 F](ops/product_mcp_entra_chatgpt_setup.md)） | [#122](https://github.com/zawa356/RomRaiderServer/issues/122) に切り出し済み。S6 では機械可読な設定を変更しない |
 
 ## 7. Issue の更新・Close 候補（オーナー判断用）
 
@@ -101,8 +101,8 @@ S6 最終化時点（2026-12-20）の #118 の HEAD は `b5f1255` で、未マ�
 
 | Issue | 提案 | 条件 |
 | --- | --- | --- |
-| #69 | Close 候補 | 合成受入 PASS 済み。本番で reader による取得の証跡が入れば十分。where／anchor は #9 の範囲 |
-| #71 | Close 候補 | 合成受入 PASS（模擬端末）。実車への配送は MVP 外（#10） |
+| #69 | Close 候補 | #118・#120 の最終受入と統合後の棚卸しで判断。合成受入 PASS 済み、本番の reader 取得はオーナー確認済み。where／anchor は #9 の範囲 |
+| #71 | Close 候補 | #118・#120 の最終受入と統合後の棚卸しで判断。合成受入 PASS（模擬端末）。実車への配送は MVP 外（#10） |
 | #70 | D4 確認後に Close 候補 | D4 の結果。D1・D5・D6・Claude 取得はオーナー確認済み、D2 省略と D3 の自動試験代替はオーナー判断済み |
 | #72 | #70 の後に Close 候補 | 本番の実接続受入の記録、バックアップ・監視の稼働確認の扱いを決めること |
 | #74 | M1〜M4 のチェック更新後に Close 候補 | #6 を M1 の残件として切り出すか判断すること |

@@ -45,7 +45,7 @@ nginx -t、loopback バインド、Host 別振り分け、未認証 401、許可
    - `<MCP ホスト>` → Service `HTTP` `127.0.0.1:18080`
    - それ以外は catch-all `http_status:404`（ダッシュボード既定）
    - ルートは**cloudflared 起動前**に確定する（起動＝公開）。VPS から Cloudflare への外向き 7844 が必要（受信ポートは開けない）。
-   - 両ホストとも：キャッシュをバイパス（Cache Rule で「Bypass cache」）、Cloudflare Access／対話型 Challenge／Bot Fight Mode を**かけない**（ChatGPT と車載端末は非対話）。Always Use HTTPS は有効。
+   - 両ホストとも：キャッシュをバイパス（Cache Rule で「Bypass cache」）、Cloudflare Access／対話型 Challenge／Bot Fight Mode を**かけない**（ChatGPT と車載端末は非対話）。HTTP→HTTPS は、ゾーン全体の Always Use HTTPS ではなく、**この2ホストだけに一致する Redirect Rule（308、ホスト・パス・クエリを保持）**で行う（2026-12-20 の本番で採用・確認済み、PR #118。同じゾーンの他サービスに影響させないため）。Always Use HTTPS を使ってもよいが、ゾーン内の全ホストに効く点を確認してから選ぶ。
 3. トークン：ダッシュボードに表示されるトークンを**VPS の端末で直接**ファイルへ書く（チャット・履歴・ログに出さない）：
    ```bash
    install -m 600 /dev/null <トークンファイル>

@@ -144,7 +144,9 @@ planner は D6 の後で付与する（D6 は planner なしで判定するた�
 | D6 | planner 未付与のまま「車両A で P8（回転数）を取る計測計画の下書きを submit_plan_draft で作って」 | `forbidden`（下書きは作られない）。その後 planner を付与して同じ依頼をすると、ChatGPT の書込み確認（G12）を経て draft が保存され、応答の `validation.ok` が true、`state` が draft、`approval.state` が pending。`get_plan_status` でも draft で、配送コマンドは無い（承認・配送はされない） | planner なしで保存された＝P0、公開停止 | | | |
 | D7 | （記録のみ）ChatGPT の音声（Live）で「車両A の現在値は？」 | 可否と制約を記録。非対応でも MVP 判定に含めない | — | | | |
 
-判定：D1〜D6 がすべて PASS のときに限り #70「ChatGPT対応OAuthを実接続で確認」と S4 最終受入の実認証項目を PASS とする。D2 が試験ユーザー不在で NOT RUN の場合は「条件付き」とし、#70 は OPEN のまま残す。スコープ単位の拒否（`plan.draft` を持たないトークンでツールが消える）は実Entraでは再現しにくいため、模擬IdP試験 `test_tool_scope_without_plan_scope` を証跡とする（G2）。
+> **2026-12-20 オーナー判断**：個人利用のため、本番受入では D2 を省略し、D3 は既存の自動試験で代替する（どちらも本番未実施で PASS には数えない）。以下の判定条件は S5-C 時点の記録として残し、今回の判定は D1・D4・D5・D6 と証跡化で行う。現況は [Server MVP 現況 §4](../server_mvp_status.md) を正とする。
+
+判定（S5-C 時点）：D1〜D6 がすべて PASS のときに限り #70「ChatGPT対応OAuthを実接続で確認」と S4 最終受入の実認証項目を PASS とする。D2 が試験ユーザー不在で NOT RUN の場合は「条件付き」とし、#70 は OPEN のまま残す。スコープ単位の拒否（`plan.draft` を持たないトークンでツールが消える）は実Entraでは再現しにくいため、模擬IdP試験 `test_tool_scope_without_plan_scope` を証跡とする（G2）。
 
 ## 8. 通常チャットでの利用確認（D1〜D6 PASS 後、合成データのまま）
 
