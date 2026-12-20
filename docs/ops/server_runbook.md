@@ -4,7 +4,7 @@
 | --- | --- |
 | 対象 | `product_v1`（製品 Agent API）、製品MCP（`product_mcp/`、[製品MCP運用ガイド](product_mcp.md)）、PostgreSQL 16 |
 | 状態 | **v0.2（2026-12-20、S4-final）**。使い捨て PostgreSQL 16 と CI の使い捨て Compose でのみ確認。実VPS・本番DB・公開DNS/TLSでは未実施 |
-| 関連 | [受入手順](acceptance_s4.md)、[製品README](../../product_v1/README.md)、[運用詳細設計](../operations_detailed_design.md)、[共有契約](../interfaces/server_s2_s4_shared_contracts.md) |
+| 関連 | **本番は [本番運用の最小準備](production_readiness.md)（製品専用 `compose.production.yaml`、DBロール分離、公開前チェックリスト）を正本とする**。[受入手順](acceptance_s4.md)、[製品README](../../product_v1/README.md)、[運用詳細設計](../operations_detailed_design.md)、[共有契約](../interfaces/server_s2_s4_shared_contracts.md) |
 
 この手順は**合成データの使い捨て環境**で検証したものです。本番に適用する場合は、別途ユーザーの承認を得てから、同じ手順をまず使い捨て環境で再現してください。
 
@@ -28,7 +28,7 @@
 | `READ_CURSOR_SECRET` | 参照層 cursor の HMAC 鍵（製品MCPのページング） | 32バイト以上。未設定なら複数ページの cursor を拒否（契約§3） |
 | `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY` | 計測計画を模擬端末へ配送 | 未設定＝無効。実車への動的適用の設定は存在しない |
 
-`INGEST_TOKEN`／`AGENT_TOKEN`／`MCP_TOKEN` は旧PoC用で、製品版の認証には使わない。
+`INGEST_TOKEN`／`AGENT_TOKEN`／`MCP_TOKEN` は旧PoC用で、製品版の認証には使わない。`compose.product-v1.yaml` は `env_file` を使わず、`DATABASE_URL` と claim 系2フラグ（既定 false）だけを `product-v1-migrate`／`api-v1` に渡す（S5-B）。本番では owner・app・mcp の DB ロールを分ける（[本番運用の最小準備 §4](production_readiness.md)）。
 
 ## 2. 起動・停止
 
@@ -106,6 +106,7 @@ docker compose ... exec -T -e DATABASE_URL=postgresql://romlogger:<pw>@db:5432/r
   api-v1 python -m product_v1.migrate check
 ```
 
+- 本番（`compose.production.yaml`）では、暗号化バックアップの復号をパイプで行い、owner のパスワードをコマンド行に入れない手順（`ROMLOGGER_TARGET_DB`）を使う：[本番運用の最小準備 §7.2](production_readiness.md)。上の `-e DATABASE_URL=...` は使い捨て環境向け。
 - 既存データのある DB へ上書き復元はしない（受入試験で「非空DBへの復元は全体失敗し、内容不変」を確認）。
 - 復元後に API の接続先を切り替える場合は `DATABASE_URL` を変更して `api-v1` を再起動する。
 - 復元直後、端末の再送は同じ record ID なら `duplicate_count` として扱われ、新規データは取込連番（`ingest_seq`）の続きから入る（受入試験で確認）。

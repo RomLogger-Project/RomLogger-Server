@@ -16,6 +16,10 @@ on:
       - 'Dockerfile'
       - 'compose.yaml'
       - 'compose.product-v1.yaml'
+      - 'compose.production.yaml'
+      - '.env.production.example'
+      - 'Dockerfile.product-mcp'
+      - 'scripts/ops/**'
   pull_request:
     paths:
       - 'product_v1/**'
@@ -28,6 +32,10 @@ on:
       - 'Dockerfile'
       - 'compose.yaml'
       - 'compose.product-v1.yaml'
+      - 'compose.production.yaml'
+      - '.env.production.example'
+      - 'Dockerfile.product-mcp'
+      - 'scripts/ops/**'
   workflow_dispatch:
 
 permissions:
@@ -75,6 +83,8 @@ jobs:
             sudo apt-get install -y -qq postgresql-client-16
             echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
           fi
+      - name: age (encrypted-backup tests, S5-B)
+        run: command -v age || { sudo apt-get update -qq && sudo apt-get install -y -qq age; }
       - name: Install product MCP + product API test dependencies (one venv)
         # product_mcp/requirements-dev.txt pins fastmcp/mcp 2.x and includes fastapi,
         # psycopg, sqlalchemy and alembic for product_v1. The root requirements.txt
@@ -155,3 +165,138 @@ jobs:
       - name: Tear down disposable stack and volumes
         if: always()
         run: $COMPOSE down -v
+
+  production-compose:
+    # S5-B: the standalone product-only compose file. CI-only dummy values; no real
+    # credentials, no public exposure. Prints variable NAMES only, never values.
+    name: Production compose - product only, env allowlist, DB roles, backup/restore, restart
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PROD: docker compose -f compose.production.yaml --env-file .env.production
+      OPS: docker compose -f compose.production.yaml --env-file .env.production --profile ops run --rm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disposable CI-only .env.production (never real credentials)
+        run: |
+          cat > .env.production <<'EOF'
+          POSTGRES_PASSWORD=ci_only_owner_password_0123456789
+          ROMLOGGER_APP_DB_PASSWORD=ci_only_app_password_0123456789
+          ROMLOGGER_MCP_DB_PASSWORD=ci_only_mcp_password_0123456789
+          MCP_BASE_URL=https://mcp.ci.invalid
+          MCP_ENTRA_TENANT_ID=00000000-0000-0000-0000-000000000000
+          MCP_ENTRA_CLIENT_ID=11111111-1111-1111-1111-111111111111
+          MCP_ENTRA_CLIENT_SECRET=ci-only-not-a-secret
+          MCP_JWT_SIGNING_KEY=ci-only-signing-key-0123456789abcdefghij
+          MCP_STORAGE_ENCRYPTION_KEY=ci-only-storage-key-0123456789abcdefghij
+          READ_CURSOR_SECRET=ci-only-read-cursor-secret-0123456789abcdef
+          # Present on purpose: must not reach any container.
+          INGEST_TOKEN=ci_only_legacy_ingest
+          MCP_TOKEN=ci_only_legacy_mcp
+          ROMLOGGER_ENABLE_COMMAND_CLAIM=true
+          EOF
+      - name: Config is valid, fails closed without the env file, defines no PoC service
+        run: |
+          $PROD config -q
+          if docker compose -f compose.production.yaml config -q 2>/dev/null; then
+            echo "config must fail without .env.production" >&2; exit 1; fi
+          test "$($PROD config --services | sort | tr '\n' ' ')" = "api-v1 db db-setup product-mcp "
+      - name: Start db -> db-setup (migrate + roles) -> api-v1 + product-mcp
+        run: |
+          $PROD up -d --build
+          for i in $(seq 1 45); do
+            curl -fsS http://127.0.0.1:18083/health >/dev/null && curl -fsS http://127.0.0.1:18090/healthz >/dev/null && exit 0
+            sleep 2
+          done
+          echo "product services did not become healthy" >&2; exit 1
+      - name: Bindings - db unpublished, API/MCP loopback only, no PoC proxy
+        run: |
+          $PROD ps --format json | python3 -c '
+          import json,sys
+          rows=[json.loads(l) for l in sys.stdin if l.strip()]
+          rows=rows[0] if rows and isinstance(rows[0],list) else rows
+          seen=set()
+          for r in rows:
+              pubs=[p for p in (r.get("Publishers") or []) if p.get("PublishedPort")]
+              seen.add(r["Service"])
+              assert r["Service"] in ("db","api-v1","product-mcp"), r["Service"]
+              if r["Service"]=="db": assert not pubs, pubs
+              for p in pubs: assert p["URL"]=="127.0.0.1", p
+          assert seen=={"db","api-v1","product-mcp"}, seen
+          print("bindings: PASS")'
+          if curl -fsS -m 3 http://127.0.0.1:8080/ >/dev/null 2>&1; then echo "PoC proxy answered" >&2; exit 1; fi
+      - name: Env allowlist and runtime DB roles (names only)
+        run: |
+          names() { $PROD exec -T "$1" python -c 'import os;print(" ".join(sorted(os.environ)))'; }
+          api=$(names api-v1); mcp=$(names product-mcp)
+          for bad in INGEST_TOKEN AGENT_TOKEN MCP_TOKEN POSTGRES_PASSWORD ROMLOGGER_APP_DB_PASSWORD ROMLOGGER_MCP_DB_PASSWORD MCP_ENTRA_CLIENT_SECRET MCP_JWT_SIGNING_KEY MCP_STORAGE_ENCRYPTION_KEY READ_CURSOR_SECRET; do
+            case " $api " in *" $bad "*) echo "api-v1 has $bad" >&2; exit 1;; esac
+          done
+          for bad in INGEST_TOKEN AGENT_TOKEN MCP_TOKEN POSTGRES_PASSWORD ROMLOGGER_APP_DB_PASSWORD ROMLOGGER_MCP_DB_PASSWORD ROMLOGGER_ENABLE_COMMAND_CLAIM; do
+            case " $mcp " in *" $bad "*) echo "product-mcp has $bad" >&2; exit 1;; esac
+          done
+          test "$($PROD exec -T api-v1 python -c 'import os;print(os.environ["ROMLOGGER_ENABLE_COMMAND_CLAIM"])')" = "false"
+          who() { $PROD exec -T "$1" python -c 'import os,psycopg;print(psycopg.connect(os.environ["DATABASE_URL"]).execute("select current_user").fetchone()[0])'; }
+          test "$(who api-v1)" = "romlogger_app"
+          test "$(who product-mcp)" = "romlogger_mcp"
+          $OPS ops python -m product_v1.db_roles check
+          echo "env allowlist + roles: PASS"
+      - name: Unauthenticated MCP is refused
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18090/mcp \
+            -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}')
+          test "$code" = "401"
+      - name: Provision (owner, ops profile) and run the synthetic client through api-v1
+        run: |
+          $OPS ops python -m product_v1.admin --display-name 'Synthetic vehicle CI prod' > /tmp/device.json
+          export RL_DEVICE_TOKEN="$(python3 -c 'import json;print(json.load(open("/tmp/device.json"))["device_token"])')"
+          echo "::add-mask::$RL_DEVICE_TOKEN"
+          python3 scripts/acceptance/synthetic_client.py --base-url http://127.0.0.1:18083 \
+            --device-id "$(python3 -c 'import json;print(json.load(open("/tmp/device.json"))["device_id"])')" \
+            --vehicle-id "$(python3 -c 'import json;print(json.load(open("/tmp/device.json"))["vehicle_id"])')"
+          rm -f /tmp/device.json
+          $OPS mcp-admin add-subject --subject 'https://issuer.ci.invalid|ci-user' --actor ci
+      - name: Encrypted backup (fail closed without key), decrypt-restore into a second DB, compare
+        run: |
+          command -v age || { sudo apt-get update -qq && sudo apt-get install -y -qq age; }
+          age-keygen -o /tmp/ci_backup_key.txt 2>/dev/null
+          export AGE_RECIPIENT="$(age-keygen -y /tmp/ci_backup_key.txt)"
+          # No recipient -> refused, nothing written.
+          if env -u AGE_RECIPIENT ROMLOGGER_DIR="$PWD" BACKUP_DIR=/tmp/rlbackup scripts/ops/romlogger_backup.sh; then
+            echo "backup without AGE_RECIPIENT must fail" >&2; exit 1; fi
+          test -z "$(ls -A /tmp/rlbackup 2>/dev/null)"
+          ROMLOGGER_DIR="$PWD" BACKUP_DIR=/tmp/rlbackup KEEP=2 scripts/ops/romlogger_backup.sh
+          dump=$(ls /tmp/rlbackup/romlogger_*.dump.age | head -1)
+          if head -c 5 "$dump" | grep -q PGDMP; then echo "backup is not encrypted" >&2; exit 1; fi
+          $PROD exec -T db createdb -U romlogger rl_restore
+          # Decrypt into the pipe only (no plaintext dump on disk).
+          age -d -i /tmp/ci_backup_key.txt "$dump" | $PROD exec -T db pg_restore -U romlogger -d rl_restore \
+            --no-owner --no-privileges --exit-on-error --single-transaction
+          # Owner-side one-shots target the restore DB by name; no password on the command line.
+          $OPS ops sh -c 'python scripts/acceptance/disposable_pg.py digest --url "$DATABASE_URL"' > /tmp/a.json
+          ROMLOGGER_TARGET_DB=rl_restore $OPS ops sh -c 'python scripts/acceptance/disposable_pg.py digest --url "$DATABASE_URL"' > /tmp/b.json
+          python3 scripts/acceptance/disposable_pg.py compare /tmp/a.json /tmp/b.json
+          ROMLOGGER_TARGET_DB=rl_restore $OPS ops python -m product_v1.migrate check
+      - name: Restart and full down/up keep data, roles and health
+        run: |
+          before=$($OPS ops python -c 'import os,psycopg;print(psycopg.connect(os.environ["DATABASE_URL"]).execute("select count(*) from v1_records").fetchone()[0])')
+          $PROD restart api-v1 product-mcp
+          $PROD down
+          $PROD up -d
+          for i in $(seq 1 45); do
+            curl -fsS http://127.0.0.1:18083/health >/dev/null && curl -fsS http://127.0.0.1:18090/healthz >/dev/null && break
+            sleep 2
+          done
+          after=$($OPS ops python -c 'import os,psycopg;print(psycopg.connect(os.environ["DATABASE_URL"]).execute("select count(*) from v1_records").fetchone()[0])')
+          test "$before" = "$after" && test "$before" -gt 0
+          $OPS ops python -m product_v1.db_roles check >/dev/null
+          ROMLOGGER_DIR="$PWD" BACKUP_DIR=/tmp/rlbackup scripts/ops/romlogger_healthcheck.sh   # counts the .dump.age only
+          docker inspect --format '{{.HostConfig.LogConfig.Type}} {{index .HostConfig.LogConfig.Config "max-size"}}' \
+            $($PROD ps -q api-v1) | grep -q '^json-file 10m$'
+      - name: Logs on failure (no secrets are logged)
+        if: failure()
+        run: $PROD logs --tail=100 db db-setup api-v1 product-mcp
+      - name: Tear down disposable stack and volumes
+        if: always()
+        run: $PROD down -v

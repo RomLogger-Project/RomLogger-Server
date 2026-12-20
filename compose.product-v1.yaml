@@ -1,10 +1,14 @@
 # Opt-in product v1 Server-only overlay. Existing PoC remains untouched.
 # Local loopback binding; no production exposure and no automatic rollout.
+# Explicit variable allowlist (no env_file, S5-B): legacy PoC tokens (INGEST/AGENT/MCP_TOKEN),
+# MCP signing/storage keys and the Entra secret in .env never reach these containers.
+# For production use the standalone compose.production.yaml (no PoC services, separate DB roles).
 services:
   product-v1-migrate:
     build: .
     command: python -m product_v1.migrate upgrade
-    env_file: .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
     depends_on:
       db:
         condition: service_healthy
@@ -12,7 +16,10 @@ services:
   api-v1:
     build: .
     command: uvicorn product_v1.api:app --host 0.0.0.0 --port 8003
-    env_file: .env
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
+      ROMLOGGER_ENABLE_COMMAND_CLAIM: ${ROMLOGGER_ENABLE_COMMAND_CLAIM:-false}
+      ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY: ${ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY:-false}
     ports:
       - "127.0.0.1:18083:8003"
     depends_on:

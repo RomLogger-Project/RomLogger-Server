@@ -56,7 +56,7 @@ ChatGPT ──HTTPS──> 既存TLS入口(Caddy等) ──> 127.0.0.1:18090  pr
 | `MCP_ACCESS_TOKEN_TTL` | | MCPトークン寿命秒（既定3600）。期限後は refresh |
 | `MCP_CLIENT_REGISTRATION_TTL` | | 動的登録（未認証の `/register`）の保持秒（既定 604800=7日）。token取得・refreshのたびに延長、放置された登録は失効 |
 | `MCP_ENABLE_CIMD` | | CIMD（URL形式 client_id をサーバーが取得）を有効化。既定 off（DCR のみ）。ChatGPT 実接続で CIMD が必須と判明した場合のみ on |
-| `MCP_DATABASE_URL` | | compose 用。MCP 専用の DB 接続（未設定なら `DATABASE_URL`）。read＋draft のみの専用ロールは後続 |
+| `MCP_DATABASE_URL` | | compose 用。MCP 専用の DB 接続（未設定なら `DATABASE_URL`）。本番の `compose.production.yaml` では read＋draft のみの専用ロール `romlogger_mcp` を使う（[本番運用の最小準備 §4](production_readiness.md)） |
 | `MCP_MAX_RESPONSE_BYTES` | | ツール応答上限（既定 1 MiB）。超過は `limit_exceeded` |
 
 秘密は `.env`（コミット禁止）またはホストの秘密ストアから注入する。compose は `env_file` を使わず上表の変数だけをコンテナへ渡す（旧PoCの `INGEST_TOKEN` 等は渡らない）。
@@ -102,7 +102,7 @@ docker compose ... exec product-mcp python -m product_mcp.admin grant-vehicle --
 
 - 上流が `telemetry.read` を付与しなかったトークンは 403 insufficient_scope ではなく **401 invalid_token**（プロキシが必須スコープ欠落を無効トークン扱いするため）。拒否である点は同じ。
 - ツール別スコープ不足は HTTP 403 ではなく、ツールが一覧から消え呼出しは `Unknown tool`（stateless JSON 応答時）。ステップアップ認可は発生しない。
-- 汎用OIDCモードでは ChatGPT が `openid` を要求しないため、プロキシが上流へ `openid` を自動付加する（`product_mcp/auth.py` の `OpenIdProxy`）。Entra モードは AzureProvider 既定の openid/profile/offline_access を使う。
+- 汎用OIDCモードでは ChatGPT が `openid` を要求しないため、プロキシが上流へ `openid` を自動付加する（`product_mcp/auth.py` の `OpenIdProxy`）。Entra モードは `api://<client_id>/telemetry.read`・`api://<client_id>/plan.draft`・`offline_access` だけを送り、`openid`/`profile` は送らない（本人識別は Entra v2 アクセストークンの `iss`/`sub`。`tests/product_mcp/test_entra_preflight.py` で固定）。
 - 永続ストアはファイル（暗号化）で単一プロセス前提。多重起動・水平分割はしない（FileTreeStore はファイルロックなし）。
 - アプリ内のレート制限（429）・メトリクスは未実装（#6/#72 の残課題）。`/register` は入口での制限を必須とする（§3）。
 
