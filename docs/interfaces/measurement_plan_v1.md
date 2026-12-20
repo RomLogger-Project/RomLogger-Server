@@ -1,0 +1,85 @@
+# 計測計画 v1（#71 / S3-C）— 作成・明示承認・模擬配送
+
+| 項目 | 内容 |
+| --- | --- |
+| 状態 | 2026-12-20 S3-C 実装（Draft PR、base=`sprint/server-s2-s4`、未マージ） |
+| 指示書 | [S3-C](../instructions/2026-12-20_S3C_measurement_delivery.md) / [統括](../instructions/2026-12-20_S2-S4_parallel.md) |
+| 上位 | [共有契約 §4](server_s2_s4_shared_contracts.md) / [wire v1 IF-005/006](server_agent_wire_v1.md) / [OpenAPI 1.2.0-draft](agent_api_v1.openapi.json) |
+| 実装 | `product_v1/measurement/`、migration `0006_measurement_plans` |
+| 解禁状態 | **実車への動的適用は不可**。配送は `plan_delivery_mode='simulated'` の模擬端末かつ `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true` のときだけ |
+
+## 1. 流れと状態
+
+```
+能力snapshot ─▶ create_plan_draft (planner/MCP可) ─▶ [draft]
+                                   │ CLI approve（内容ハッシュ先頭12桁の復唱）
+                                   ▼
+                              [approved] ─ CLI issue ─▶ command queued
+                                   │                       │ claim（模擬端末のみ）
+                                   │                       ▼
+                                   │                 leased ─▶ received ─▶ applying ─▶ applied_unverified ─▶ verified
+                                   │                       （report。lease切れ/失効/上書きは unknown、自動再送なし）
+                                   └ revoke / 期限 / 新計画承認で superseded
+```
+
+計画 `state`: `draft` / `approved` / `rejected` / `expired`（draft期限または承認期限切れ）/ `revoked` / `superseded`（同taskの新revision、または同車両の別計画が承認された）。
+
+`get_plan_status.commands[].stages` は**別々の状態**として返す:
+
+| stage | 値 | 根拠 |
+| --- | --- | --- |
+| `accepted` | `pending` / `approved` | 人の明示承認（`v1_plan_decisions`） |
+| `delivery` | `pending`（queued）/ `leased` / `delivered` | Server の配送リース |
+| `application` | `not_started` / `received` / `applying` / `applied_unverified` / `verified` / `failed` / `rejected` / `expired` / `cancelled` / `unknown` | 端末 report（端末の主張） |
+| `quality` | `not_applicable` / `unverifiable` / `awaiting_observations` / `observed` | **Server が受信した観測**から独立に判定（適用報告以降に同端末から計画項目の値が届いたか。値そのものは返さない） |
+
+## 2. 公開関数（MCP 境界、共有契約 §4）
+
+`from product_v1.measurement import list_plannable_parameters, create_plan_draft, get_plan_status, PlanError, LIMITS`。
+承認・却下・失効・配送発行は `product_v1.measurement.approval`（`__init__` から再公開しない）で、管理CLIからのみ使う。
+
+- 全関数の先頭で `Principal.may_access(vehicle_id)` と役割を検証。他車両・不存在は同じ `not_found`。
+- `list_plannable_parameters`（reader / planner / approver）: 最新 capability snapshot の ECU 項目（`verified = availability=='verified_readable'`、`unsupported` も表示）＋ #68 固定表の GNSS/IMU（Server に証跡がないため常に `verified=false`, `availability="defined"`）。
+- `create_plan_draft`（planner）: 引数は契約どおり。`expires_in_seconds` は 60〜604800 の整数（必須）。結果に `content_hash` を**追加**（契約キーはすべて維持）。
+  - 構造エラー（空、201件以上、重複ID、未知キー、rate≤0、目的0/501文字超、期限範囲外）は保存せず `invalid_argument`／`limit_exceeded`。
+  - 意味エラーは保存して `validation.ok=false`: `UNKNOWN_PARAMETER`、`UNSUPPORTED_PARAMETER`、`RATE_TOO_HIGH`、`TOO_MANY_PARAMETERS`。警告: `UNVERIFIED_CAPABILITY`。
+  - `base_plan_revision_id` が**未承認draft**のtaskなら同task内に revision+1（旧revisionは superseded）。承認済み/稼働中のbaseなら**別task**の新draftとし、稼働中計画には触れない（未承認draftが現行計画を上書きしない＝旧設定維持）。
+- `get_plan_status`（reader / planner / approver）: 契約キー＋追加キー `revision_number`、`content_hash`、`validation`、`draft_expires_at`、`parameters`、`commands[].{device_id,expires_at,stages}`。
+- エラーは `PlanError(code, message, details)`。コードは §3 と同じ体系。CLI専用関数のみ `conflict`（状態競合）を追加で使う。
+
+上限（`LIMITS`、v0.1）: ECU 20項目・10 Hz（Agent の K-Line ガード `profile.maxParams=20` と同値。Agent 側ガードは引き続き独立に有効）、GNSS 9項目・10 Hz、IMU 6項目・50 Hz、合計50項目。`rate_hz=null` は端末既定。
+
+## 3. 明示承認（管理CLI）
+
+```
+python -m product_v1.measurement.cli --operator NAME show    --plan-revision-id P   # confirm_hash を表示
+python -m product_v1.measurement.cli --operator NAME approve --plan-revision-id P --confirm-hash XXXXXXXXXXXX [--accept-unverified] [--approval-seconds 3600]
+python -m product_v1.measurement.cli --operator NAME issue   --plan-revision-id P --device-id D [--expires-in 900] [--expected-profile-revision-id R]
+python -m product_v1.measurement.cli --operator NAME reject|revoke --plan-revision-id P [--reason ...]
+python -m product_v1.measurement.cli --operator NAME simulated-device --device-id D --on|--off
+```
+
+- 承認は内容ハッシュ先頭12桁以上の復唱が必須。自然言語・AI提案のみでは承認されない。承認時に**最新能力で再検証**し、未検証項目は `--accept-unverified` を明示しない限り拒否。
+- 承認は1 revision に1回（DB 部分一意索引）。`v1_approval_scopes`（`allowed_actions={apply_measurement_plan}`、既定1時間・最大24時間）と `v1_plan_decisions`（追記専用）を同一トランザクションで作成し、task を `active`、同車両の旧 active task を `completed` にする（旧 lease は次の claim で `unknown`）。
+- `issue` は承認中の計画・同車両の失効していない端末にのみ、1端末1計画あたり未終結1件まで。`expires_at` は承認期限を超えない。
+- `revoke` は scope を失効し、queued は `cancelled`、leased は次の claim で `unknown`（実行有無を断定しない）。
+- 操作者名は `cli:<operator>` として `approved_by`/`decided_by` に記録。
+
+## 4. 配送の最小拡張（wire v1 後方互換）
+
+- **claim**: `apply_measurement_plan` は次をすべて満たすときだけ候補になる — 既存 `ROMLOGGER_ENABLE_COMMAND_CLAIM=true`、`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true`、端末 `plan_delivery_mode='simulated'`、計画に同一 approval scope・同一 content hash の承認があり revoke されていない、既存の task/scope/期限/最新revision/端末失効条件。適用対象は**新しい**計画なので、他 action と違い `current_plan_revision_id` との一致を求めない（一致していれば適用済みとして配送しない）。
+- lease 応答に任意 `measurement_plan`（`schema`, `plan_revision_id`, `content_hash`, `purpose`, `capability_snapshot_id`, `parameters[{parameter_id,name,unit,sensor_kind,rate_hz}]`）を追加。他 action の応答は不変。
+- **report**: `apply_measurement_plan` の `applied_unverified`/`verified` は `observed_profile_revision_id`（同端末に登録済み）が必須。無ければ 422 `OBSERVED_PROFILE_REQUIRED` / `UNKNOWN_PROFILE_REVISION`。他 action の report は不変。
+- reconcile は変更なし（未解決 command があれば `action_required`、自動再実行しない）。
+- `DELIVERABLE_ACTIONS` は `("suspend_ai_changes",)` のまま。`SIMULATED_ONLY_ACTIONS=("apply_measurement_plan",)` を別に定義。
+
+## 5. DB（0006_measurement_plans、追加のみ）
+
+`v1_measurement_plans`（計画メタ、更新・削除禁止トリガー）、`v1_plan_decisions`（approved/rejected/revoked、追記専用、approved/rejected は1件まで）、`v1_devices.plan_delivery_mode`（NULL=配送しない、`simulated` のみ許可）、`v1_plan_revisions` の task_id/revision_number/plan_payload 変更と削除を禁止するトリガー。計画本文は既存 `v1_plan_revisions.plan_payload`。
+
+## 6. 範囲外・後続
+
+- 実車への動的適用（独立安全条件・受入が必要。値を許す設定自体が無い）。
+- Android の表示 preset 遠隔変更: 既存 wire v1 に表示設定の概念がないため今回は扱わない（Issue 候補: 「Android 表示 preset の Server 配信契約」。計測計画 payload とは独立させる）。Android repo は未変更。
+- 参照（S2）との接続は統合後。現状 `quality` は `v1_values` を直接見る診断実装。
+- MCP ツール化は S3-B（`list_plannable_parameters` / `submit_plan_draft` / `get_plan_status` の薄い adapter）。
