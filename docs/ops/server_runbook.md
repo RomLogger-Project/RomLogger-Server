@@ -2,8 +2,8 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 対象 | `product_v1`（製品 Agent API）＋ PostgreSQL 16。製品MCP（`product_mcp/`、S3-B）は統合後に追記 |
-| 状態 | **S4-pre 準備版（2026-12-20）**。使い捨て PostgreSQL 16 と CI の使い捨て Compose でのみ確認。実VPS・本番DB・公開DNS/TLSでは未実施 |
+| 対象 | `product_v1`（製品 Agent API）、製品MCP（`product_mcp/`、[製品MCP運用ガイド](product_mcp.md)）、PostgreSQL 16 |
+| 状態 | **v0.2（2026-12-20、S4-final）**。使い捨て PostgreSQL 16 と CI の使い捨て Compose でのみ確認。実VPS・本番DB・公開DNS/TLSでは未実施 |
 | 関連 | [受入手順](acceptance_s4.md)、[製品README](../../product_v1/README.md)、[運用詳細設計](../operations_detailed_design.md)、[共有契約](../interfaces/server_s2_s4_shared_contracts.md) |
 
 この手順は**合成データの使い捨て環境**で検証したものです。本番に適用する場合は、別途ユーザーの承認を得てから、同じ手順をまず使い捨て環境で再現してください。
@@ -25,7 +25,8 @@
 | `DATABASE_URL` | 製品API・migration の接続先 | `postgresql://romlogger:<pw>@db:5432/romlogger`。パスワードは `POSTGRES_PASSWORD` と一致させる |
 | `POSTGRES_PASSWORD` | Compose の PostgreSQL 初期化 | 必須 |
 | `ROMLOGGER_ENABLE_COMMAND_CLAIM` | 計測指示の配送（claim）を有効化 | **未設定＝無効**。承認・安全条件が揃うまで有効にしない |
-| `READ_CURSOR_SECRET` | 参照層 cursor の HMAC 鍵（S2、統合後） | 未設定なら cursor 機能拒否または起動失敗（契約§3） |
+| `READ_CURSOR_SECRET` | 参照層 cursor の HMAC 鍵（製品MCPのページング） | 32バイト以上。未設定なら複数ページの cursor を拒否（契約§3） |
+| `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY` | 計測計画を模擬端末へ配送 | 未設定＝無効。実車への動的適用の設定は存在しない |
 
 `INGEST_TOKEN`／`AGENT_TOKEN`／`MCP_TOKEN` は旧PoC用で、製品版の認証には使わない。
 
@@ -46,6 +47,24 @@ docker compose -p <使い捨てproject名> -f compose.yaml -f compose.product-v1
 ```
 
 `api-v1` は `127.0.0.1:18083` にのみ公開される。外部公開はTLS・認証付きのリバースプロキシを別途用意したときだけ行う（§0）。
+
+### 2.1 製品MCP（認証付き、別コンテナ）
+
+設定値（Entra、署名鍵、保存暗号鍵、`READ_CURSOR_SECRET` 等）は [製品MCP運用ガイド §3](product_mcp.md) を正本とする。
+
+```bash
+# 起動（product-v1-migrate 完了後に起動。127.0.0.1:18090 のみ公開）
+docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d --build product-mcp
+curl -fsS http://127.0.0.1:18090/healthz      # DB/付与表に到達できなければ 503
+# 停止（付与表はDB、OAuthクライアント/セッションは volume product_mcp_store に残る）
+docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml stop product-mcp
+# 利用者の即時停止（トークン期限を待たない）
+docker compose ... exec product-mcp python -m product_mcp.admin disable --subject '<subject>' --actor <自分>
+```
+
+- 製品MCPは単一プロセス前提（ファイルストアにロックなし）。複数起動しない。
+- 公開は TLS 入口経由のみ。`/register` には入口でレート制限をかける（運用ガイド §3）。
+- 実Entra・ChatGPT 接続は [Entra/ChatGPT 手順](product_mcp_entra_chatgpt_setup.md)。2026-12-20 時点で**未実施（人間の操作待ち）**。
 
 ## 3. 移行（migration）
 
@@ -91,6 +110,7 @@ docker compose ... exec -T -e DATABASE_URL=postgresql://romlogger:<pw>@db:5432/r
 - 復元後に API の接続先を切り替える場合は `DATABASE_URL` を変更して `api-v1` を再起動する。
 - 復元直後、端末の再送は同じ record ID なら `duplicate_count` として扱われ、新規データは取込連番（`ingest_seq`）の続きから入る（受入試験で確認）。
 - 使い捨て環境での比較には `scripts/acceptance/disposable_pg.py digest`／`compare`（表ごとの件数＋md5）を使える。
+- MCP の付与表（`v1_mcp_*`）と計測計画（`v1_measurement_plans` 等）は DB バックアップに含まれ、同じ手順で復元される。`product_mcp_store` volume は DB 外で、失っても利用者の再接続（再認可）で復旧する。
 
 ## 6. 障害時の切り分け
 
@@ -123,10 +143,24 @@ $CLI revoke  --plan-revision-id <P> --reason "..."         # 取り消し（queu
 - 配送されるのは `ROMLOGGER_ENABLE_COMMAND_CLAIM=true` かつ `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true` かつ端末が `simulated` のときだけ。**実車端末のIDに `simulated` を付けない**（ラベルは管理者の申告で、実端末との区別を技術的に保証しない）。実車への動的適用は無効のまま。
 - `unknown` になった配送は端末の遅延 report が来るまで同端末の後続 claim を止める（自動再実行しない設計）。
 
-## 8. 未確認・保留（2026-12-20 時点）
+## 8. MCP 応答サイズ（S4-final 実測）
+
+| 項目 | 値（合成 1,500行×20項目、limit=5000、既定設定） |
+| --- | --- |
+| 参照層の1ページ | 576行で打切り（`truncated`／`next_cursor`）。参照層の byte 予算 = 1 MiB − 16 KiB |
+| MCP の上限検査（結果 dict を1回だけ計測） | 1,031,769 B ≤ `MCP_MAX_RESPONSE_BYTES`（1 MiB）→ 通過 |
+| 実際の HTTP 応答本体 | **約 2.2 MB（2,200,889 B）**。結果を `structuredContent` と `content[].text`（JSON文字列）の**両方**で送るため約2.1倍 |
+| 全ページ | 3ページで 1,500 行すべて取得、`limit_exceeded` なし |
+| `MCP_MAX_RESPONSE_BYTES=262144` に下げた場合 | 同じ要求は `limit_exceeded`（参照層は 1 MiB まで詰めるため）。利用者が `limit` を下げれば取得できる |
+
+- `MCP_MAX_RESPONSE_BYTES` は**既定（1 MiB）より下げない**。下げると参照層の既定ページが上限を超え、ページングでは回避されず `limit_exceeded` になる（P2候補: 参照層の byte 予算を MCP 上限に連動させる）。
+- 入口のプロキシ・クライアントの受信上限は、実バイト（上限検査値の約2.1倍、既定で約2.2 MB）を基準に設定する。ChatGPT 側のツール応答上限は未確認（実接続の受入で確認）。
+- 証跡: CI の `acceptance-evidence/mcp_response_bytes.json`（`server-acceptance.yml` で出力）。
+
+## 9. 未確認・保留（2026-12-20 時点）
 
 - 実VPS・本番DB・公開DNS/TLS での手順実施: **NOT RUN**（別承認が必要）。
-- 製品MCP（S3-B）の起動・停止・OAuth 設定、参照層（S2）の `READ_CURSOR_SECRET` 運用、計測計画の承認CLI（S3-C）: 統合後に本書へ追記。
+- 製品MCPの実Entra/ChatGPT 接続: **BLOCKED**（人間の操作待ち）。模擬OIDC（oidc-provider-mock）での OAuth・付与・拒否は受入試験で確認済み。
 - `/health` は生存確認のみで DB 到達・schema 版を返さない。readiness は `migrate check` で代替している（後続候補、P2）。
 - API 起動時の検査は schema **版**のみで、版が正しいまま表が欠落した破損は起動後のリクエストで 5xx（ACK なし）として現れる（受入試験で確認、P2）。
 - 429・割当変更監査・観測性の不足（#6 残件）は本 runbook の範囲外で、#69/#72 とは別に保留。

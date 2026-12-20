@@ -220,10 +220,3 @@ def test_approval_cli_delivery_and_ack(populated, api, monkeypatch):
                                     plan_revision_id=plan)["commands"][0]["stages"]
         assert stages["quality"]["state"] == "observed"
         assert "3000" not in json.dumps(stages), "quality must not expose values"
-
-
-def test_product_mcp_mock_oauth_end_to_end():
-    module_or_skip("product_mcp")
-    if not os.environ.get("ACCEPTANCE_MCP_URL"):
-        pytest.skip("NOT RUN (S4-final): product MCP + mock OAuth E2E needs the S3-B "
-                    "compose/service; set ACCEPTANCE_MCP_URL after integration")
