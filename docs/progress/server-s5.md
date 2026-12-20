@@ -13,7 +13,7 @@ main: `a38ec19`（S5指示書 #89 統合後）
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | INT | 統括スレッド | Cloud | `sprint/server-s5-readiness` | #88 `84ae580` | （本コミット） | — | 台帳・統合・最終Draft PR | WIP |
 | S5-A | 子スレッド | Lab（Remote Control） | `task/server-s5-lab-smoke` | `sprint/server-s5-readiness` | — | — | 隔離smoke・backup/restore・再起動保持・容量実測・Android wire照合 | WIP |
-| S5-B | 子スレッド | Cloud | `task/server-s5-ops` | `96601fe` | `d9dbd27` | #98 | 製品専用起動手順・env許可リスト・公開前チェック・DBロール・バックアップ/監視手順 | PASS（統合済み、ローカルPG16 204 passed、CI 10 check 成功 incl. production-compose）。P2 追補依頼中 |
+| S5-B | 子スレッド | Cloud | `task/server-s5-ops` | `96601fe` | `d9dbd27` | #98 | 製品専用起動手順・env許可リスト・公開前チェック・DBロール・バックアップ/監視手順 | PASS（統合済み、ローカルPG16 204 passed、CI 10 check 成功 incl. production-compose）。P2 追補 #100 統合済み。ChatGPTレビュー P1 2件（OAuth入口ログ path-only、backup暗号化必須 fail closed）＋P2 1件（db_roles check の列権限検出）を追補中 |
 | S5-C | 子スレッド | Cloud | `task/server-s5-entra` | `96601fe` | `0689115` | #97 | Entra/ChatGPT A〜D のユーザー操作整理・公式手順との差異・D1〜D6 | PASS（統合済み、tests/product_mcp 50 passed・CI 4 job 成功）。実Entra/ChatGPT は NOT RUN（公開承認待ち）。U0 回答済み（ChatGPT Plus、PoCでカスタムMCP登録成功） |
 | S5-D | 子スレッド | Cloud | `task/server-s5-data-design` | `96601fe` | `c6732dc` | #90 | データ活用の次期設計・Issue案のみ | PASS（統合済み、文書のみ・試験 NOT RUN）。起票 #91〜#95、Android#23（#96 で追記） |
 
@@ -26,8 +26,9 @@ main: `a38ec19`（S5指示書 #89 統合後）
 | 2026-12-20 | 統合ブランチ作成（#88 HEAD 起点、暫定）、本台帳追加 | `96601fe` | 文書のみ。#88 CI 全11 job 成功（#88 側記録） |
 | 2026-12-20 | #96 S5-D Issue番号追記 | `9f6d845` | NOT RUN（文書のみ） |
 | 2026-12-20 | #97 S5-C 統合（受入シート U0〜U4/D1〜D6、差異 G1〜G14、setup.md 管理者同意・mock車両登録、preflight試験） | `6644fa1` | tests/product_mcp 50 passed（S5-C、PG16）、CI 4 job 成功 @0689115 |
+| 2026-12-20 | #100 S5-B P2 追補（healthcheck の .partial 除外、SCRAM 検証子送信、app ロール列単位 UPDATE、backup 名ナノ秒＋mv -n） | — | CI 10 check 成功 @433253a、ローカル受入 32 passed（S5-B） |
 | 2026-12-20 | #99 S5-C 追補（受入シート U2・setup.md B を compose.production.yaml＋合成専用新DBへ） | — | CI 成功 @4ad71cc（文書のみ） |
-| 2026-12-20 | sprint/server-s2-s4 `e21d459`（#88 レビュー P1/P2 修正、共有契約 v0.4）を取り込み | `02e96eb` | push CI で確認 |
+| 2026-12-20 | sprint/server-s2-s4 `e21d459`（#88 レビュー P1/P2 修正、共有契約 v0.4）を取り込み | `02e96eb` | push CI 7 job 成功 @7e5a202 |
 | 2026-12-20 | #98 S5-B 統合（compose.production.yaml、product-v1 env_file 廃止、db_roles owner/app/mcp、production_readiness.md、backup/healthcheck、CI production-compose）。独立レビュー P0/P1 なし、P2 4件（healthcheck の .partial 誤検知、ALTER ROLE PASSWORD のログ露出、command_requests 全列UPDATE、同秒backup上書き） | — | CI 10 check 成功 @d9dbd27 |
 | 2026-12-20 | #90 S5-D 統合（設計メモ・Issue案 D-1〜D-6、文書のみ） | `343e1d4` | NOT RUN（文書のみ） |
 
