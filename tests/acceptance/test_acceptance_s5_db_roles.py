@@ -162,7 +162,13 @@ def test_app_role_forbidden_operations(roles):
                  "UPDATE v1_devices SET revoked_at=now()",
                  "UPDATE v1_tasks SET state='approved'",
                  "INSERT INTO v1_plan_decisions SELECT * FROM v1_plan_decisions LIMIT 0",
-                 "INSERT INTO v1_command_requests SELECT * FROM v1_command_requests LIMIT 0"):
+                 "INSERT INTO v1_command_requests SELECT * FROM v1_command_requests LIMIT 0",
+                 # UPDATE is column-scoped: only status/lease_until/updated_at etc.
+                 "UPDATE v1_command_requests SET device_id=device_id",
+                 "UPDATE v1_command_requests SET expires_at=now()",
+                 "UPDATE v1_device_status SET vehicle_id=vehicle_id",
+                 "UPDATE v1_segments SET run_id=run_id",
+                 "UPDATE v1_ingest_clock SET vehicle_id=vehicle_id"):
         denied(url, stmt)
     denied(url, "INSERT INTO v1_vehicles(vehicle_id,display_name) VALUES (%s,'x')", (vid,))
 
@@ -234,3 +240,40 @@ def test_restore_then_reapply_roles(roles, disposable, api, tmp_path):
         again.profiles = dict(agent.profiles)
         replay = again.send(again.ecu_records(3, rpm0=800.0))
         assert replay.status_code == 200 and replay.json()["duplicate_count"] == 3, replay.text
+
+
+def test_passwords_never_reach_the_server_as_plaintext(roles):
+    """apply sends SCRAM verifiers only; nothing a statement log could record contains
+    the plaintext, and the stored secret is a SCRAM-SHA-256 verifier."""
+    from product_v1 import db_roles
+
+    seen: list[str] = []
+
+    class Recorder:
+        def __init__(self, conn):
+            self.conn = conn
+
+        def execute(self, query, params=None):
+            text = query.as_string(self.conn) if hasattr(query, "as_string") else str(query)
+            seen.append(text + " " + repr(params))
+            return self.conn.execute(query, params)
+
+    env = roles["pw"]
+    with psycopg.connect(roles["owner"]) as conn:
+        old = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            db_roles.apply(Recorder(conn), roles["app"], roles["mcp"])
+        finally:
+            for k, v in old.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    blob = "\n".join(seen)
+    assert "PASSWORD 'SCRAM-SHA-256$4096:" in blob
+    for pw in env.values():
+        assert pw not in blob
+    with psycopg.connect(roles["owner"]) as db:
+        stored = db.execute("SELECT rolpassword FROM pg_authid WHERE rolname=%s",
+                            (roles["app"],)).fetchone()[0]
+    assert stored.startswith("SCRAM-SHA-256$4096:")
+    with psycopg.connect(roles["app_url"]) as db:  # the verifier accepts the real password
+        assert db.execute("SELECT current_user").fetchone()[0] == roles["app"]

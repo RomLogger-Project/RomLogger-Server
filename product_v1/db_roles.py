@@ -21,16 +21,25 @@ the policy without changing anything (exit 1 on any difference).
 Passwords come only from ``ROMLOGGER_APP_DB_PASSWORD`` / ``ROMLOGGER_MCP_DB_PASSWORD``
 (URL-safe, 24+ characters) and are never printed. Output is JSON without secrets.
 
-SELECT ... FOR UPDATE needs UPDATE on at least one column, so both runtime roles get
-column-level UPDATE on ``v1_vehicles.created_at`` only (metadata, residual risk
-recorded in docs/ops/production_readiness.md).
+UPDATE is only granted per column (``COLUMN_UPDATE``): the app role may update exactly
+the columns the runtime code updates. SELECT ... FOR UPDATE needs UPDATE on at least
+one column, so both runtime roles also get UPDATE on ``v1_vehicles.created_at`` only
+(metadata, residual risk recorded in docs/ops/production_readiness.md).
+
+Passwords are sent to the server as a client-side SCRAM-SHA-256 verifier, never as
+plaintext, so ``ALTER ROLE`` statements that reach the server log (log_statement=ddl/all)
+do not reveal them.
 """
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import sys
 
 import psycopg
@@ -42,24 +51,24 @@ APP_PASSWORD_ENV = "ROMLOGGER_APP_DB_PASSWORD"
 MCP_PASSWORD_ENV = "ROMLOGGER_MCP_DB_PASSWORD"
 
 LOCK_COLUMN = ("created_at",)  # column UPDATE that only enables SELECT ... FOR UPDATE
-R, RI, RIU, RU = ("SELECT",), ("SELECT", "INSERT"), ("SELECT", "INSERT", "UPDATE"), ("SELECT", "UPDATE")
+R, RI = ("SELECT",), ("SELECT", "INSERT")
 
-# table -> (app privileges, mcp privileges). A tuple value of LOCK_COLUMN under the
-# key "cols" is expressed separately below. Empty tuple = no access at all.
+# table -> (app privileges, mcp privileges), table-level. Empty tuple = no access at all.
+# UPDATE is never granted table-wide: see COLUMN_UPDATE.
 POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "v1_alembic_version":       (R,   R),
     "v1_vehicles":              (R,   R),
     "v1_devices":               (R,   ()),
     "v1_profile_revisions":     (RI,  R),
     "v1_runs":                  (RI,  R),
-    "v1_segments":              (RIU, R),
-    "v1_ingest_clock":          (RIU, R),
+    "v1_segments":              (RI,  R),
+    "v1_ingest_clock":          (RI,  R),
     "v1_records":               (RI,  R),
     "v1_values":                (RI,  R),
-    "v1_device_status":         (RIU, R),
+    "v1_device_status":         (RI,  R),
     "v1_capability_snapshots":  (RI,  R),
     "v1_capability_parameters": (RI,  R),
-    "v1_command_requests":      (RU,  R),
+    "v1_command_requests":      (R,   R),
     "v1_command_reports":       (RI,  R),
     "v1_reconciliations":       (RI,  ()),
     "v1_tasks":                 (R,   RI),
@@ -72,8 +81,18 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "v1_mcp_vehicle_grants":    ((),  R),
     "v1_mcp_grant_audit":       ((),  ()),
 }
-# Column-level UPDATE (row locks only), per role kind.
-COLUMN_UPDATE = {"v1_vehicles": LOCK_COLUMN}
+# Column-level UPDATE per role kind: exactly the columns the runtime code updates
+# (product_v1/store.py, commands.py), plus LOCK_COLUMN where only a row lock is needed.
+COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
+    "app": {
+        "v1_vehicles": LOCK_COLUMN,
+        "v1_segments": ("profile_revision_id",),
+        "v1_ingest_clock": ("last_seq",),
+        "v1_device_status": ("reported_at", "received_at", "state"),
+        "v1_command_requests": ("status", "lease_until", "updated_at"),
+    },
+    "mcp": {"v1_vehicles": LOCK_COLUMN},
+}
 # Tables whose serial sequence the role must be able to use (INSERT with default id).
 SEQUENCE_USE = {"app": ("v1_reconciliations",), "mcp": ()}
 
@@ -82,8 +101,26 @@ ROLE_NAME = re.compile(r"^[a-z_][a-z0-9_]{2,62}$")
 PASSWORD = re.compile(r"^[A-Za-z0-9_\-]{24,}$")
 
 
+SCRAM_ITERATIONS = 4096  # PostgreSQL's default scram_iterations
+
+
 class RoleError(RuntimeError):
     pass
+
+
+def scram_verifier(password: str, iterations: int = SCRAM_ITERATIONS, salt: bytes | None = None) -> str:
+    """PostgreSQL SCRAM-SHA-256 verifier (RFC 5802/7677), computed client-side.
+
+    The server stores a value in this format as-is, so the plaintext never leaves this
+    process. Passwords here are ASCII ([A-Za-z0-9_-]), for which SASLprep is the identity.
+    """
+    salt = salt if salt is not None else secrets.token_bytes(16)
+    salted = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    client_key = hmac.new(salted, b"Client Key", hashlib.sha256).digest()
+    stored_key = hashlib.sha256(client_key).digest()
+    server_key = hmac.new(salted, b"Server Key", hashlib.sha256).digest()
+    b64 = lambda b: base64.b64encode(b).decode("ascii")  # noqa: E731
+    return f"SCRAM-SHA-256${iterations}:{b64(salt)}${b64(stored_key)}:{b64(server_key)}"
 
 
 def expected(kind: str) -> dict[str, set[str]]:
@@ -135,7 +172,8 @@ def apply(db, app_role: str, mcp_role: str) -> dict:
         ident = sql.Identifier(role)
         exists = db.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone()
         verb = sql.SQL("ALTER ROLE") if exists else sql.SQL("CREATE ROLE")
-        db.execute(sql.SQL("{} {} {} PASSWORD {}").format(verb, ident, attrs, sql.Literal(pw)))
+        db.execute(sql.SQL("{} {} {} PASSWORD {}").format(verb, ident, attrs,
+                                                            sql.Literal(scram_verifier(pw))))
         # A runtime role must not inherit anyone else's privileges.
         for (granted,) in db.execute("""SELECT r.rolname FROM pg_auth_members m
                                         JOIN pg_roles r ON r.oid=m.roleid
@@ -153,7 +191,7 @@ def apply(db, app_role: str, mcp_role: str) -> dict:
             if privs:
                 db.execute(sql.SQL("GRANT {} ON TABLE {} TO {}").format(
                     sql.SQL(", ").join(sql.SQL(p) for p in sorted(privs)), sql.Identifier(table), ident))
-        for table, cols in COLUMN_UPDATE.items():
+        for table, cols in COLUMN_UPDATE[kind].items():
             db.execute(sql.SQL("GRANT UPDATE ({}) ON TABLE {} TO {}").format(
                 sql.SQL(", ").join(sql.Identifier(c) for c in cols), sql.Identifier(table), ident))
         for table in SEQUENCE_USE[kind]:
@@ -204,7 +242,7 @@ def check(db, app_role: str, mcp_role: str) -> dict:
             have, need = live.get(table, set()), want.get(table, set())
             if have != need:
                 problems.append(f"{kind}: {table} has {sorted(have)}, policy {sorted(need)}")
-        for table, cols in COLUMN_UPDATE.items():
+        for table, cols in COLUMN_UPDATE[kind].items():
             for col in cols:
                 if not db.execute("SELECT has_column_privilege(%s,%s,%s,'UPDATE')",
                                   (role, table, col)).fetchone()[0]:
