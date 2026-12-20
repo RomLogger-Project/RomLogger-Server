@@ -153,7 +153,16 @@ def code_hmac(key: bytes, code: str) -> str:
 
 
 def source_bucket(key: bytes, source: str) -> str:
+    # IPv6 clients usually control a whole /64, so count the /64 as one source.
     # The raw client address is not stored either.
+    try:
+        ip = ipaddress.ip_address(source)
+        if ip.version == 6 and ip.ipv4_mapped is None:
+            source = str(ipaddress.ip_network(f"{ip}/64", strict=False))
+        elif ip.version == 6:
+            source = str(ip.ipv4_mapped)
+    except ValueError:
+        pass
     return "src:" + _mac(key, "romlogger-enrollment-source-v1", source)[:40]
 
 
@@ -168,22 +177,31 @@ def display_code(code: str) -> str:
 # ---------------------------------------------------------------- rate limiting
 
 def _count(db, bucket: str, limit: int) -> int | None:
-    """Record one attempt; return Retry-After seconds when over the limit."""
+    """Record one attempt; return Retry-After seconds when over the limit.
+
+    Retry-After is the time until enough minute slots age out of the window for the
+    bucket to drop back to the limit (not merely until the oldest slot expires)."""
     db.execute("""
         INSERT INTO v1_enrollment_attempts(bucket,slot,attempts)
         VALUES (%s, date_trunc('minute', now()), 1)
         ON CONFLICT (bucket,slot)
         DO UPDATE SET attempts = v1_enrollment_attempts.attempts + 1
     """, (bucket,))
-    row = db.execute(f"""
-        SELECT coalesce(sum(attempts),0) AS n,
-               extract(epoch FROM (min(slot) + interval '{WINDOW_MINUTES} minutes' - now())) AS wait
+    rows = db.execute(f"""
+        SELECT attempts,
+               extract(epoch FROM (slot + interval '{WINDOW_MINUTES} minutes' - now())) AS ages_out
         FROM v1_enrollment_attempts
         WHERE bucket=%s AND slot > now() - interval '{WINDOW_MINUTES} minutes'
-    """, (bucket,)).fetchone()
-    if row["n"] > limit:
-        return max(1, math.ceil(float(row["wait"] or 60)))
-    return None
+        ORDER BY slot
+    """, (bucket,)).fetchall()
+    total = sum(r["attempts"] for r in rows)
+    if total <= limit:
+        return None
+    for r in rows:
+        total -= r["attempts"]
+        if total < limit:  # the next attempt would then be allowed
+            return max(1, math.ceil(float(r["ages_out"])))
+    return WINDOW_MINUTES * 60
 
 
 def check_rate_limit(key: bytes, source: str) -> None:

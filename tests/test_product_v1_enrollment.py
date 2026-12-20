@@ -392,3 +392,34 @@ def test_admin_vehicle_only_creates_no_device(monkeypatch, capsys):
     vehicle = json.loads(capsys.readouterr().out)["vehicle_id"]
     assert device_count(vehicle) == 0
     assert enrollment.issue_code(vehicle)["vehicle_display_name"] == "ci vehicle"
+
+
+def test_ipv6_sources_are_bucketed_by_64():
+    key = SECRET.encode()
+    assert enrollment.source_bucket(key, "2001:db8:1:2::1") == \
+        enrollment.source_bucket(key, "2001:db8:1:2:ffff::9")
+    assert enrollment.source_bucket(key, "2001:db8:1:2::1") != \
+        enrollment.source_bucket(key, "2001:db8:1:3::1")
+    assert enrollment.source_bucket(key, "::ffff:192.0.2.1") == \
+        enrollment.source_bucket(key, "192.0.2.1")
+
+
+def test_retry_after_covers_until_bucket_is_back_under_limit():
+    bucket = "src:ci-retry-after"
+    with store.connect() as db:
+        # 6 attempts 9 minutes ago (ages out in ~60 s), 6 attempts 3 minutes ago (~420 s).
+        db.execute("""INSERT INTO v1_enrollment_attempts(bucket,slot,attempts) VALUES
+            (%s, date_trunc('minute', now()) - interval '9 minutes', 6),
+            (%s, date_trunc('minute', now()) - interval '3 minutes', 6)""", (bucket, bucket))
+        wait = enrollment._count(db, bucket, 10)
+    # 13 in window; dropping the oldest slot leaves 7 < 10, so ~1 minute, not more.
+    assert 1 <= wait <= 60
+    with store.connect() as db:
+        db.execute("""UPDATE v1_enrollment_attempts SET attempts=12
+                      WHERE bucket=%s AND slot < now() - interval '5 minutes'""", (bucket,))
+        db.execute("""UPDATE v1_enrollment_attempts SET attempts=2
+                      WHERE bucket=%s AND slot < now() - interval '2 minutes'
+                        AND slot > now() - interval '5 minutes'""", (bucket,))
+        wait = enrollment._count(db, bucket, 3)
+    # 12 + 2 + 2 (current) = 16 > 3; must wait until both older slots age out (~420 s).
+    assert 360 <= wait <= 420
