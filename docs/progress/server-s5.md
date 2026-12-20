@@ -26,6 +26,7 @@ main: `a38ec19`（S5指示書 #89 統合後）
 | 2026-12-20 | 統合ブランチ作成（#88 HEAD 起点、暫定）、本台帳追加 | `96601fe` | 文書のみ。#88 CI 全11 job 成功（#88 側記録） |
 | 2026-12-20 | #96 S5-D Issue番号追記 | `9f6d845` | NOT RUN（文書のみ） |
 | 2026-12-20 | #97 S5-C 統合（受入シート U0〜U4/D1〜D6、差異 G1〜G14、setup.md 管理者同意・mock車両登録、preflight試験） | `6644fa1` | tests/product_mcp 50 passed（S5-C、PG16）、CI 4 job 成功 @0689115 |
+| 2026-12-20 | #104 S5-C P2 追補（オーナーレビュー：受入シート §8・D6・U2 を合成データの期間/項目へ、include_synthetic 明示） | — | CI 成功 @524b2d0（文書のみ） |
 | 2026-12-20 | #100 S5-B P2 追補（healthcheck の .partial 除外、SCRAM 検証子送信、app ロール列単位 UPDATE、backup 名ナノ秒＋mv -n） | — | CI 10 check 成功 @433253a、ローカル受入 32 passed（S5-B） |
 | 2026-12-20 | #99 S5-C 追補（受入シート U2・setup.md B を compose.production.yaml＋合成専用新DBへ） | — | CI 成功 @4ad71cc（文書のみ） |
 | 2026-12-20 | sprint/server-s2-s4 `e21d459`（#88 レビュー P1/P2 修正、共有契約 v0.4）を取り込み | `02e96eb` | push CI 7 job 成功 @7e5a202 |
