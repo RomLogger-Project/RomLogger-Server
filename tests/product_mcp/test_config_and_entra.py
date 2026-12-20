@@ -54,19 +54,14 @@ def test_insecure_or_incomplete_config_refuses_to_start(change, match):
         config.load({**GOOD, **change})
 
 
-def test_product_backend_refuses_without_read_model(monkeypatch):
-    import importlib
-
+def test_backends_load_contract_functions():
     from product_mcp import backends
-    try:
-        importlib.import_module("product_v1.read_model")
-        has_s2 = True
-    except ModuleNotFoundError:
-        has_s2 = False
-    if has_s2 and callable(getattr(importlib.import_module("product_v1.read_model"), "query_telemetry", None)):
-        pytest.skip("S2 read model present")
-    with pytest.raises(RuntimeError, match="refusing to start"):
-        backends.load("product")
+    b = backends.load("product")
+    assert b.plan is not None and not b.synthetic_only
+    assert all(callable(getattr(b.read, f)) for f in backends.READ_FUNCS)
+    assert not hasattr(b.plan, "approve")  # approval/delivery stay CLI-only
+    with pytest.raises(ValueError):
+        backends.load("other")
 
 
 def test_entra_proxy_metadata_and_upstream_redirect(tmp_path):

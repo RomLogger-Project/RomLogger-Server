@@ -6,20 +6,20 @@ import pytest
 from conftest import authorize, base_env, call, free_port, idp_scopes, running, tool_result
 
 from product_mcp import backends as backends_mod
-from product_mcp import mock_backend
+from product_v1.read_model import MockReadModel, ReadError
 
 V1 = "00000000-0000-4000-8000-0000000000a1"
 
 
-class HugeAndBroken(mock_backend.MockReadModel):
-    def list_vehicles(self, principal):
+class HugeAndBroken(MockReadModel):
+    def list_vehicles(self, principal, **kw):
         return {"vehicles": [{"vehicle_id": V1, "display_name": "x" * 10000, "last_received_at": None}]}
 
     def list_parameters(self, principal, **kw):
         raise RuntimeError("SELECT secret FROM v1_devices -- token=abc lat=35.0")
 
     def list_measurement_runs(self, principal, **kw):
-        raise mock_backend.MockError("invalid_argument", "SQL detail must not leak",
+        raise ReadError("invalid_argument", "SQL detail must not leak",
                                      {"field": "from", "sql": "SELECT 1", "token": "abc"})
 
 
@@ -71,6 +71,6 @@ def test_tampered_cursor_rejected(idp, tmp_path):
     with running(env, port) as s, idp_scopes("telemetry.read"):
         at = authorize(s, "alice")["token"]["access_token"]
         r = tool_result(call(s, at, "query_telemetry", {
-            "vehicle_id": V1, "select": {"parameter_ids": ["engine_speed"]}, "include_synthetic": True,
+            "vehicle_id": V1, "select": {"parameter_ids": ["P8"]}, "include_synthetic": True,
             "limit": 1, "cursor": "forged.cursor.value"}))
         assert r["tool_error"]["code"] == "invalid_cursor"

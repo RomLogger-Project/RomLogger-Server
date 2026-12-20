@@ -12,5 +12,5 @@
 | `auth.py` | FastMCP OAuthプロキシ（Entra=AzureProvider／汎用OIDC）、暗号化永続ストア |
 | `authz.py` | 検証済み `iss|sub` → 付与表（0007）→ `Principal` |
 | `server.py` | ツール（契約の薄いadapter）、安全なエラー、応答上限、`/healthz` |
-| `backends.py` / `mock_backend.py` | 参照層・計画サービスの選択。`mock_backend` は S2/S3-C 統合までの合成代替 |
+| `backends.py` | 参照層（S2）・計画サービス（S3-C）の選択。mock は各所有者の合成fixture |
 | `admin.py` | 付与管理CLI（追記式監査） |

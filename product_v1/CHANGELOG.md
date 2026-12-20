@@ -5,8 +5,33 @@
 ## [S3B-70] 認証付き製品MCPの付与表（2026-12-20、Draft PR／未マージ）
 
 ### Added
-- `0007_mcp_authz`：`v1_mcp_subjects`／`v1_mcp_role_grants`／`v1_mcp_vehicle_grants`／`v1_mcp_grant_audit`（追加のみ、既存表・制約は不変）。子ブランチでは down_revision=0004、統合時に 0006 へ連結
-- 子ブランチCI専用で `store.SCHEMA_VERSION` と head 期待値を 0007 に変更（統合時に統括が置換）
+- `0007_mcp_authz`：`v1_mcp_subjects`／`v1_mcp_role_grants`／`v1_mcp_vehicle_grants`／`v1_mcp_grant_audit`（追加のみ、既存表・制約は不変）。down_revision=0006（共有契約 v0.3）
+- `store.SCHEMA_VERSION` と head 期待値を 0007 に更新（v0.3 で統括が許可）
+## [S2-69] 製品DB参照層 MVP（2026-12-20、Draft PR／base=sprint/server-s2-s4、未マージ）
+
+### Added
+- `product_v1/read_model/`：共有契約 v0.2 §3 の6関数（list_vehicles／get_vehicle_status／list_parameters／list_measurement_runs／query_telemetry／get_telemetry_stats）を PostgreSQL `v1_*` 上に実装。固定SQL＋binding、READ ONLY・REPEATABLE READ・statement_timeout 5秒、Principal の reader 役割と車両スコープを全関数で検査（他車両・不存在は同じ not_found）
+- 最新値は captured_at＋ingest_seq で決定（古い後着が上書きしない）、単位ごとの統計（異単位を合算しない）、欠測種別（not_measured／not_in_profile／no_data）、合成の既定除外と明示時のフラグ、旧 sensor_kind NULL＝ecu
+- HMAC 署名 cursor（`READ_CURSOR_SECRET`）：主体・車両・条件・snapshot（ingest_seq 境界）・解決済み時間窓・期限に束縛。応答 1 MiB 予算でページを早期に切る
+- `MockReadModel`（`fixtures.py`、架空UUID・海上座標）：同じ引数検証・結果キー・cursor
+- 詳細境界 `docs/interfaces/read_model_v1.md`、計測スクリプト `scripts/read_model_bench.py`
+- 試験 `tests/test_product_v1_read_model.py`（実PG16）、`tests/test_product_v1_read_model_mock.py`
+
+### Compatibility
+- migration なし（`0005_read_indexes` は不要と判断）。既存 ingest・PoC・受信契約・store.SCHEMA_VERSION は不変
+
+## [S3-C-71] 計測計画の作成・明示承認・模擬配送（2026-12-20、Draft PR／未マージ、base=`sprint/server-s2-s4`）
+
+### Added
+- `0006_measurement_plans`（子ブランチでは down_revision=0004、統合時に統括が連結）：`v1_measurement_plans`、`v1_plan_decisions`（追記専用）、`v1_devices.plan_delivery_mode`（`simulated`のみ）、計画revision不変トリガー
+- `product_v1/measurement/`：共有契約§4の3関数（`list_plannable_parameters`／`create_plan_draft`／`get_plan_status`）、`approval.py`（承認・却下・失効・発行、MCP非公開）、管理CLI `python -m product_v1.measurement.cli`、`MockPlanService`
+- claim/report 最小拡張：`apply_measurement_plan` を模擬端末＋`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true`＋人の承認ありの場合だけ配送、lease に任意`measurement_plan`、適用報告の観測profile必須
+- 試験 `tests/test_product_v1_measurement.py`、`tests/test_product_v1_measurement_delivery.py`（模擬端末一周、未承認・期限・別端末・過大・未知ID・再配送・再起動・失敗・旧版）
+
+### Compatibility
+- 既存 migration・PoC・既存 action の配送/報告は不変。`DELIVERABLE_ACTIONS` は `suspend_ai_changes` のみのまま
+- `store.SCHEMA_VERSION` と head 期待値（2試験）を 0006 に更新（子CI用。統合時に統括が 0007 等へ再調整）
+- OpenAPI 1.2.0-draft（追加のみ）、wire v1 §6 追記、[計測計画 v1](../docs/interfaces/measurement_plan_v1.md)
 
 ## [S1-68] GNSS/IMU optional observations（2026-12-19、Draft PR／未マージ）
 

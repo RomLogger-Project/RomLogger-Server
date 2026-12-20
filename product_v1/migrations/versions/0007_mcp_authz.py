@@ -1,8 +1,7 @@
 """#70 (S3-B): server-side grants for the authenticated product MCP.
 
 Revision ID: 0007_mcp_authz
-Revises: 0004_sensor_observations  (child branch; the S2-S4 integrator relinks
-         this to 0006_measurement_plans, see docs/interfaces/server_s2_s4_shared_contracts.md §6)
+Revises: 0006_measurement_plans  (shared contract v0.3 §6; 0005 is unused)
 
 Design (contract §2):
 - A verified OAuth access token only tells us WHO the caller is (``subject``
@@ -19,7 +18,7 @@ Purely additive: no existing table, constraint or migration is modified.
 from alembic import op
 
 revision = "0007_mcp_authz"
-down_revision = "0004_sensor_observations"
+down_revision = "0006_measurement_plans"
 branch_labels = None
 depends_on = None
 

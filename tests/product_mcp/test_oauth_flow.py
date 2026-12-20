@@ -125,7 +125,7 @@ def test_vehicle_scope_and_roles(srv, idp, alice):
     assert [v["vehicle_id"] for v in tool_result(call(srv, bob, "list_vehicles"))["vehicles"]] == [V2]
     # reader without planner role cannot submit a draft even with the scope
     r = tool_result(call(srv, bob, "submit_plan_draft", {
-        "vehicle_id": V2, "purpose": "x", "parameters": [{"parameter_id": "engine_speed"}]}))
+        "vehicle_id": V2, "purpose": "x", "parameters": [{"parameter_id": "P8"}]}))
     assert r["tool_error"]["code"] == "forbidden"
     for tok in (mallory, stranger, admin):  # no grants / unknown subject / CLI-only roles -> fail closed
         assert tool_result(call(srv, tok, "list_vehicles"))["tool_error"]["code"] == "forbidden"
@@ -153,10 +153,10 @@ def test_plan_draft_and_status(srv, alice):
 def test_unsupported_and_limits(srv, alice):
     at = alice["token"]["access_token"]
     r = tool_result(call(srv, at, "query_telemetry", {
-        "vehicle_id": V1, "select": {"parameter_ids": ["engine_speed"]}, "where": {"field": "x"}}))
+        "vehicle_id": V1, "select": {"parameter_ids": ["P8"]}, "where": {"field": "x"}}))
     assert r["tool_error"]["code"] == "unsupported"
     r = tool_result(call(srv, at, "query_telemetry", {
-        "vehicle_id": V1, "select": {"parameter_ids": ["engine_speed"]}, "limit": 5001}))
+        "vehicle_id": V1, "select": {"parameter_ids": ["P8"]}, "limit": 5001}))
     assert "jsonrpc_error" in r or r["tool_error"]  # schema rejects > 5000
     r = tool_result(call(srv, at, "query_telemetry", {
         "vehicle_id": V1, "select": {"parameter_ids": [f"p{i}" for i in range(51)]}}))
@@ -184,7 +184,7 @@ def test_tool_scope_without_plan_scope(srv):
     names = {t["name"] for t in rpc(srv, at, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]}
     assert "submit_plan_draft" not in names and "list_vehicles" in names
     r = tool_result(call(srv, at, "submit_plan_draft", {
-        "vehicle_id": V1, "purpose": "x", "parameters": [{"parameter_id": "engine_speed"}]}))
+        "vehicle_id": V1, "purpose": "x", "parameters": [{"parameter_id": "P8"}]}))
     assert "Unknown tool" in r["tool_error"]["message"]
 
 

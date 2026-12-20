@@ -1,11 +1,9 @@
 """Step B end-to-end on real PostgreSQL 16: synthetic device ingest (real product API, device Bearer)
 -> S2 read model (``product_v1.read_model``) -> authenticated product MCP (mock OIDC IdP).
 
-Skipped until the S2 read model is present in the tree (S2 PR into sprint/server-s2-s4).
 All data is fabricated; coordinates are open-ocean points near 0N 0E.
 """
 import hashlib
-import importlib.util
 import json
 import os
 from datetime import UTC, datetime, timedelta
@@ -17,10 +15,7 @@ import pytest
 from conftest import authorize, base_env, call, free_port, idp_scopes, rpc, running, tool_result
 
 DB = os.environ.get("DATABASE_URL")
-HAS_S2 = importlib.util.find_spec("product_v1.read_model") is not None and \
-    importlib.util.find_spec("product_v1.read_model.pg") is not None
-pytestmark = [pytest.mark.skipif(not DB, reason="DATABASE_URL not set"),
-              pytest.mark.skipif(not HAS_S2, reason="S2 read model not in tree yet")]
+pytestmark = pytest.mark.skipif(not DB, reason="DATABASE_URL not set")
 ROOT = "/api/agent/v1"
 
 
@@ -144,10 +139,6 @@ def test_denials_on_real_pg(srv, seeded):
     assert json.dumps(r).find("SELECT") < 0
 
 
-HAS_PLAN = importlib.util.find_spec("product_v1.measurement") is not None
-
-
-@pytest.mark.skipif(not HAS_PLAN, reason="S3-C plan service not in tree yet")
 def test_plan_draft_through_real_service(srv, seeded):
     """planner role + plan.draft scope -> real product_v1.measurement draft; never approved by MCP."""
     from product_mcp import admin as admin_mod

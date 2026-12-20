@@ -1,23 +1,23 @@
 """Select the data backends behind the MCP tools.
 
-``product``: the S2 read model (``product_v1.read_model``) and, when present,
-the S3-C plan service (``product_v1.measurement``), both on PostgreSQL.
-If the read model is not installed the service refuses to start (fail closed)
-instead of falling back to synthetic data. The plan tools are registered only
-when the plan service exists.
+``product``: the S2 read model (``product_v1.read_model``) and the S3-C plan
+service (``product_v1.measurement``, planner/reader functions only; approval and
+delivery live in ``product_v1.measurement.approval`` and are never imported here).
 
-``mock``: synthetic in-process stand-ins (``mock_backend``), for Step A / CI.
+``mock``: the contract owners' synthetic fixtures (``MockReadModel`` /
+``MockPlanService``) for CI and local demos. No real data, no database reads.
 """
 from __future__ import annotations
 
-import importlib
 from dataclasses import dataclass
 
-from . import mock_backend
+from product_v1 import measurement, read_model
+from product_v1.measurement.fixtures import MockPlanService
+from product_v1.read_model.fixtures import VEHICLE_1, VEHICLE_2
 
-READ_FUNCS = ("list_vehicles", "get_vehicle_status", "list_parameters",
-              "list_measurement_runs", "query_telemetry", "get_telemetry_stats")
+READ_FUNCS = read_model.FUNCTIONS
 PLAN_FUNCS = ("list_plannable_parameters", "create_plan_draft", "get_plan_status")
+ERROR_TYPES = (read_model.ReadError, measurement.PlanError)
 
 
 @dataclass
@@ -28,40 +28,14 @@ class Backends:
     synthetic_only: bool
 
 
-def _module(name: str):
-    try:
-        return importlib.import_module(name)
-    except ModuleNotFoundError as exc:
-        if exc.name and name.startswith(exc.name):
-            return None
-        raise
-
-
 def load(kind: str) -> Backends:
     if kind == "mock":
-        # Prefer the contract owners' synthetic mocks (S2 / S3-C) once they are in the tree;
-        # the in-package stand-ins only cover the gap until those branches are integrated.
-        errors: list[type[BaseException]] = [mock_backend.MockError]
-        read_mod = _module("product_v1.read_model")
-        if read_mod is not None and hasattr(read_mod, "MockReadModel"):
-            read, errors = read_mod.MockReadModel(), errors + [read_mod.ReadError]
-        else:
-            read = mock_backend.MockReadModel()
-        plan_mod = _module("product_v1.measurement")
-        plan_fx = _module("product_v1.measurement.fixtures") if plan_mod is not None else None
-        if plan_fx is not None and hasattr(plan_fx, "MockPlanService"):
-            plan = plan_fx.MockPlanService(vehicle_ids=(mock_backend.VEHICLE_1, mock_backend.VEHICLE_2))
-            errors = errors + [plan_mod.PlanError]
-        else:
-            plan = mock_backend.MockPlanService()
-        return Backends(read, plan, tuple(errors), True)
-    read = _module("product_v1.read_model")
-    if read is None or not all(callable(getattr(read, f, None)) for f in READ_FUNCS):
-        raise RuntimeError("product_v1.read_model is not available; refusing to start with MCP_BACKEND=product")
-    errors = [read.ReadError]
-    plan = _module("product_v1.measurement")
-    if plan is not None and all(callable(getattr(plan, f, None)) for f in PLAN_FUNCS):
-        errors.append(plan.PlanError)
-    else:
-        plan = None
-    return Backends(read, plan, tuple(errors), False)
+        return Backends(read_model.MockReadModel(), MockPlanService(vehicle_ids=(VEHICLE_1, VEHICLE_2)),
+                        ERROR_TYPES, True)
+    if kind != "product":
+        raise ValueError("unknown backend")
+    missing = [f for f in READ_FUNCS if not callable(getattr(read_model, f, None))] + \
+              [f for f in PLAN_FUNCS if not callable(getattr(measurement, f, None))]
+    if missing:
+        raise RuntimeError(f"backend functions missing: {missing}; refusing to start")
+    return Backends(read_model, measurement, ERROR_TYPES, False)

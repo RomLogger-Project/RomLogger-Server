@@ -11,11 +11,15 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 
 from . import store
+from .measurement import delivery as plan_delivery
 
 
 # First implementation intentionally restricts delivery to a non-actuating
 # control. This is NOT permission for an Agent to skip its independent checks.
 DELIVERABLE_ACTIONS = ("suspend_ai_changes",)
+# apply_measurement_plan (#71) is deliverable ONLY to simulated mock devices
+# behind a separate flag; see product_v1/measurement/delivery.py.
+SIMULATED_ONLY_ACTIONS = (plan_delivery.ACTION,)
 TERMINAL = {"rejected", "verified", "failed", "expired", "cancelled"}
 TRANSITIONS = {
     "leased": {"received", "rejected", "failed", "expired", "cancelled", "unknown"},
@@ -35,8 +39,8 @@ def _check_scope(device, body):
         raise store.DomainError(403, "DEVICE_SCOPE", "Device or vehicle mismatch")
 
 
-def _lease_payload(row):
-    return {
+def _lease_payload(row, db=None):
+    payload = {
         "command_id": str(row["command_id"]),
         "action": row["action"],
         "task_id": str(row["task_id"]),
@@ -50,6 +54,10 @@ def _lease_payload(row):
         ),
         "lease_until": row["lease_until"].isoformat(),
     }
+    if row["action"] == plan_delivery.ACTION:
+        # Optional, backward-compatible addition: the immutable approved plan.
+        payload["measurement_plan"] = plan_delivery.lease_plan(db, row)
+    return payload
 
 
 def _none():
@@ -65,6 +73,10 @@ def claim(device, body):
         # A shared per-vehicle row lock serializes multiple claim workers.
         db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE",
                    (device["vehicle_id"],))
+        actions = list(DELIVERABLE_ACTIONS)
+        if plan_delivery.plan_delivery_enabled(db, device["device_id"]):
+            actions += list(SIMULATED_ONLY_ACTIONS)
+        current_plan = body.get("current_plan_revision_id")
         last = db.execute("""
             SELECT client_state_revision,payload FROM v1_reconciliations
             WHERE device_id=%s ORDER BY reconcile_id DESC LIMIT 1
@@ -93,7 +105,9 @@ def claim(device, body):
         db.execute("""
             UPDATE v1_command_requests c SET status='unknown',updated_at=now()
             WHERE c.device_id=%s AND c.status='leased' AND (
-                c.expires_at<=now() OR NOT (c.action=ANY(%s)) OR NOT EXISTS (
+                c.expires_at<=now() OR NOT (c.action=ANY(%s))
+                OR (c.action='apply_measurement_plan' AND NOT """+plan_delivery.APPROVED_PLAN_SQL+""")
+                OR NOT EXISTS (
                     SELECT 1 FROM v1_tasks t
                     JOIN v1_plan_revisions p ON p.task_id=t.task_id
                     JOIN v1_approval_scopes a ON a.task_id=t.task_id
@@ -111,18 +125,20 @@ def claim(device, body):
                       )
                 )
             )
-        """,(device["device_id"],list(DELIVERABLE_ACTIONS)))
+        """,(device["device_id"],actions))
+        # An apply lease targets a NEW plan revision, so it is not matched
+        # against the device's current plan like the other actions.
         outstanding = db.execute("""
             SELECT * FROM v1_command_requests WHERE device_id=%s
               AND status='leased' AND lease_until>now()
-              AND plan_revision_id=%s AND action=ANY(%s)
+              AND (plan_revision_id=%s OR action='apply_measurement_plan')
+              AND action=ANY(%s)
             ORDER BY issued_at,command_id LIMIT 1 FOR UPDATE
-        """, (device["device_id"],body.get("current_plan_revision_id"),
-              list(DELIVERABLE_ACTIONS))).fetchone()
+        """, (device["device_id"],current_plan,actions)).fetchone()
         if outstanding:
             # Re-claim returns the same ID, but the Agent must use its local
             # execution journal and MUST NOT interpret this as a new operation.
-            return {"status":"leased","command":_lease_payload(outstanding)}
+            return {"status":"leased","command":_lease_payload(outstanding,db)}
         unresolved = db.execute("""
             SELECT 1 FROM v1_command_requests
             WHERE device_id=%s AND status IN
@@ -151,10 +167,15 @@ def claim(device, body):
                 WHERE newer.task_id=c.task_id
                   AND newer.revision_number>p.revision_number
               )
-              AND c.plan_revision_id=%s
+              AND (
+                (c.action<>'apply_measurement_plan' AND c.plan_revision_id=%s)
+                OR (c.action='apply_measurement_plan'
+                    AND c.plan_revision_id IS DISTINCT FROM %s::uuid
+                    AND """+plan_delivery.APPROVED_PLAN_SQL+""")
+              )
             ORDER BY c.issued_at,c.command_id LIMIT 1 FOR UPDATE OF c
         """, (device["device_id"],device["vehicle_id"],
-              list(DELIVERABLE_ACTIONS),body.get("current_plan_revision_id"))).fetchone()
+              actions,current_plan,current_plan)).fetchone()
         if not row:
             return _none()
         lease = db.execute("""
@@ -163,7 +184,7 @@ def claim(device, body):
                 updated_at=now()
             WHERE command_id=%s RETURNING *
         """, (row["command_id"],)).fetchone()
-        return {"status":"leased","command":_lease_payload(lease)}
+        return {"status":"leased","command":_lease_payload(lease,db)}
 
 
 def report(device, command_id, body):
@@ -198,6 +219,9 @@ def report(device, command_id, body):
         if requested != current and requested not in TRANSITIONS.get(current, set()):
             raise store.DomainError(409, "COMMAND_STATE_CONFLICT",
                                     "Illegal command state transition")
+        problem = plan_delivery.report_problem(db, device, command, body)
+        if problem:
+            raise store.DomainError(*problem)
         # Repeated semantic states with a NEW report ID are still audit records,
         # but terminal state must never regress.
         db.execute("""
