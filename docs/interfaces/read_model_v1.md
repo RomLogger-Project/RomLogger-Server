@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 状態 | 2026-12-20 S2 実装（Draft PR、base=`sprint/server-s2-s4`、未マージ） |
+| 状態 | 2026-12-20 S2 実装（Draft PR、base=`sprint/server-s2-s4`、未マージ）。→ 2026-12-20 PR #88 で main に統合（`40058fd`） |
 | 上位 | [共有契約 v0.2 §3](server_s2_s4_shared_contracts.md)（公開シグネチャ・結果キー・エラーの正本）、[MCP IF](mcp.md)、[検索Schema](telemetry_query_v1.schema.json)、[wire v1 §4.5](server_agent_wire_v1.md) |
 | 実装 | `product_v1/read_model/`（`pg.py`＝PostgreSQL、`fixtures.py`＝`MockReadModel`、`_common.py`＝検証・上限・cursor・結果組立て） |
 | 試験 | `tests/test_product_v1_read_model.py`（実PG16）、`tests/test_product_v1_read_model_mock.py`（DB不要、結果キー検査を両実装で共用） |

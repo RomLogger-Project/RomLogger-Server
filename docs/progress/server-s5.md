@@ -1,5 +1,7 @@
 # Server S5 進捗台帳（統括所有）
 
+> **歴史台帳（2026-12-20 S6 注記）**：このスプリントは完了し、成果は main に統合済みです（S2〜S4：#88 `40058fd`、S5：#106 `3442dc2`）。以下は当時の記録で、状態欄は更新していません。現況は [Server MVP 現況と引継ぎ](../server_mvp_status.md) を参照してください。
+
 指示書: [docs/instructions/2026-12-20_S5_production_readiness.md](../instructions/2026-12-20_S5_production_readiness.md)
 main: `40058fd`（#88 統合後。当初 `a38ec19`）
 統合ブランチ: `sprint/server-s5-readiness`（暫定基準 = PR #88 HEAD `84ae580` → 2026-12-20 `e21d459`（#88 レビュー修正、共有契約 v0.4）を取り込み済み。#88 の main マージ後に main を取り込み、固定SHAで要点を再確認する）

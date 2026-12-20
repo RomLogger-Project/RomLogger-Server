@@ -1,147 +1,92 @@
-# RomRaiderServer — Docker PoC
+# RomLogger Server（製品版 v1）
 
-> **製品版 Server（v1）の運用**: 起動・停止・移行・バックアップ/復元・障害切り分けは [Server runbook](docs/ops/server_runbook.md)、製品MCP（認証付き）は [製品MCP運用ガイド](docs/ops/product_mcp.md)、総合受入の結果は [受入表](docs/ops/acceptance_s4.md)、本番向けの製品専用起動・DBロール分離・公開前チェックリスト・バックアップ/監視は [本番運用の最小準備](docs/ops/production_readiness.md)。製品版は合成データでの受入のみで、実車・本番配備・実Entra接続は未実施。
+車載クライアント（Android／Windows Agent）から送られる ECU・GNSS・IMU の読み取り計測データを PostgreSQL に保存し、認証付き MCP を通じて ChatGPT／Claude などの AI から検索・統計・計測計画の下書きを行うためのサーバーです。
 
-> **製品全体の要件定義（正本）**: [RomLogger システム要件定義書 v1.0.0（承認済み）](docs/system_requirements.md)。本READMEおよび [PoC要件](docs/requirements.md) は現行PoCの説明です。走行中の計測制御や認証に関する製品目標・未検証事項は正本を参照してください。文書の追加は実装・安全制限の変更を意味しません。
+> **現状（2026-12-20、Server MVP 区切り時点）**
+> - 製品 v1 の受信 API・参照層・計測計画（承認と模擬配送）・認証付き MCP・端末ペアリング・本番用 Compose は実装済みで、**合成データ**による自動受入（PostgreSQL 16、CI の使い捨て Compose）は PASS しています。
+> - 専用本番VPSで非公開構築と、合成データ限定の HTTPS 入口公開試験を行いました。ChatGPT／Claude の実接続はオーナー報告の段階で、証跡の取り込みは保留中です。
+> - **実車・Android 実機・実データでの受入は未実施**です。走行中の計測切替や ECU 書き込みは実装していません。
+>
+> 詳細な PASS／FAIL／NOT RUN／BLOCKED の一覧は [Server MVP 現況と引継ぎ](docs/server_mvp_status.md) を参照してください。
 
-Small, isolated proof of concept for **ChatGPT Live → Remote MCP → command queue → simulated X270**, and **RRBridge TSV → Ingest API → PostgreSQL → MCP**.
+## 構成
 
-**Not production-ready.** The mock agent never calls RomRaider or RRBridge. The explicit X270 Supervisor can call the local RRBridge only when armed and after server-admin approval; all remote control remains disabled by default.
-
-## ChatGPT Live without OAuth: restricted demo and non-executing proposals
-
-ChatGPT's custom MCP registration UI offers OAuth, No authentication, or OAuth/No authentication; it does **not** offer a static Bearer header input. The existing secured `/mcp` endpoint must remain protected.
-
-For a **temporary proof of concept only**, enable a separate public demo MCP that reads a single synthetic test row already loaded into the database (`poc_001`, `segment=1`, `seq=1`; only `TEST_RPM` and `TEST_ECT`). It has **no executable command submission, SQL access, access to other sessions, or ECU control tool**. Optional tools may store short-lived proposals but cannot dispatch them without interactive server-admin approval and X270 local arming. Do not change it to return live vehicle data without introducing user authentication.
-
-This is an optional Compose overlay so it does not overwrite local `compose.yaml` edits (such as the host port changed to `18767`).
-
-```bash
-git pull --ff-only
-docker compose -f compose.yaml -f compose.voice-demo.yaml up -d --build voice-demo
-docker compose -f compose.yaml -f compose.voice-demo.yaml restart proxy
-docker compose -f compose.yaml -f compose.voice-demo.yaml ps
+```mermaid
+flowchart LR
+  subgraph Clients["車載クライアント（別リポジトリ）"]
+    A["Android アプリ<br/>ECU・GNSS・IMU"]
+    W["Windows Agent<br/>RRBridge（凍結中）"]
+  end
+  subgraph AI["AI クライアント"]
+    C["ChatGPT / Claude<br/>（カスタムコネクタ）"]
+  end
+  CF["Cloudflare edge<br/>TLS 終端"] --> T["cloudflared<br/>（外向き接続のみ）"] --> N["nginx<br/>127.0.0.1:18080<br/>ホスト・パス限定"]
+  A -- "HTTPS + 端末 Bearer" --> CF
+  W -. "HTTPS + 端末 Bearer" .-> CF
+  C -- "HTTPS + OAuth" --> CF
+  N -- "/api/agent/v1/*, /health" --> API["api-v1<br/>FastAPI 127.0.0.1:18083"]
+  N -- "/mcp, OAuth 経路" --> MCP["product-mcp<br/>FastMCP 127.0.0.1:18090"]
+  MCP -- "上流 IdP" --> E["Microsoft Entra ID<br/>（単一テナント）"]
+  API --> DB[("PostgreSQL 16<br/>v1_* テーブル")]
+  MCP --> DB
 ```
 
-On the current test host where the proxy binds to `127.0.0.1:18767`:
+| 構成要素 | 実体 | 定義場所 |
+| --- | --- | --- |
+| 製品 Agent API | `product_v1.api:app`（FastAPI）。端末 Bearer 認証、原子的 ACK | [product_v1/](product_v1/README.md) |
+| 製品 MCP | `python -m product_mcp`（FastMCP の OAuth プロキシ＋Entra ID）。付与表による reader／planner と車両スコープ | [product_mcp/](product_mcp/README.md) |
+| DB | PostgreSQL 16、Alembic（`python -m product_v1.migrate`）。現行 head は `0008_device_enrollment` | `product_v1/migrations/` |
+| 本番 Compose | `compose.production.yaml`（`--env-file .env.production`、単体で使う。旧 `compose.yaml` と重ねない） | [本番運用の最小準備](docs/ops/production_readiness.md) |
+| 入口 | nginx と Cloudflare named tunnel（`deploy/ingress/compose.ingress.yaml`、製品 Compose とは独立） | [入口 README](deploy/ingress/README.md) |
+| ローカル開発用 | `compose.yaml` + `compose.product-v1.yaml` + `compose.product-mcp.yaml`（loopback のみ） | [Server runbook](docs/ops/server_runbook.md) |
+
+Traefik や Authentik などは使っていません。旧PoC の Caddy（`Caddyfile`）は旧 `compose.yaml` 専用です。
+
+## できること（現行実装の範囲）
+
+- **データ受信**：端末ごとの Bearer で、ECU・GNSS・IMU の観測をバッチ受信します。バッチ単位で 1 トランザクションに保存し、commit 後にだけ ACK を返します。原本 ID による重複排除と再送に対応し、実測（`device_sensor`）と合成（`synthetic`）を区別します。run／segment／sequence の単位で記録します。
+- **検索・統計（MCP）**：車両一覧、最新状態、項目一覧、計測 run 一覧、時系列取得、短期統計を提供します。値には単位、取得時刻と受信時刻、鮮度（stale）、合成フラグが付きます。欠測は `null` と理由で返し、補完しません。
+- **計測計画**：MCP からは下書きの保存だけを行います（planner 権限）。承認はサーバー上の CLI で内容ハッシュを確認して行い、配送は模擬端末に限定しています。実車へ設定を適用するスイッチはありません。
+- **端末の初回登録**：管理者が発行する短期・単回の 8 桁ペアリングコードと、サーバー URL を入力して登録します（[契約](docs/interfaces/device_enrollment_v1.md)）。有効化には秘密鍵の設定が必要で、既定では無効です。
+- **端末座標系の IMU**：未校正のまま保存しています。車両基準の横 G などとして扱う機能はありません（[#92](https://github.com/zawa356/RomRaiderServer/issues/92)）。
+
+API の一覧は [Agent API v1 OpenAPI](docs/interfaces/agent_api_v1.openapi.json) と [通信契約 v1](docs/interfaces/server_agent_wire_v1.md)、MCP ツールの一覧は [製品MCP運用ガイド §6](docs/ops/product_mcp.md) にあります。
+
+## 始め方
+
+| 立場 | 最初に読む資料 |
+| --- | --- |
+| AI から使う利用者（ChatGPT／Claude） | [Entra／ChatGPT／Claude 接続手順](docs/ops/product_mcp_entra_chatgpt_setup.md)。管理者に `get_my_access` の `subject` を伝え、reader の付与を受けます |
+| サーバー管理者（初回構築・更新・停止） | [本番運用の最小準備](docs/ops/production_readiness.md)、[入口 README](deploy/ingress/README.md)、[Server runbook](docs/ops/server_runbook.md) |
+| 端末を登録する管理者 | [ペアリング登録 runbook](docs/ops/device_enrollment.md) |
+| 開発者 | [AGENTS.md](AGENTS.md)、[ドキュメント一覧](docs/README.md)、[総合受入の手順と受入表](docs/ops/acceptance_s4.md) |
+
+本番での最小手順は次のとおりです。詳細と注意点は上記の資料を正本としてください。
 
 ```bash
-curl -si http://127.0.0.1:18767/mcp  # Must remain 401
-curl -sS -X POST http://127.0.0.1:18767/voice-demo/mcp \
-  -H 'Content-Type: application/json' \
-  -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_demo_vehicle_status","arguments":{}}}' | python3 -m json.tool
+cp .env.production.example .env.production   # chmod 600。CHANGE_ME をすべて置換
+docker compose -f compose.production.yaml --env-file .env.production up -d --build
+docker compose -f compose.production.yaml --env-file .env.production ps
+# 管理操作（owner 接続の一回実行コンテナ）
+docker compose -f compose.production.yaml --env-file .env.production --profile ops run --rm mcp-admin show --subject '<issuer>|<sub>'
 ```
 
-Expected: `demo=true`, `live=false`, `engine_rpm=2500`, `coolant_temperature_c=87`, `isError=false` (provided that the prior `poc_001` sample is present).
+`.env.production` を変更したら、`restart` ではなく `up -d` で該当コンテナを作り直してください（`restart` は新しい設定を読み込みません）。
 
-With the existing **temporary** Cloudflare Tunnel, register
-`https://<current-quick-tunnel-host>/voice-demo/mcp` in ChatGPT with authentication **なし / No authentication**. Do **not** use the protected `/mcp` path. Try: "RomRaiderServer Voice Demo の get_demo_vehicle_status ツールを実行して、ダミーのエンジン回転数と水温を読み上げてください。"
+## 制約と安全方針
 
-**Any Internet user who knows the URL can query these two deliberately fake demo values.** Stop the quick tunnel when finished; remove the overlay in production. The main `/mcp` remains Bearer-protected, and the agent/ingest API still require their independent tokens. For genuine remote control and real vehicle data, implement OAuth and a safe X270 Supervisor first.
+- ECU への書き込み、ROM の読み書き、DTC 消去などの車両操作は実装しません。計測は読み取りだけです。
+- 走行中の計測設定の切替、常駐 LLM による自律計画、音声（Live）での運用は対象外か未検証です。
+- 位置情報は認証と車両スコープの対象です。実 GNSS を MCP で扱う前に [#91](https://github.com/zawa356/RomRaiderServer/issues/91) を決める必要があります。
+- 公開リポジトリのため、実ホスト名・ID・座標・秘密値はリポジトリに置きません。資料中の値はすべて例示用です。
 
-### Live demo: latest verified RRBridge selftest values
+## 関連リポジトリ
 
-The public `/voice-demo/mcp` includes `get_latest_rrbridge_selftest`.
-It returns only `TEST_RPM` (rpm), `TEST_TPS` (%), and `TEST_MRP` (kPa)
-from the **newest verified RRBridge synthetic selftest sample**. The query
-requires *all* of the following for the same session/segment:
+| リポジトリ | 役割 |
+| --- | --- |
+| [RomLogger_AndroidApp](https://github.com/zawa356/RomLogger_AndroidApp) | Android 車載クライアント（ECU・GNSS・IMU の取得、送信、表示）。現状は模擬入力の段階で、実機試験は未実施 |
+| [RomRaider_agent](https://github.com/zawa356/RomRaider_agent) | Windows 版 RomRaider 連携 Agent（RRBridge）。Server MVP の間は追加開発を凍結 |
 
-- Exactly those three `TEST_*` sample keys, **no other keys**.
-- Matching `parameters` metadata with the precise selftest names and units emitted by RRBridge `Stream.selftest()`.
-- A matching `selftest start count=<n> hz=<n>` event in the same segment.
+## 旧PoC について
 
-Samples missing proof, or containing even one real ECU parameter such as `P8`,
-cannot appear in this public tool. This is a synthetic-only debugging facility,
-**not** a real-time ECU monitor. The result contains `timestamp_ms`, `session`,
-`segment`, `seq`, and `live=false`; it may be historical. It never performs
-RomRaider operations. Existing tools `get_demo_vehicle_status`,
-`propose_demo_profile_switch` and `get_demo_request_status` remain available.
-
-After pushing new code to the repository:
-
-```bash
-git pull --ff-only
-docker compose -f compose.yaml -f compose.voice-demo.yaml up -d --build voice-demo
-```
-
-Only the `voice-demo` container is recreated. In the ChatGPT custom MCP UI,
-refresh/reconnect the existing custom MCP so it discovers
-`get_latest_rrbridge_selftest`.
-
-When an X270 selftest has been ingested, ask ChatGPT Live:
-
-> RomRaiderServer Voice Demo の get_latest_rrbridge_selftest を実行し、最後に受信した合成データの回転数、スロットル開度、相対圧力とサンプル番号を教えて。実ECUの値ではないことも明言して。
-
-To verify without ChatGPT:
-
-```bash
-curl -sS -X POST http://127.0.0.1:18767/voice-demo/mcp \
-  -H 'Content-Type: application/json' \
-  -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"get_latest_rrbridge_selftest","arguments":{}}}' \
-  | python3 -m json.tool
-```
-
-The local `/mcp` endpoint remains Bearer-protected and can read all samples,
-so do not expose its token in the no-auth demo.
-
-## Verification milestones
-
-### 2026-10-12 — ChatGPT Live (Android) + Remote MCP (user-reported PASS)
-
-**Verified by the user in an actual running Docker environment:**
-
-- Container startup and PostgreSQL health check.
-- Local Caddy HTTP `/health` returned HTTP 200; protected `/mcp` returned HTTP 401 without a token.
-- Authenticated MCP `initialize`, `tools/list` (four tools) and `get_vehicle_status` calls returned successfully.
-- Ingest API accepted one synthetic M/S TSV sample, `session=poc_001`, `TEST_RPM=2500`, `TEST_ECT=87`, `samples=1`, `duplicates=0`.
-- Protected MCP readback returned the same sample from PostgreSQL (`isError=false`).
-- Cloudflare Quick Tunnel established externally reachable HTTPS; unauthenticated request to protected `/mcp` returned HTTP 401.
-- A dedicated, no-auth **read-only** `/voice-demo/mcp` was registered in ChatGPT. User confirmed that ChatGPT Live returned a response successfully. The demo only exposes synthetic `poc_001` values.
-
-**Not yet verified:** whether mock X270 command polling/acknowledgment works end-to-end; actual RRBridge and ECU telemetry; real vehicle control; OAuth authorization, reliability, throughput and operational security.
-
-This is a user-reported test outcome, not an automated CI result. The public no-auth demo must remain limited to synthetic test data and be disabled after testing.
-
-For the proposed voice-to-X270 bench command path and full safeguards, see [C14 control PoC contract](docs/control_protocol_poc.md). **Do not run a real-vehicle test while driving.**
-
-## Quick start
-
-1. Copy `.env.example` to `.env`. Choose **different long random secrets** for `POSTGRES_PASSWORD`, `INGEST_TOKEN`, `AGENT_TOKEN`, and `MCP_TOKEN`; update the password in `DATABASE_URL` to match (URL-encode special characters, or use alphanumeric secrets).
-2. Run `docker compose up -d --build`.
-3. Check `curl http://127.0.0.1:8080/health`.
-4. Run a simulated X270 in a separate terminal: `docker compose run --rm -e SERVER_URL=http://proxy:80 api python scripts/mock_agent.py`.
-5. For ChatGPT Live without OAuth, use the isolated `/voice-demo/mcp` overlay described above. The secured `/mcp` is not directly registerable as a Bearer-header custom MCP in the current UI.
-
-The Compose reverse proxy **binds only 127.0.0.1:8080**, not the public Internet. For a temporary ChatGPT Live test, expose this port using a secure HTTPS tunnel. Do not publish port 8080 or the MCP app directly. Authentication occurs at the Caddy proxy. The MCP backend trusts the proxy and must not be separately exposed.
-
-## API and contract
-
-- `POST /ingest`: RRBridge M/S/E TSV (max 512 KiB) with `Authorization: Bearer INGEST_TOKEN`; sample duplicates deduplicated by `(session,seq)`. Metadata and event deduplication is simplified for the PoC.
-- `GET /agent/commands/next`: authenticated X270 outgoing poll, returns at most one leased command (30-second lease).
-- `POST /agent/commands/{id}/complete`: authenticated completion result.
-- `GET /health`: health check.
-- `/mcp`: Streamable HTTP MCP with tools `get_vehicle_status`, `get_command_status`, `propose_measurement_command` and `submit_test_command`.
-
-Only `logging_start`, `logging_stop`, `filelog_start`, `filelog_stop` and `switch_profile` are whitelisted. Proposed commands cannot execute. `submit_test_command` requires `ALLOW_TEST_COMMANDS=true` and MUST ONLY be used with the mock agent. Do not set this when an actual X270 client is connected.
-
-To test the mock command path, set `ALLOW_TEST_COMMANDS=true` in `.env` and restart the MCP container (`docker compose up -d --force-recreate mcp`). Ask ChatGPT to submit a test command, then query its ID using `get_command_status`. Confirm the mock agent log says `MOCK received`, and the result indicates `mock: true`.
-
-## Design choices and limitations
-
-- Services: Caddy proxy, MCP Python process, FastAPI ingestion/agent endpoints, PostgreSQL 16.
-- Outbound-only command delivery: X270 initiates polling; no Internet-facing listener on the vehicle.
-- Separate random secrets for ingest, agent, and MCP. DB not publicly exposed.
-- Command table is a prototype only: **no per-device ownership, device authentication identity, profile inventory, cryptographic receipts, cancellation, stale-command policy or user confirmation workflow**. No direct real-car connection.
-- PoC has a simple sample schema storing ID/value maps as JSONB rather than the eventual normalized time-series schema.
-- No idempotency for command submissions, no replay prevention beyond command leases. Lost acknowledgment can cause retries; the mock client must be treated as disposable.
-- `docker compose config` and live MCP/HTTP integration need to be verified on a Docker-enabled machine.
-- Source-of-truth Agent protocol: [RRBridge design](https://github.com/zawa356/RomRaider_agent/blob/main/docs/03_rrbridge_design.md).
-
-## Next gates
-
-1. Confirm ChatGPT Live connection, read tool invocation, and audible response.
-2. Confirm mock command submission, lease, completion, and trace.
-3. Validate TSV replays against the real RRBridge spool.
-4. Specify and implement safe Supervisor, approvals, device identity and retry/idempotency BEFORE allowing physical X270 control.
+2026年10月の旧PoC（`app/`、`compose.yaml`、静的 Bearer の `/mcp`、匿名の `voice-demo`、X270 模擬エージェント）はリポジトリに残っていますが、製品の手順ではありません。説明は [旧PoC README](docs/legacy/poc_readme.md) に移しました。

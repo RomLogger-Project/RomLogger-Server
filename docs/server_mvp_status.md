@@ -1,0 +1,140 @@
+# Server MVP 現況と引継ぎ（S6 区切り）
+
+| 項目 | 内容 |
+| --- | --- |
+| 作成 | 2026-12-20、Sprint 6（[指示書](instructions/2026-12-20_S6_documentation_refresh.md)、#119） |
+| 基準 | main `eeae034`（#114・#115・#117 統合後）。本書の作成ブランチは `sprint/server-s6-documentation`（#120） |
+| 位置付け | Server MVP の**現況の正本**。進行管理の正本は引き続き [#74](https://github.com/zawa356/RomRaiderServer/issues/74) と各 Issue／PR。過去の台帳（[実装進捗](implementation_progress.md)、[S2〜S4 台帳](progress/server-s2-s4.md)、[S5 台帳](progress/server-s5.md)）は当時の記録として残し、書き換えない |
+| 状態の語 | **PASS**：対象 SHA で実行して成功。**FAIL**：実行して失敗。**NOT RUN**：未実行。**BLOCKED**：外部要因（人の操作・承認待ち）で実行できない。**報告のみ**：オーナーの口頭／チャット報告があり、リポジトリ内の証跡が未取り込み |
+
+## 1. 一行まとめ
+
+Server MVP のコードは完成候補で、合成データによる自動受入は PASS しています。専用本番VPSでは合成データ限定で HTTPS 入口の公開試験まで PASS しました。ChatGPT／Claude の実接続（D1〜D6）は、リポジトリ内では証跡待ちです（§4）。このため #70／#72／#74 はまだ閉じていません。実車・Android 実機・実データは対象外で、未実施です。
+
+## 2. 区別の早見表
+
+| 区別 | 現況 |
+| --- | --- |
+| 製品 v1 と旧PoC | 製品は `product_v1/`、`product_mcp/`、`compose.production.yaml`、`deploy/ingress/`。旧PoC は `app/`、`compose.yaml`、`compose.voice-demo.yaml`、`Caddyfile` で、[旧PoC README](legacy/poc_readme.md) に分離済み。旧PoC は削除も有効化もしていない |
+| 本番、Lab、CI | 本番：オーナー選定の専用VPS（[非公開構築の証跡](handoff/prod_vps_deployment_evidence.md)、実経路は #118）。Lab：S5-A の隔離 smoke（[証跡](handoff/s5a_lab_smoke_evidence.md)）。CI：GitHub Actions の使い捨て PostgreSQL と Compose |
+| 合成と実測 | 受入はすべて合成データ。実車 ECU・Android 実機センサー・実 GNSS の受入はない。本番DBにも合成データだけを入れている（#118 で非合成観測 0 件を確認） |
+| 実装と設計目標 | 承認済みの要件（[RLG-SRS](system_requirements.md)）と設計ベースライン v1.0 は長期目標。MVP の実装範囲は §3 のとおり。where／anchor 検索、監視 DSL、安全 Supervisor、走行中切替は未実装 |
+
+## 3. 機能ごとの現況
+
+| 機能 | 実装 | 証跡（PR） | 自動受入（合成） | 本番VPS | 実車・実機 |
+| --- | --- | --- | --- | --- | --- |
+| 受信 API（端末 Bearer、原子的 ACK、重複排除、再送、run／segment／sequence） | 済 | #5〜#17、#24 | PASS | PASS（合成24件、再送は全件 duplicate） | NOT RUN |
+| GNSS／IMU 任意観測（`sensor_kind` と `source_kind` の分離） | 済 | #78（`0461fa9`） | PASS | PASS（合成） | NOT RUN。IMU は端末座標系・未校正（#92） |
+| 参照層（一覧、最新、時系列、短期統計、ページング、上限） | 済 | #88（`40058fd`） | PASS | 合成で稼働 | NOT RUN |
+| 計測計画（MCP で下書き、CLI で承認、模擬端末へ配送） | 済 | #88 | PASS（模擬端末のみ） | 配送は無効（本番 Compose が `false` に固定） | 実車への適用スイッチなし |
+| 認証付き MCP（Entra OAuth プロキシ、reader／planner、車両スコープ） | 済 | #80、#88、#115、#117 | PASS（模擬 OIDC） | §4 参照 | — |
+| 端末ペアリング登録（8桁・単回・短期コード） | 済 | #103（`a1733b2`） | PASS | 交換 API の入口経由動作を合成で確認。本番では秘密未設定＝無効 | Android 実機結合は NOT RUN（#101） |
+| 本番 Compose、DB ロール分離、暗号化バックアップ、監視スクリプト | 済 | #106（`3442dc2`） | CI PASS | 起動・`db_roles check`・`migrate check` PASS。日次バックアップ・監視タイマーの稼働は未確認 | — |
+| 入口（nginx、Cloudflare named tunnel、/register 429、path-only ログ） | 済 | #114（`eeae034`） | ローカル試験 PASS | 実経路ゲート1〜4、偽装ヘッダー、HTTP→HTTPS 308 が PASS（#118、未マージ） | — |
+
+## 4. 本番の実経路と AI 接続（#118 との照合）
+
+S6 最終化時点（2026-12-20）の #118 の HEAD は `b5f1255` で、未マージです。リポジトリ内の証跡と、オーナーからの報告を分けて記載します。
+
+| 項目 | 状態 | 根拠 |
+| --- | --- | --- |
+| 本番スタック起動、DB ロール・migration 検査 | PASS | #118 |
+| HTTPS 入口の公開ゲート（実経路ゲート1〜4、`check_ingress_log.sh` exit 0、偽装 `CF-Connecting-IP` は 403、/register は 429、HTTP→HTTPS は 308） | PASS | #118 |
+| 外部確認 P1〜P5、合成車両A・B の準備（非合成 0 件） | PASS | #118 |
+| ChatGPT で Entra 認証、reader の付与、合成車両の ECU／GNSS／IMU 取得 | 報告のみ | オーナー報告。#118 の記載は NOT RUN のまま |
+| 他車両は `not_found`（D1 の一部） | 報告のみ | 同上 |
+| reader による `submit_plan_draft` の拒否（D6） | 報告のみ | 同上 |
+| product-mcp 再起動後に再サインインなしで取得（D5） | 報告のみ | 同上 |
+| Claude のコネクタ登録 | 報告のみ（登録のみ） | データ取得の証跡はない |
+| D4 トークン更新（1時間以上後に再認可なしで継続） | NOT RUN | 時間経過後の確認待ち |
+| D2 割り当てのない別アカウント | NOT RUN（省略と報告） | — |
+| D3 `disable` 後の即時拒否 | 本番 NOT RUN | 自動試験（PostgreSQL、`tests/product_mcp/test_authz_pg.py`、`tests/acceptance/test_acceptance_s4_mcp.py`）で代替 PASS。本番の PASS としては扱わない |
+| ChatGPT Live（音声） | NOT RUN | MVP の阻害要因ではない（D7） |
+
+**保留事項**：「報告のみ」の項目は、#118（または後続の証跡 PR）に結果が記録されるまで PASS として扱いません。証跡が入ったら、本表と #70／#72 を更新してください。
+
+## 5. マイルストーンと PR の対応
+
+| 段階 | Issue | 主な PR | 現況 |
+| --- | --- | --- | --- |
+| M0 | #74 | #75（`46fbad5`） | 完了 |
+| M1 | #6、#68 | #78（`0461fa9`）。#6 は棚卸しのみ | #68 は完了（Close 済み）。#6 は P2 残件があり OPEN |
+| M2 | #69、#70 | #80（`26e3bf2`）、#88（`40058fd`）、#115（`3d501d1`）、#117（`2c195c4`） | #69 は合成受入 PASS。#70 は実接続の証跡待ち |
+| M3 | #71 | #88 | 合成受入 PASS（模擬端末のみ） |
+| M4 | #72 | #88、#106（`3442dc2`）、#114（`eeae034`）、#118（未マージ） | 合成受入 PASS。本番の実接続受入は §4 の保留あり |
+| 関連 | #101 | #103（`a1733b2`） | Server 側は実装済み。Android 実機結合まで OPEN |
+
+## 6. 残課題
+
+### 6.1 Server MVP の残り（#70／#72 を閉じる前）
+
+- D1〜D6 の結果を証跡として記録する（#118 またはその後続）。D4（トークン更新）の確認。
+- Claude でのデータ取得の確認（任意。ChatGPT で D1〜D6 が揃えば MVP 判定には必須としない、とオーナーが判断するかを決める）。
+- 本番での日次暗号化バックアップと監視タイマーの稼働確認、VM 外への複製（[production_readiness §7・§9](ops/production_readiness.md)、[VPS 証跡 §5 の O-3〜O-5](handoff/prod_vps_deployment_evidence.md)）。証跡がないため未確認。
+- 残余リスクのオーナー確認（[production_readiness §4.1](ops/production_readiness.md) の DB ロール2点、応答サイズ）。
+
+### 6.2 実データ・実機を投入する前の条件
+
+| 条件 | Issue | 内容 |
+| --- | --- | --- |
+| 実 GNSS を MCP で扱う方針 | #91 | 自動選択で生座標が返る。実位置データを付与する前に決定・実装 |
+| 未来時刻の観測の扱い | #109（P2） | 短期統計の window に未来時刻が残る。運転中の音声利用より前に対処 |
+| ペアリングの本番有効化と入口対策 | #111（P2）、#101 | runbook 追従、発行の直列化、公開前の入口対策。Android 実機結合（LAN／HTTPS） |
+| Android の wire 差分 | [Android #36](https://github.com/zawa356/RomLogger_AndroidApp/issues/36)（P2） | 恒久 409 の無限再試行、claim 停止スイッチ |
+| 実データ移行の判断 | — | 認証・保全の受入後にオーナーが別途承認（VPS 証跡 O-16） |
+| Live／音声での利用 | — | 未検証。運転中の画面操作を要求しない設計方針は維持 |
+
+### 6.3 任意の後続改善
+
+| Issue | 内容 | 適用条件 |
+| --- | --- | --- |
+| #92 | IMU 取付キャリブレーションと車両基準 G | 横 G などを解析に使う前 |
+| #93 | センサー間の時刻整合（as-of 結合、ずれ推定） | 複数センサーの同時刻解析を行う前 |
+| #94 | 表示プリセットの配信契約 | Android ダッシュボード（#76）着手時 |
+| #95 | 帰宅後解析の補助（区間、時間ビン集計、分位点） | 実データ蓄積後 |
+| #108（P3） | `test_oauth_flow` がトークン寿命4秒に依存 | 遅い環境で CI を回すとき |
+| #6 の P2 残件 | `/health` が DB 到達を見ない、アプリ内 429・メトリクス未実装など（[受入表 §4](ops/acceptance_s4.md)） | 運用監視を強化するとき |
+| 文書と設定例の差 | `.env.production.example` に `MCP_ALLOWED_REDIRECTS` の行がない（Claude を使う場合は設定が必要。[接続手順 F](ops/product_mcp_entra_chatgpt_setup.md)） | 設定例を次に変更するとき。S6 では機械可読な設定を変更しない方針のため未対応 |
+
+## 7. Issue の更新・Close 候補（オーナー判断用）
+
+正式な MVP 受入完了（§4 の保留解消）を確認してから判断してください。一括で Close しないでください。
+
+| Issue | 提案 | 条件 |
+| --- | --- | --- |
+| #69 | Close 候補 | 合成受入 PASS 済み。本番で reader による取得の証跡が入れば十分。where／anchor は #9 の範囲 |
+| #71 | Close 候補 | 合成受入 PASS（模擬端末）。実車への配送は MVP 外（#10） |
+| #70 | 証跡取り込み後に Close 候補 | D1、D5、D6 の証跡と、D4 の結果。D2 省略と D3 の自動試験代替をオーナーが受け入れること |
+| #72 | #70 の後に Close 候補 | 本番の実接続受入の記録、バックアップ・監視の稼働確認の扱いを決めること |
+| #74 | M1〜M4 のチェック更新後に Close 候補 | #6 を M1 の残件として切り出すか判断すること |
+| #6 | OPEN 維持、または P2 残件を新 Issue に移して Close | 残件（受入表 §4 の P2）を失わないこと |
+| #101 | OPEN 維持 | Android 実機結合と本番有効化が未了 |
+| #119 | 本 PR（#120）のマージで Close | — |
+| #7、#8、#9、#10、#73、#76 | OPEN 維持 | MVP 外の後続 |
+| #91、#92〜#95、#108、#109、#111 | OPEN 維持 | §6.2、§6.3 の適用条件を参照 |
+
+## 8. 再開するときの入口
+
+1. 最新 main と [AGENTS.md](../AGENTS.md)、[指示書一覧](instructions/README.md) を確認し、指定された指示書だけを実行する。
+2. 本書 §4 の保留状況を #118 と照合する。
+3. 運用作業は [ドキュメント一覧](README.md) の「利用・運用」の表から入る。
+4. 新しい作業は最新 main から branch を切る。過去の sprint branch を起点にしない。
+
+## 9. GitHub Wiki の入口案（未反映）
+
+リポジトリでは Wiki が有効になっていますが、本スプリントでは Wiki を直接編集していません。Wiki を使う場合も、正本はリポジトリ内の Markdown とし、全文の複製はしない方針です。Home ページに置く案は次のとおりです（リンク先は main の該当ファイル）。
+
+```markdown
+# RomLogger Server
+
+このWikiは入口だけです。正本はリポジトリ内の文書です。
+
+- はじめに: README.md
+- ドキュメント一覧（利用・運用／開発／IF／設計／履歴）: docs/README.md
+- 現況と残課題: docs/server_mvp_status.md
+- 本番運用: docs/ops/production_readiness.md と deploy/ingress/README.md
+- AI 接続（Entra／ChatGPT／Claude）: docs/ops/product_mcp_entra_chatgpt_setup.md
+- 端末登録: docs/ops/device_enrollment.md
+- 関連: RomLogger_AndroidApp、RomRaider_agent
+```

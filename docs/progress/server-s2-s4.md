@@ -1,5 +1,7 @@
 # Server S2〜S4 進捗台帳（統括所有）
 
+> **歴史台帳（2026-12-20 S6 注記）**：このスプリントは完了し、成果は main に統合済みです（S2〜S4：#88 `40058fd`、S5：#106 `3442dc2`）。以下は当時の記録で、状態欄は更新していません。現況は [Server MVP 現況と引継ぎ](../server_mvp_status.md) を参照してください。
+
 指示書: [docs/instructions/2026-12-20_S2-S4_parallel.md](../instructions/2026-12-20_S2-S4_parallel.md)
 共有契約: [docs/interfaces/server_s2_s4_shared_contracts.md](../interfaces/server_s2_s4_shared_contracts.md)
 基準SHA（main）: `acbdbf6`（#78/#80/#81 統合後）／統合ブランチ: `sprint/server-s2-s4`

@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 指示書 | [S4 受入](../instructions/2026-12-20_S4_release_acceptance.md)／[統括](../instructions/2026-12-20_S2-S4_parallel.md) |
-| 状態 | **S4-final（2026-12-20）**：統合ブランチ `sprint/server-s2-s4`（S2/S3-B/S3-C 統合後、migration head `0007_mcp_authz`）で合成データの総合受入を実施。**Server MVP コード完成候補**。実Entra/ChatGPT 実接続は BLOCKED（人間の操作待ち）のため認証MVPは未完成扱い |
+| 状態 | **S4-final（2026-12-20）**：統合ブランチ `sprint/server-s2-s4`（S2/S3-B/S3-C 統合後、migration head `0007_mcp_authz`）で合成データの総合受入を実施。**Server MVP コード完成候補**。実Entra/ChatGPT 実接続は BLOCKED（人間の操作待ち）のため認証MVPは未完成扱い。その後の本番VPSでの結果は [Server MVP 現況 §4](../server_mvp_status.md) を参照 |
 | 環境 | 使い捨て PostgreSQL 16（`rl_acc_*` DB を試験ごとに作成・削除）、CI の使い捨て Compose。実車・実Android・実Entra・VPS・本番DBは使わない |
 | 運用手順 | [runbook](server_runbook.md) |
 

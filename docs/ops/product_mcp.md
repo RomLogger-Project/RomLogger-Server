@@ -3,13 +3,13 @@
 | 項目 | 内容 |
 | --- | --- |
 | 対象 | `product_mcp/`（認証付き製品MCP、別プロセス・別イメージ） |
-| 状態 | 2026-12-20 実装＋模擬OAuth＋実PG16試験。**実Entra・ChatGPT実接続・公開配備は NOT RUN**（[人間操作手順](product_mcp_entra_chatgpt_setup.md)） |
+| 状態 | 2026-12-20 実装＋模擬OAuth＋実PG16試験は PASS。その後、専用本番VPSで合成データ限定の公開入口を構築（[VPS 証跡](../handoff/prod_vps_deployment_evidence.md)、実経路は PR #118）。ChatGPT／Claude 実接続（D1〜D6）の現況は [Server MVP 現況 §4](../server_mvp_status.md) を参照（[人間操作手順](product_mcp_entra_chatgpt_setup.md)） |
 | 契約 | [共有契約 v0.2](../interfaces/server_s2_s4_shared_contracts.md)、[MCP IF](../interfaces/mcp.md)、[S3-A報告](../research/2026-12-19_mcp_auth_spike.md) |
 
 ## 1. 構成
 
 ```
-ChatGPT ──HTTPS──> 既存TLS入口(Caddy等) ──> 127.0.0.1:18090  product-mcp (fastmcp 4.2.10 / mcp 2.4.0)
+ChatGPT/Claude ──HTTPS──> Cloudflare＋cloudflared＋nginx（deploy/ingress/） ──> 127.0.0.1:18090  product-mcp (fastmcp 4.2.10 / mcp 2.4.0)
                                                 │  OAuthプロキシ（DCR/CIMD・PKCE S256・同意画面・自前JWT）
                                                 │      └─ 上流IdP（Entra ID、単一テナント、静的クライアント1個）
                                                 ├─ 付与表 v1_mcp_*（0007_mcp_authz）→ Principal
@@ -18,7 +18,7 @@ ChatGPT ──HTTPS──> 既存TLS入口(Caddy等) ──> 127.0.0.1:18090  pr
 ```
 
 - 既存PoC（`app/`、匿名合成MCP、`mcp<2`）と製品受信API（`product_v1.api`）の依存・ポート・認証とは分離。`requirements.txt` は変更しない（CIで `mcp<2` を検査）。
-- 独自OAuth認可サーバー／broker／Redis／Traefik／Authentikは使わない。TLSは既存入口で終端し、アプリは特定proxyに依存しない（`MCP_BASE_URL` が外部から見える https origin）。
+- 独自OAuth認可サーバー／broker／Redis／Traefik／Authentikは使わない。TLSは入口で終端し（本番は [deploy/ingress](../../deploy/ingress/README.md) の nginx＋Cloudflare named tunnel）、アプリは特定proxyに依存しない（`MCP_BASE_URL` が外部から見える https origin）。
 - 入口からは `/.well-known/*`、`/authorize`、`/token`、`/register`、`/consent`、`/auth/callback`、`/mcp`、`/healthz` を product-mcp に転送する（パス単位で振り分けるより、専用サブドメインごと転送するのが簡単）。
 
 ## 2. 認証と認可の分離
@@ -52,7 +52,7 @@ ChatGPT ──HTTPS──> 既存TLS入口(Caddy等) ──> 127.0.0.1:18090  pr
 | `READ_CURSOR_SECRET` | ○ | 参照層のcursor署名（32 bytes 以上、S2）。未設定だと複数ページ応答が `unavailable` |
 | `MCP_BACKEND` | | `product`（既定、参照層が無ければ起動拒否）／`mock`（合成データのみ） |
 | `MCP_GRANTS` | | `db`（既定）。`static` は試験専用で `MCP_ALLOW_STATIC_GRANTS=1` が必要 |
-| `MCP_ALLOWED_REDIRECTS` | | 既定は ChatGPT の2種（`https://chatgpt.com/connector_platform_oauth_redirect`、`https://chatgpt.com/connector/oauth/*`） |
+| `MCP_ALLOWED_REDIRECTS` | | 既定は ChatGPT の2種（`https://chatgpt.com/connector_platform_oauth_redirect`、`https://chatgpt.com/connector/oauth/*`）。設定すると既定を**置き換える**ため、Claude も使う場合は ChatGPT の2種と `https://claude.ai/api/mcp/auth_callback` をカンマ区切りで並べる（[接続手順 F.3](product_mcp_entra_chatgpt_setup.md)）。`.env.production.example` には行が無いので追記する。DCR クライアントは自分が登録した URI 以外を使えない（#117） |
 | `MCP_ACCESS_TOKEN_TTL` | | MCPトークン寿命秒（既定3600）。期限後は refresh |
 | `MCP_CLIENT_REGISTRATION_TTL` | | 動的登録（未認証の `/register`）の保持秒（既定 604800=7日）。token取得・refreshのたびに延長、放置された登録は失効 |
 | `MCP_ENABLE_CIMD` | | CIMD（URL形式 client_id をサーバーが取得）を有効化。既定 off（DCR のみ）。ChatGPT 実接続で CIMD が必須と判明した場合のみ on |
@@ -74,7 +74,7 @@ curl -s http://127.0.0.1:18090/healthz        # {"status":"ok",...}（DB/付与�
 ## 5. 利用者の付与（管理CLI、MCPには非公開）
 
 1. 利用者がChatGPTで接続し、ツール `get_my_access` を呼ぶ → `subject`（`<issuer>|<sub>`）が表示される（付与前は `granted: false`）。
-2. サーバーで付与：
+2. サーバーで付与（下はローカル開発用 Compose の例。**本番では `product-mcp` の実行ロールが付与表を変更できないため**、owner 接続の `--profile ops run --rm mcp-admin …` を使う。[production_readiness §2.1](production_readiness.md)）：
 
 ```bash
 docker compose ... exec product-mcp python -m product_mcp.admin add-subject  --subject '<subject>' --label owner --actor <自分>
@@ -109,7 +109,7 @@ docker compose ... exec product-mcp python -m product_mcp.admin grant-vehicle --
 ## 8. バックアップ・鍵ローテーション
 
 - 付与表は製品PGのバックアップに含まれる。`product_mcp_store` volume は失っても再認可で復旧可能（利用者は ChatGPT で再接続）。
-- `MCP_ENTRA_CLIENT_SECRET` は Entra 側で期限前に新秘密を作成→`.env` 更新→再起動。`MCP_JWT_SIGNING_KEY`／`MCP_STORAGE_ENCRYPTION_KEY` の変更は全セッション再認可を伴う（試験で確認）。
+- `MCP_ENTRA_CLIENT_SECRET` は Entra 側で期限前に新秘密を作成→`.env.production` 更新→`docker compose … up -d product-mcp` でコンテナを作り直す（`restart` は env を読み直さない。[接続手順 F.5](product_mcp_entra_chatgpt_setup.md)）。`MCP_JWT_SIGNING_KEY`／`MCP_STORAGE_ENCRYPTION_KEY` の変更は全セッション再認可を伴う（試験で確認）。
 
 ## 9. 試験
 

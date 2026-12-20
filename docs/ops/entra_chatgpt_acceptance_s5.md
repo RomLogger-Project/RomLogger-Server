@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 版 | 2026-12-20（S5-C）。正本手順 [product_mcp_entra_chatgpt_setup.md](product_mcp_entra_chatgpt_setup.md) A〜D を実施単位に並べ替えたもの |
-| 状態 | **NOT RUN**。本番候補VMの選定と公開の承認（S5 指示書 §0/§3）が出るまで、U1以降は実施しない |
+| 状態 | S5-C 時点は NOT RUN。2026-12-20 に専用本番VPSで U1・U2（P1〜P5、U2-4 合成データ）まで PASS（PR #118）。U3・U4・D1〜D6 の結果はリポジトリ内の証跡待ちで、現況は [Server MVP 現況 §4](../server_mvp_status.md) を正とする |
 | 前提 | 合成データだけを入れた新しい DB（`compose.production.yaml` は `MCP_BACKEND=product` 固定）。実車データ・実車両の付与は D1〜D6 PASS 後に別承認 |
 | 差異調査 | [2026-12-20_s5c_entra_chatgpt_official_diff.md](../research/2026-12-20_s5c_entra_chatgpt_official_diff.md)（G1〜G14） |
 
