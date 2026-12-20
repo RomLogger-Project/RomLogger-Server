@@ -226,8 +226,13 @@ sequenceDiagram
 
 **外部検証に依存:** ChatGPT通常チャット／Liveにおける本番認証の実対応、同一対話中の連続ツール呼出し、分析結果の保存ツール呼出し、能動起動の可否、レスポンスサイズの上限。いずれも現段階で保証しない。SRSの目標と必須制約を維持する。
 
+## 9. 製品実装（S3-B, 2026-12-20）
+
+`product_mcp/`（別プロセス）が第1段階の参照系6ツール（`list_drive_sessions`・`list_events` を除く）と、計画draftの `list_plannable_parameters` / `submit_plan_draft` / `get_plan_status`、自己確認用 `get_my_access` を公開する。引数・結果は[共有契約 v0.2](server_s2_s4_shared_contracts.md) §3/§4 に従う。認証は OAuth（FastMCP プロキシ＋Entra ID）、認可はサーバー付与表（`0007_mcp_authz`）。`query_telemetry` の `where`/`anchor` は本版では `unsupported`。運用は [docs/ops/product_mcp.md](../ops/product_mcp.md)。ChatGPT実接続・Live は未検証（本書§8の外部検証依存は継続）。
+
 ## 改訂履歴
 
 | 日付 | 版 | 内容 |
 | --- | --- | --- |
 | 2026-10-12 | 0.1.0 | MCPツール一覧、SQL同等の列行・複合条件検索、認可境界、ライブ制約を初稿として規定 |\n| 2026-10-12 | 1.0.0 | 詳細設計、3値条件検索、機械可読な検索スキーマ、OAuth候補を整理 |
+| 2026-12-20 | 1.1.0 | §9 製品実装（S3-B）の公開範囲・認証方式を追記 |

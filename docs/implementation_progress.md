@@ -54,6 +54,12 @@
 
 ## 変更履歴
 
+### 2026-12-20 — S2 #69：製品DB参照層 MVP（Draft PR、base=`sprint/server-s2-s4`）
+
+- `product_v1/read_model/` に共有契約 v0.2 §3 の参照6関数と `MockReadModel` を追加。詳細は [参照層 v1](interfaces/read_model_v1.md)。migration なし。
+- 実PG16で後着、重複再送、複数車両、混在 profile／異単位、欠測、cursor 境界・改ざん・期限、行／bytes／時間範囲上限、最新＋短期統計、旧 ECU（sensor_kind NULL）、GNSS を試験。3.6万観測×10項目で最初のページ 70 ms、統計 451 ms。
+- MCP 公開は S3-B、#6 の検索残件は本PRの結果を注記（P2 残件は完了扱いしない）。
+
 ### 2026-10-13 — Agent Phase 2.1-D2b-2c-4b-2d-2a：read-onlyライブ診断とWindows FileLock阻害の確定
 
 - [Agent PR #25](https://github.com/zawa356/RomRaider_agent/pull/25)をmain統合（merge SHA 022d9daf36c957d62a2ff91b7ce61c690ebac779）。Java8 FileChannel.READで原本のmagic/CRC/sequence/UTF-8、8MiB/128KiB上限、未完了tailと変更中原本を検査する診断プローブ追加。
@@ -642,3 +648,17 @@ Agentは既存の未マージ[PR80](https://github.com/zawa356/RomRaider_agent/p
 - 実装：`0004_sensor_observations`、profile `sensor_kind`、観測 `source_kind=device_sensor`、固定項目・単位・範囲検証（[wire §4.5](interfaces/server_agent_wire_v1.md)、ADR-032）
 - 試験（クラウドセッションのローカルPostgreSQL 16.15）：product v1 全72件PASS（既存48＋#68 23＋契約drift 1）、旧PoC `test_x270_supervisor.py` 9件PASS、pin済みJava Agent→FastAPI→PG16 E2E PASS。GitHub ActionsのURLはPR本文に記録
 - 未実施：Android実機・実GNSS/IMU測定、実車、Docker smoke（ローカルはDocker不可、CIで確認）。#69検索、#70認証MCPは対象外
+
+## 2026-12-20 — S3-B / #70 認証付き製品MCP（Draft PR、base=`sprint/server-s2-s4`、未マージ）
+
+- 指示書：`docs/instructions/2026-12-20_S3B_product_mcp.md`（統括 `2026-12-20_S2-S4_parallel.md`）、基準 `sprint/server-s2-s4` `b2c1e7a`（共有契約 v0.2）
+- 実装：`product_mcp/`（別プロセス、fastmcp 4.2.10 / mcp 2.4.0 pin、`requirements.txt` は不変）、`0007_mcp_authz`（付与表＋追記式監査）、管理CLI、`Dockerfile.product-mcp`、`compose.product-mcp.yaml`、`product-mcp-ci.yml`、[運用](ops/product_mcp.md)・[人間操作手順](ops/product_mcp_entra_chatgpt_setup.md)
+- 試験（ローカルPG16）：模擬OIDC IdPで DCR/PKCE S256/token/MCP、スコープ・役割・車両・無認証・改ざん・偽造・期限・refresh・再起動永続性・鍵ローテーション・付与変更の即時反映・DB障害時 fail closed。S2(#82)＋S3-C(#84)との試行統合で product v1 121件・product MCP 39件 PASS（詳細はPR本文）
+- 未実施：実Entra・ChatGPT実接続・Live音声・公開配備（人間操作待ち）。#70 は OPEN 維持
+## 2026-12-20 — S3-C / #71 計測計画の作成・承認・模擬配送（Draft PR、base=`sprint/server-s2-s4`、未マージ）
+
+- 実装: `product_v1/measurement/`、migration `0006_measurement_plans`、claim/report 最小拡張。仕様は [計測計画 v1](interfaces/measurement_plan_v1.md)。
+- 承認は管理CLIで内容ハッシュ復唱が必須。MCP から呼べるのは draft 作成・照会・能力一覧のみ（S3-B が adapter 化）。
+- 配送は模擬端末（`plan_delivery_mode='simulated'`）かつ既定無効フラグ有効時のみ。実車への動的適用は未解禁。
+- 試験: ローカル PG16 で product-v1 全試験 PASS（新規18件を含む）。GitHub Actions は PR 上で確認。
+- 未対応: 参照層（S2）との接続、Android 表示 preset 配信（Issue 候補）、実車適用。

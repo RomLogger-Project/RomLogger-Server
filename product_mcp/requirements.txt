@@ -1,0 +1,8 @@
+# Product MCP service only (separate process / image). Do NOT merge into ../requirements.txt
+# (PoC and product API stay on mcp<2). fastmcp 4.x pulls mcp 2.x.
+fastmcp==4.2.10
+mcp==2.4.0
+py-key-value-aio==0.5.0
+cryptography>=44,<52
+psycopg[binary]>=3.2,<4
+uvicorn>=0.30,<1

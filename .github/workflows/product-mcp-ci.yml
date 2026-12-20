@@ -1,0 +1,126 @@
+name: Product MCP CI
+
+on:
+  push:
+    branches: [main, 'feat/**', 'sprint/**']
+    paths:
+      - 'product_mcp/**'
+      - 'product_v1/**'
+      - 'tests/product_mcp/**'
+      - 'Dockerfile.product-mcp'
+      - 'compose.product-mcp.yaml'
+      - '.github/workflows/product-mcp-ci.yml'
+  pull_request:
+    paths:
+      - 'product_mcp/**'
+      - 'product_v1/**'
+      - 'tests/product_mcp/**'
+      - 'Dockerfile.product-mcp'
+      - 'compose.product-mcp.yaml'
+      - '.github/workflows/product-mcp-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: product-mcp-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mock-oauth-postgresql:
+    name: Mock OAuth/PKCE + MCP authorization (PostgreSQL 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: romlogger
+          POSTGRES_DB: romlogger_ci
+          POSTGRES_PASSWORD: ci_only_disposable_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U romlogger -d romlogger_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://romlogger:ci_only_disposable_password@127.0.0.1:5432/romlogger_ci
+      READ_CURSOR_SECRET: ci-only-read-cursor-secret-0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install product MCP dependencies (separate from requirements.txt)
+        run: python -m pip install -r product_mcp/requirements-dev.txt
+      - name: Product requirements.txt still pins mcp<2 (isolation guard)
+        run: grep -E '^mcp>=1\.[0-9]+,<2$' requirements.txt
+      - name: Compile
+        run: python -m compileall -q product_mcp
+      - name: Apply versioned schema (includes 0007_mcp_authz)
+        run: |
+          python -m product_v1.migrate upgrade
+          python -m product_v1.migrate check
+      - name: Mock-IdP OAuth, authorization, persistence and real-PG tests
+        run: python -m pytest -v -rs -p no:cacheprovider tests/product_mcp
+
+  container:
+    name: Product MCP container build and smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disposable CI-only configuration (never real credentials)
+        run: |
+          cat > .env <<'ENV'
+          DATABASE_URL=postgresql://romlogger:ci_only_disposable_password@db:5432/romlogger
+          POSTGRES_PASSWORD=ci_only_disposable_password
+          INGEST_TOKEN=ci_only_legacy_ingest
+          AGENT_TOKEN=ci_only_legacy_agent
+          MCP_TOKEN=ci_only_legacy_mcp
+          ALLOW_TEST_COMMANDS=false
+          MCP_BASE_URL=https://mcp.ci.invalid
+          MCP_AUTH_PROVIDER=entra
+          MCP_ENTRA_TENANT_ID=00000000-0000-0000-0000-000000000000
+          MCP_ENTRA_CLIENT_ID=11111111-1111-1111-1111-111111111111
+          MCP_ENTRA_CLIENT_SECRET=ci-only-not-a-secret
+          MCP_JWT_SIGNING_KEY=ci-only-signing-key-0123456789abcdefghij
+          MCP_STORAGE_ENCRYPTION_KEY=ci-only-storage-key-0123456789abcdefghij
+          READ_CURSOR_SECRET=ci-only-read-cursor-secret-0123456789abcdef
+          MCP_BACKEND=mock
+          ENV
+      - name: Validate Compose overlay
+        run: docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml config -q
+      - name: Start product MCP + PostgreSQL (loopback only)
+        run: |
+          docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d --build db product-mcp
+          for i in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:18090/healthz; then echo; echo "healthz: PASS"; break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:18090/healthz >/dev/null
+      - name: Unauthenticated MCP is refused and OAuth metadata is https + S256
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18090/mcp \
+            -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}')
+          test "$code" = "401"
+          curl -s http://127.0.0.1:18090/.well-known/oauth-authorization-server | python -c '
+          import json,sys; m=json.load(sys.stdin)
+          assert m["issuer"].startswith("https://mcp.ci.invalid"), m["issuer"]
+          assert "S256" in m["code_challenge_methods_supported"]
+          print("metadata: PASS")'
+      - name: Grant CLI works in the container against 0007
+        run: |
+          docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml exec -T product-mcp \
+            python -m product_mcp.admin add-subject --subject 'https://issuer.ci.invalid|ci-user' --actor ci
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml logs --tail=100 db product-v1-migrate product-mcp
+      - name: Stop disposable containers
+        if: always()
+        run: docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml down -v
