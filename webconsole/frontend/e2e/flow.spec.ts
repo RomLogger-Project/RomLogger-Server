@@ -64,6 +64,11 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   const href = await link.getAttribute('href')
   expect(href).toContain(`run_id=${runId}`)
   expect(href).not.toContain('include_position')
+  // pre-check: row count and size shown before the download
+  const est = page.locator('[data-test="export-estimate"] .v-alert')
+  await expect(est).toHaveAttribute('data-level', 'ok')
+  await expect(est).toContainText('行')
+  await expect(est).toContainText('MB')
   const res = await page.request.get(href!)
   expect(res.status()).toBe(200)
   const text = await res.text()
