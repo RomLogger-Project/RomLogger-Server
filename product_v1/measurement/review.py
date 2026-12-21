@@ -28,8 +28,8 @@ def actor(subject: str | None) -> dict | None:
     """Origin + short hash of a stored actor string (created_by / decided_by)."""
     if not subject:
         return None
-    if subject.startswith("access:"):
-        origin = "web_admin"
+    if subject.startswith(("web:", "access:")):
+        origin = "web_admin"           # "web:<user_id>" (W6 assertion); "access:" = pre-W6 rows
     elif subject.startswith("cli:"):
         origin = "cli"
     elif "|" in subject:

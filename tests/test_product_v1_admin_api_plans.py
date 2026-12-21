@@ -1,6 +1,6 @@
 """W4-A (#128): measurement plan management API over the canonical measurement rules.
 
-Synthetic PG16 + generated RSA keys only. The mock device speaks the public Agent API v1;
+Synthetic PG16 + a synthetic Web assertion key only (W6-C). The mock device speaks the public Agent API v1;
 no real vehicle, ECU or Android device is involved.
 """
 from datetime import timedelta
@@ -15,10 +15,9 @@ from product_v1.admin_api.routers import plans as plans_router
 from product_v1.api import app as agent_app
 from product_v1.measurement import approval, service
 from product_v1.principal import Principal
-from admin_api_keys import Keys, env_for, headers
+from admin_api_keys import env_for, headers, install_signer, signed
 from test_product_v1_measurement_delivery import make_device
 
-KEYS = Keys()
 BASE = "/admin/v1"
 
 
@@ -33,7 +32,7 @@ class FakeAudit:
 @pytest.fixture
 def env(monkeypatch, tmp_path):
     store.require_schema()
-    env_for(monkeypatch, KEYS.write_jwks(tmp_path / "jwks.json"))
+    env_for(monkeypatch)
     audit = FakeAudit()
     monkeypatch.setattr(plans_router, "_audit_mod", audit)
     vehicle = uuid4()
@@ -41,10 +40,11 @@ def env(monkeypatch, tmp_path):
         db.execute("INSERT INTO v1_vehicles(vehicle_id,display_name) VALUES (%s,%s)",
                    (vehicle, "Synthetic vehicle W4A"))
     with TestClient(agent_app) as agent, TestClient(create_app()) as admin:
+        install_signer(admin)
         dev = make_device(agent, vehicle)
         dev.capabilities([("P8", "verified_readable"), ("P13", "verified_readable"),
                           ("P9", "possibly_supported"), ("P10", "unsupported")])
-        h = headers(KEYS.token())
+        h = signed()
         yield {"admin": admin, "agent": agent, "vehicle": vehicle, "dev": dev, "h": h,
                "audit": audit, "mp": monkeypatch}
 
@@ -104,8 +104,8 @@ def test_draft_list_and_detail_show_hash_and_pending(env):
     assert [p["parameter_id"] for p in det["parameters"]] == ["P8", "P13"]
     assert det["delivery"]["real_vehicle_delivery"] == "unsupported"
     assert det["delivery"]["simulated_devices"] == []        # device not flagged yet
-    # The access subject is never shown in full.
-    assert "access:" not in str(listed) and "access:" not in str(det)
+    # The principal subject is never shown in full.
+    assert "web:" not in str(listed) and "web:" not in str(det)
     assert get(env, "/plans", vehicle_id=str(env["vehicle"]),
                state="approved").json()["plans"] == []
     err(get(env, "/plans", state="bogus"), 422, "invalid_argument")
@@ -311,8 +311,7 @@ def test_web_approval_to_mock_delivery_ack_and_status(env):
 def test_plan_routes_require_owner_and_json_post(env):
     d = new_draft(env)
     pid = d["plan_revision_id"]
-    for h in (headers(None), headers(KEYS.token(), internal=None),
-              headers(KEYS.token(email="someone@example.invalid"))):
+    for h in (headers(None), signed(internal=None), signed(role="viewer")):
         assert get(env, "/plans", h=h).status_code in (401, 403)
         assert post(env, f"/plans/{pid}/approve",
                     {"confirm_hash": d["content_hash"][:12]}, h=h).status_code in (401, 403)

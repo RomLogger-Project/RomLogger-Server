@@ -1,55 +1,77 @@
-"""Test helper: generated RSA keys + JWKS file + signed Access-style JWTs (synthetic only).
+"""Test helper: synthetic Web assertion key + really signed HS256 admin assertions.
 
-Used by the management API tests (W3/W4) and Lab emulation. Never a bypass: tokens are
-really signed and verified against the generated public key.
+Used by the management API tests (W3/W4/W6-C) and Lab emulation. Never a bypass: the
+admin API verifies every assertion against the configured key exactly as in production
+(docs/interfaces/web_auth_v1.md §6).
+
+Assertions are bound to the HTTP method and path (``htm``/``htu``) and are single-use
+(``jti``), so tests that issue many requests use ``signed()``: it returns a marker
+header that the request hook installed by ``install_signer(client)`` replaces with a
+fresh assertion signed for that exact request.
 """
 import json
 import time
 import uuid
 
 import jwt
-from cryptography.hazmat.primitives.asymmetric import rsa
 
-AUD = "test-aud-0123456789abcdef"
-ISSUER = "https://example-team.cloudflareaccess.com"
-OWNER = "owner@example.invalid"
 INTERNAL_TOKEN = "test_internal_token_" + "x" * 32
+ASSERTION_KEY = "test_web_assertion_key_" + "k" * 32          # synthetic, >= 32 bytes
+OWNER_USER_ID = "00000000-0000-4000-8000-00000000c0de"
+OWNER_SUB = "web:" + OWNER_USER_ID
+ISSUER = "romlogger-web"
+AUDIENCE = "romlogger-admin-api"
+_MARKER = "x-test-sign-assertion"
 
 
 class Keys:
-    def __init__(self, kid: str = "test-kid-1"):
-        self.kid = kid
-        self.private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self.private.public_key()))
-        jwk.update({"kid": kid, "alg": "RS256", "use": "sig"})
-        self.jwks = {"keys": [jwk]}
+    def __init__(self, key: str = ASSERTION_KEY):
+        self.key = key
 
-    def write_jwks(self, path) -> str:
-        path.write_text(json.dumps(self.jwks))
-        return str(path)
-
-    def token(self, email: str = OWNER, aud: str = AUD, iss: str = ISSUER, ttl: int = 300,
-              sub: str | None = None, alg: str = "RS256", **extra) -> str:
-        now = int(time.time())
-        claims = {"aud": [aud], "iss": iss, "iat": now, "nbf": now, "exp": now + ttl,
-                  "sub": sub or str(uuid.uuid5(uuid.NAMESPACE_URL, email or "none")), "email": email, **extra}
-        return jwt.encode(claims, self.private, algorithm=alg, headers={"kid": self.kid})
+    def token(self, method: str = "GET", path: str = "/admin/v1/me", *, role: str = "owner",
+              sub: str = OWNER_SUB, iss: str = ISSUER, aud: str = AUDIENCE, ttl: int = 60,
+              iat_offset: int = 0, alg: str = "HS256", amr=("pwd",), drop: tuple = (),
+              **extra) -> str:
+        now = int(time.time()) + iat_offset
+        claims = {"iss": iss, "aud": aud, "sub": sub, "role": role, "amr": list(amr) if amr is not None else None,
+                  "iat": now, "exp": now + ttl, "jti": uuid.uuid4().hex, "htm": method, "htu": path, **extra}
+        for k in drop:
+            claims.pop(k, None)
+        return jwt.encode(claims, self.key, algorithm=alg)
 
 
-def env_for(monkeypatch, jwks_path: str) -> None:
+def env_for(monkeypatch, _unused=None) -> None:
     monkeypatch.setenv("ROMLOGGER_ADMIN_API_ENABLED", "true")
-    monkeypatch.setenv("ROMLOGGER_ADMIN_ACCESS_AUD", AUD)
-    monkeypatch.setenv("ROMLOGGER_ADMIN_ACCESS_ISSUER", ISSUER)
-    monkeypatch.setenv("ROMLOGGER_ADMIN_OWNER_EMAILS", OWNER)
     monkeypatch.setenv("ROMLOGGER_ADMIN_INTERNAL_TOKEN", INTERNAL_TOKEN)
-    monkeypatch.setenv("ROMLOGGER_ADMIN_ACCESS_JWKS_FILE", jwks_path)
-    monkeypatch.delenv("ROMLOGGER_ADMIN_ACCESS_JWKS_URL", raising=False)
+    monkeypatch.setenv("ROMLOGGER_ADMIN_WEB_ASSERTION_KEY", ASSERTION_KEY)
+    for gone in ("ROMLOGGER_ADMIN_ACCESS_AUD", "ROMLOGGER_ADMIN_ACCESS_ISSUER", "ROMLOGGER_ADMIN_OWNER_EMAILS",
+                 "ROMLOGGER_ADMIN_ACCESS_JWKS_FILE", "ROMLOGGER_ADMIN_ACCESS_JWKS_URL"):
+        monkeypatch.delenv(gone, raising=False)
 
 
 def headers(token: str | None, internal: str | None = INTERNAL_TOKEN) -> dict:
     h = {}
     if token is not None:
-        h["Cf-Access-Jwt-Assertion"] = token
+        h["X-RomLogger-Admin-Assertion"] = token
     if internal is not None:
         h["X-RomLogger-Admin-Client"] = internal
     return h
+
+
+def signed(key: str = ASSERTION_KEY, internal: str | None = INTERNAL_TOKEN, **claims) -> dict:
+    """Headers whose assertion is signed per request by the hook (see install_signer)."""
+    h = {_MARKER: json.dumps({"key": key, "claims": claims})}
+    if internal is not None:
+        h["X-RomLogger-Admin-Client"] = internal
+    return h
+
+
+def install_signer(client):
+    def sign(request):
+        spec = request.headers.pop(_MARKER, None)
+        if spec is not None:
+            d = json.loads(spec)
+            request.headers["X-RomLogger-Admin-Assertion"] = Keys(d["key"]).token(
+                request.method, request.url.path, **d["claims"])
+    client.event_hooks = {"request": [sign], "response": list(client.event_hooks.get("response", []))}
+    return client

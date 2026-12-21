@@ -27,6 +27,8 @@ if [ ! -f "$DIR/lab.env" ]; then
   } > "$DIR/lab.env"
   umask 022
 fi
+# W6-C: Web -> admin-api assertion key (added to an existing lab.env as well).
+grep -q '^LAB_ASSERTION_KEY=' "$DIR/lab.env" || { umask 077; echo "LAB_ASSERTION_KEY=$(rnd)" >> "$DIR/lab.env"; umask 022; }
 . "$DIR/lab.env"
 cleanup() { if [ "$KEEP" != "--keep" ]; then $P --profile seed --profile ops --profile flow down -v --remove-orphans >/dev/null 2>&1 || true; fi; }
 trap cleanup EXIT
@@ -56,6 +58,8 @@ chk lab.vehicles "$(code "$B/api/vehicles")" 200
 chk lab.admin.no_jwt "$(code "$B/api/admin/me")" 401
 chk lab.admin.port_not_published "$(code --max-time 3 http://127.0.0.1:8095/healthz || true)" 000
 
+# NOTE (W6-C): web_w5_flow.py still authenticates with a Cloudflare-Access-style JWT; after the
+# W6 Web login is integrated it must log in via /api/auth/login (session + CSRF) instead.
 echo "== W3/W4 flow"
 if $P --profile flow run --rm --no-deps flow > "$DIR/flow.json"; then echo "PASS lab.flow"; else echo "FAIL lab.flow"; FAIL=1; fi
 python3 -c "import json;d=json.load(open('$DIR/flow.json'));print('flow passed=%s failed=%s' % (d['passed'], d['failed']))" || true

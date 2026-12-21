@@ -39,6 +39,7 @@
 - 独立した小さな FastAPI サービス。`uvicorn --factory product_v1.admin_api.app:create_app`。`ROMLOGGER_ADMIN_API_ENABLED=true` でなければ起動を拒否する（既存 API・MCP・ingest は一切変更せず、管理 API を止めても取り込み・MCP は継続）。
 - 待受は内部 network のみ（既定ポート 8095、ホストへ公開しない。Lab の試験だけ loopback に出してよい）。
 - DB は専用ロール `romlogger_admin`（W3-A が `db_roles.py` に追加。app/mcp/owner とは別、必要な表・列だけ）。秘密（DB パスワード、enrollment secret、JWKS 設定）は管理 API コンテナにだけ渡し、Web コンテナには渡さない。
+- **（W6-C #140 で置換：以下の Access JWT 方式は廃止。現行は [admin_api_v1](admin_api_v1.md) §1.2／[web_auth_v1](web_auth_v1.md) §6 の Web 署名 assertion）**
 - **認証（fail closed）**：すべてのリクエストで `Cf-Access-Jwt-Assertion` を検証する。RS256 のみ、JWKS は `ROMLOGGER_ADMIN_ACCESS_JWKS_URL`（本番：`https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`）または `ROMLOGGER_ADMIN_ACCESS_JWKS_FILE`（試験・Lab：一時生成した鍵）、`ROMLOGGER_ADMIN_ACCESS_AUD`、`ROMLOGGER_ADMIN_ACCESS_ISSUER`、`exp`/`nbf`。さらに `email` クレームが `ROMLOGGER_ADMIN_OWNER_EMAILS`（カンマ区切り）に含まれること。どれかが未設定・不一致なら 401/403。偽認証モードは作らない（試験は鍵を生成して正規に署名する）。
 - 多層防御として `X-RomLogger-Admin-Client` ヘッダーに `ROMLOGGER_ADMIN_INTERNAL_TOKEN`（32 バイト以上）と同じ値を要求する（Web の管理クライアントだけが持つ）。比較は定数時間。
 - 認証後の呼び出し主体は `product_v1.principal.Principal(subject="access:" + sub, roles={"reader","planner","approver","admin"}, vehicle_ids=<DB の全車両>)`。既存の service/approval 関数はこの Principal で呼ぶ（HTTP 層で業務ルール・状態遷移を再実装しない）。依存関数は `product_v1/admin_api/auth.py` の `require_owner`（FastAPI `Depends`）。

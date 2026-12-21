@@ -64,6 +64,9 @@ class Settings:
     # Management API (W3/W4): internal URL of product_v1.admin_api; empty = management off.
     admin_api_url: str = ""
     admin_internal_token: str = ""
+    # W6-C: HS256 key for the short-lived owner assertion sent to the admin API
+    # (docs/interfaces/web_auth_v1.md §6); same value as ROMLOGGER_ADMIN_WEB_ASSERTION_KEY.
+    admin_assertion_key: str = ""
     admin_timeout_s: float = 10.0
     # Web authentication (docs/interfaces/web_auth_v1.md). The auth store is a
     # Web-only SQLite file; it is created if missing and never re-initialised.
@@ -132,13 +135,18 @@ def load() -> Settings:
 def _admin_env() -> dict:
     url = os.environ.get("WEB_ADMIN_API_URL", "").strip().rstrip("/")
     token = os.environ.get("WEB_ADMIN_INTERNAL_TOKEN", "")
+    key = os.environ.get("WEB_ADMIN_ASSERTION_KEY", "")
     if not url:
         return {}
     if not url.startswith(("http://", "https://")):
         raise ValueError("WEB_ADMIN_API_URL must be an http(s) URL on the internal network")
     if len(token.encode()) < 32:
         raise ValueError("WEB_ADMIN_INTERNAL_TOKEN (>= 32 bytes) is required with WEB_ADMIN_API_URL")
-    return {"admin_api_url": url, "admin_internal_token": token}
+    if len(key.encode()) < 32:
+        raise ValueError("WEB_ADMIN_ASSERTION_KEY (>= 32 bytes) is required with WEB_ADMIN_API_URL")
+    if key == token:
+        raise ValueError("WEB_ADMIN_ASSERTION_KEY must differ from WEB_ADMIN_INTERNAL_TOKEN")
+    return {"admin_api_url": url, "admin_internal_token": token, "admin_assertion_key": key}
 
 
 _LOOPBACK_NAMES = ("localhost",)

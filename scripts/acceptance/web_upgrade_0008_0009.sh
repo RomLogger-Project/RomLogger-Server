@@ -12,7 +12,7 @@
 #    -> recreate api-v1/product-mcp from the new images -> health, same data, old device
 #    token still valid, new ingest ACK, MCP 401 without auth, MCP subject kept
 # 5. Old api image refuses 0009 (why api-v1/product-mcp must be updated in the window)
-# 6. Web (romlogger_web) + admin API (TEST JWKS) on the overlay; viewer sees the old data
+# 6. Web (romlogger_web) + admin API (Lab assertion key) on the overlay; viewer sees the old data
 # 7. Web-only rollback (rm -sf web admin-api): Server keeps running, volumes kept
 #
 # Dedicated project (default rl-web-upg-lab), loopback ports 28383/28390/28391, disposable
@@ -29,7 +29,7 @@ API="http://127.0.0.1:$APIP" MCP="http://127.0.0.1:$MCPP" WEB="http://127.0.0.1:
 KEEP="${1:-}"
 OLD_REF="${UPG_OLD_REF:-$(git -C "$REPO" merge-base HEAD origin/main)}"
 OLD="$UPG_WORK/old"
-ENVF="$UPG_WORK/.env.production" OVR="$UPG_WORK/lab.override.yaml" KEYS="$UPG_WORK/keys"
+ENVF="$UPG_WORK/.env.production" OVR="$UPG_WORK/lab.override.yaml"
 OVR_OLD="$UPG_WORK/lab.override.old.yaml"   # old compose has no web/admin-api services
 FAILED=0
 ok() { echo "PASS $*"; }
@@ -81,14 +81,11 @@ ROMLOGGER_ENROLLMENT_SECRET=$(rnd 32)
 ROMLOGGER_WEB_DB_PASSWORD=$(rnd 24)
 ROMLOGGER_ADMIN_DB_PASSWORD=$(rnd 24)
 ROMLOGGER_ADMIN_INTERNAL_TOKEN=$(rnd 32)
-ROMLOGGER_ADMIN_ACCESS_AUD=lab-aud-upgrade-0123456789
-ROMLOGGER_ADMIN_ACCESS_ISSUER=https://lab-team.cloudflareaccess.invalid
-ROMLOGGER_ADMIN_OWNER_EMAILS=owner@example.invalid
+ROMLOGGER_ADMIN_WEB_ASSERTION_KEY=$(rnd 48)
 WEB_ADMIN_API_URL=http://admin-api:8095
 EOF
-mkdir -p "$KEYS"; chmod 755 "$KEYS"
-# Lab-only override: loopback test ports, and the admin API reads a TEST JWKS file instead
-# of Cloudflare's URL (no real IdP). Production uses ROMLOGGER_ADMIN_ACCESS_JWKS_URL.
+# Lab-only override: loopback test ports. (W6-C: admin-api uses the Web assertion key from
+# the env file; no JWKS/IdP override is needed any more.)
 cat > "$OVR" <<EOF
 services:
   api-v1:
@@ -101,12 +98,6 @@ services:
     image: $P-web
     ports: !override
       - "127.0.0.1:$WEBP:8080"
-  admin-api:
-    environment:
-      ROMLOGGER_ADMIN_ACCESS_JWKS_URL: ""
-      ROMLOGGER_ADMIN_ACCESS_JWKS_FILE: /keys/jwks.json
-    volumes:
-      - "$KEYS/jwks.json:/keys/jwks.json:ro"
 EOF
 sed -n '1,/^  web:/p' "$OVR" | sed '$d' > "$OVR_OLD"
 
@@ -135,8 +126,6 @@ for s in api-v1 product-mcp; do docker tag "$P-$s" "$P-$s:pre0009"; done && ok "
 # ---------------------------------------------------------------- 3. pre-build new images
 echo "== 3. pre-build"
 build_images new "$REPO" >/dev/null 2>&1 && ok "new images built" || { ng "new build"; exit 1; }
-docker run --rm --user "$(id -u)" -v "$KEYS:/out" --entrypoint python "$P-db-setup" \
-  scripts/acceptance/w5_keys.py /out lab-kid >/dev/null && chmod 644 "$KEYS/jwks.json"
 curl -fsS "$API/health" >/dev/null && ok "old stack still serving during build" || ng "old stack down during build"
 
 # ---------------------------------------------------------------- 4. upgrade window
@@ -182,7 +171,7 @@ for _ in $(seq 1 15); do [ "$(st admin)" = ok ] && break; sleep 2; done
 [ "$(st admin)" = ok ] && ok "admin ok" || ng "admin $(st admin)"
 VID="$(jget "$A" vehicle_id)"
 [ "$(code "$WEB/api/vehicles/$VID/overview")" = 200 ] && ok "viewer reads pre-upgrade vehicle" || ng "viewer overview"
-[ "$(code "$WEB/api/admin/me")" = 401 ] && ok "admin without JWT 401" || ng "admin no jwt"
+[ "$(code "$WEB/api/admin/me")" = 401 ] && ok "admin without session 401" || ng "admin no session"
 
 # ---------------------------------------------------------------- 7. web-only rollback
 echo "== 7. web-only rollback"
