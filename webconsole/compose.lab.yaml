@@ -1,0 +1,41 @@
+# ISOLATED lab: Web Console + its own PostgreSQL 16 with synthetic data only.
+# Usage (see docs/ops/lab.md):
+#   docker compose -f compose.lab.yaml --env-file lab.env up -d --build
+#   docker compose -f compose.lab.yaml --env-file lab.env run --rm seed
+#   docker compose -f compose.lab.yaml --env-file lab.env down -v   # removes ONLY this project
+name: romlogger-web-lab
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: lab_admin
+      POSTGRES_PASSWORD: ${LAB_ADMIN_PASSWORD:?set LAB_ADMIN_PASSWORD in lab.env}
+      POSTGRES_DB: postgres
+    volumes: [labdb:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lab_admin"]
+      interval: 3s
+      retries: 20
+  seed:
+    image: romlogger-web:local
+    build: .
+    profiles: [seed]
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      ADMIN_URL: postgresql://lab_admin:${LAB_ADMIN_PASSWORD}@db:5432/postgres
+      WEB_DB_PASSWORD: ${LAB_WEB_PASSWORD:?set LAB_WEB_PASSWORD in lab.env}
+    command: ["sh", "-c", "python tools/synthdb.py create --admin-url \"$$ADMIN_URL\" --db rlweb_lab --web-password-env WEB_DB_PASSWORD --bulk-hours ${LAB_BULK_HOURS:-0}"]
+  web:
+    image: romlogger-web:local
+    build: .
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      WEB_DATABASE_URL: postgresql://romlogger_web:${LAB_WEB_PASSWORD}@db:5432/rlweb_lab
+    ports:
+      - "127.0.0.1:${LAB_WEB_PORT:-28091}:8080"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  labdb:

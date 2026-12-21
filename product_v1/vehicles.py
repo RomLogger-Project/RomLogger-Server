@@ -1,0 +1,157 @@
+"""Vehicle and device inventory for the management API (W3, #129).
+
+Transport independent: the admin API routers and tests call these functions; no
+FastAPI imports. Enrollment (pairing codes) stays in ``enrollment`` and device
+revocation in ``credentials``; this module only lists, creates and renames.
+
+Never returns or reads ``v1_devices.token_sha256`` or ``v1_enrollment_codes.code_hmac``
+(the management DB role cannot read them either). Missing values are ``None``, never 0
+or an estimate.
+"""
+from __future__ import annotations
+
+import unicodedata
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from . import store
+
+MAX_NAME = 80
+DEVICE_STATES = ("active", "revoked", "all")
+
+
+class InventoryError(ValueError):
+    """Value-free error: ``code`` is one of invalid_request / not_found."""
+
+    def __init__(self, code: str, message: str):
+        self.code = code
+        super().__init__(message)
+
+
+def normalize_display_name(value) -> str:
+    if not isinstance(value, str):
+        raise InventoryError("invalid_request", "display_name must be a string")
+    name = value.strip()
+    if not 1 <= len(name) <= MAX_NAME:
+        raise InventoryError("invalid_request", f"display_name must be 1-{MAX_NAME} characters")
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn") for c in name):
+        raise InventoryError("invalid_request", "display_name contains control characters")
+    return name
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+_VEHICLE_SQL = """
+    SELECT v.vehicle_id, v.display_name, v.created_at,
+      (SELECT count(*) FROM v1_devices d
+        WHERE d.vehicle_id=v.vehicle_id AND d.revoked_at IS NULL) AS active_devices,
+      (SELECT count(*) FROM v1_devices d
+        WHERE d.vehicle_id=v.vehicle_id AND d.revoked_at IS NOT NULL) AS revoked_devices,
+      (SELECT r.received_at FROM v1_records r WHERE r.vehicle_id=v.vehicle_id
+        ORDER BY r.ingest_seq DESC LIMIT 1) AS last_received_at,
+      pc.enrollment_id AS pending_enrollment_id, pc.expires_at AS pending_expires_at
+    FROM v1_vehicles v
+    LEFT JOIN LATERAL (
+      SELECT c.enrollment_id, c.expires_at FROM v1_enrollment_codes c
+      WHERE c.vehicle_id=v.vehicle_id AND c.consumed_at IS NULL AND c.revoked_at IS NULL
+        AND c.expires_at > now()
+      ORDER BY c.created_at DESC LIMIT 1) pc ON true
+"""
+
+
+def _vehicle(row) -> dict:
+    pending = None
+    if row["pending_enrollment_id"]:
+        pending = {"enrollment_id": str(row["pending_enrollment_id"]),
+                   "expires_at": _iso(row["pending_expires_at"])}
+    return {
+        "vehicle_id": str(row["vehicle_id"]),
+        "display_name": row["display_name"],
+        "created_at": _iso(row["created_at"]),
+        "devices": {"active": row["active_devices"], "revoked": row["revoked_devices"]},
+        "last_received_at": _iso(row["last_received_at"]),
+        "pending_code": pending,
+    }
+
+
+def list_vehicles(vehicle_ids: frozenset[UUID]) -> list[dict]:
+    """Vehicles among ``vehicle_ids`` (the caller's scope; empty == none)."""
+    if not vehicle_ids:
+        return []
+    with store.connect() as db:
+        rows = db.execute(_VEHICLE_SQL + " WHERE v.vehicle_id = ANY(%s)"
+                          " ORDER BY v.display_name, v.vehicle_id",
+                          (list(vehicle_ids),)).fetchall()
+    return [_vehicle(r) for r in rows]
+
+
+def get_vehicle(vehicle_id: UUID, db=None) -> dict:
+    if db is None:
+        with store.connect() as conn:
+            return get_vehicle(vehicle_id, conn)
+    row = db.execute(_VEHICLE_SQL + " WHERE v.vehicle_id=%s", (vehicle_id,)).fetchone()
+    if not row:
+        raise InventoryError("not_found", "Unknown vehicle")
+    return _vehicle(row)
+
+
+def create_vehicle(display_name) -> dict:
+    name = normalize_display_name(display_name)
+    vehicle_id = uuid4()  # never chosen by the client
+    with store.connect() as db:
+        db.execute("INSERT INTO v1_vehicles(vehicle_id,display_name) VALUES (%s,%s)",
+                   (vehicle_id, name))
+        return get_vehicle(vehicle_id, db)
+
+
+def rename_vehicle(vehicle_id: UUID, display_name) -> dict:
+    name = normalize_display_name(display_name)
+    with store.connect() as db:
+        done = db.execute("UPDATE v1_vehicles SET display_name=%s WHERE vehicle_id=%s"
+                          " RETURNING vehicle_id", (name, vehicle_id)).fetchone()
+        if not done:
+            raise InventoryError("not_found", "Unknown vehicle")
+        return get_vehicle(vehicle_id, db)
+
+
+def list_devices(vehicle_ids: frozenset[UUID], vehicle_id: UUID | None = None,
+                 state: str = "all") -> list[dict]:
+    if state not in DEVICE_STATES:
+        raise InventoryError("invalid_request", "state must be active, revoked or all")
+    scope = [v for v in vehicle_ids if vehicle_id is None or v == vehicle_id]
+    if vehicle_id is not None and not scope:
+        raise InventoryError("not_found", "Unknown vehicle")
+    if not scope:
+        return []
+    with store.connect() as db:
+        rows = db.execute("""
+            SELECT d.device_id, d.vehicle_id, v.display_name, d.created_at, d.revoked_at,
+                   d.plan_delivery_mode, s.received_at AS last_status_at,
+                   (SELECT max(r.created_at) FROM v1_runs r
+                     WHERE r.device_id=d.device_id) AS last_run_at
+            FROM v1_devices d JOIN v1_vehicles v ON v.vehicle_id=d.vehicle_id
+            LEFT JOIN v1_device_status s ON s.device_id=d.device_id
+            WHERE d.vehicle_id = ANY(%s)
+              AND (%s = 'all' OR (%s = 'active') = (d.revoked_at IS NULL))
+            ORDER BY (d.revoked_at IS NOT NULL), d.created_at DESC, d.device_id
+        """, (scope, state, state)).fetchall()
+    return [{
+        "device_id": str(r["device_id"]),
+        "vehicle_id": str(r["vehicle_id"]),
+        "vehicle_display_name": r["display_name"],
+        "state": "revoked" if r["revoked_at"] else "active",
+        "created_at": _iso(r["created_at"]),
+        "revoked_at": _iso(r["revoked_at"]),
+        "last_status_at": _iso(r["last_status_at"]),
+        "last_run_at": _iso(r["last_run_at"]),
+        "plan_delivery": "simulated" if r["plan_delivery_mode"] == "simulated" else "disabled",
+    } for r in rows]
+
+
+def device_vehicle(device_id: UUID) -> UUID | None:
+    with store.connect() as db:
+        row = db.execute("SELECT vehicle_id FROM v1_devices WHERE device_id=%s",
+                         (device_id,)).fetchone()
+    return row["vehicle_id"] if row else None

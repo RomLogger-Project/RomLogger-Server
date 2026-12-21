@@ -1,0 +1,123 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { vehiclesApi, type AdminDevice, type AdminVehicle, type CodeStatus, type RevokeDeviceResult } from '../api'
+import { adminErrorMessage } from '../rules'
+import { useAdminMe } from '../useAdminMe'
+import { fmtAge, fmtDateTime } from '@/shared/time'
+import { store } from '@/shared/store'
+import { icons } from '@/shared/icons'
+import StateBlock from '@/shared/components/StateBlock.vue'
+import AdminGate from '../components/AdminGate.vue'
+import ErrorAlert from '../components/ErrorAlert.vue'
+import VehicleNameDialog from '../components/VehicleNameDialog.vue'
+import IssueCodeDialog from '../components/IssueCodeDialog.vue'
+import DevicesTable from '../components/DevicesTable.vue'
+import CodeHistoryTable from '../components/CodeHistoryTable.vue'
+import RevokeDeviceDialog from '../components/RevokeDeviceDialog.vue'
+
+const props = defineProps<{ vehicleId: string }>()
+
+const vehicle = ref<AdminVehicle | null>(null)
+const codes = ref<CodeStatus[]>([])
+const devices = ref<AdminDevice[]>([])
+const loading = ref(false)
+const loadError = ref<string | null>(null)
+const codesError = ref<string | null>(null)
+const devicesError = ref<string | null>(null)
+const opError = ref<string | null>(null)
+const notice = ref<string | null>(null)
+const busyRevokeCodes = ref(false)
+const { me, loadMe } = useAdminMe()
+const enrollmentEnabled = computed(() => me.value?.features.enrollment === true)
+
+const renameOpen = ref(false)
+const issueOpen = ref(false)
+const revokeOpen = ref(false)
+const revokeTarget = ref<AdminDevice | null>(null)
+
+async function loadCodes() {
+  try { codes.value = (await vehiclesApi.listCodes(props.vehicleId, 10)).codes; codesError.value = null } catch (e) { codesError.value = adminErrorMessage(e) }
+}
+async function loadDevices() {
+  try { devices.value = await vehiclesApi.listDevices({ vehicleId: props.vehicleId }); devicesError.value = null } catch (e) { devicesError.value = adminErrorMessage(e) }
+}
+async function load() {
+  loading.value = true; loadError.value = null
+  try {
+    vehicle.value = await vehiclesApi.getVehicle(props.vehicleId)
+    await Promise.all([loadCodes(), loadDevices()])
+  } catch (e) { loadError.value = adminErrorMessage(e); vehicle.value = null } finally { loading.value = false }
+}
+onMounted(() => { if (store.status?.admin === 'ok') { void load(); void loadMe() } })
+
+async function revokePending() {
+  if (busyRevokeCodes.value) return
+  busyRevokeCodes.value = true; opError.value = null
+  try {
+    const r = await vehiclesApi.revokePendingCodes(props.vehicleId)
+    notice.value = r.revoked_codes ? `未使用のコード ${r.revoked_codes} 件を取り消しました。` : '取り消す未使用コードはありませんでした。'
+    await load()
+  } catch (e) { opError.value = adminErrorMessage(e) } finally { busyRevokeCodes.value = false }
+}
+function onRenamed(v: AdminVehicle) { vehicle.value = v; notice.value = '表示名を変更しました。'; void loadDevices() }
+function openRevoke(d: AdminDevice) { revokeTarget.value = d; revokeOpen.value = true }
+function onRevoked(r: RevokeDeviceResult) {
+  notice.value = r.newly_revoked ? '端末を失効しました。以後この端末からの送信は拒否されます。' : 'この端末はすでに失効済みでした。'
+  void load()
+}
+</script>
+
+<template>
+  <div>
+    <v-btn variant="text" size="small" :prepend-icon="icons.prev" to="/vehicles" class="mb-2">車両一覧</v-btn>
+    <AdminGate>
+      <StateBlock :loading="loading && !vehicle" :error="loadError">
+        <template v-if="vehicle">
+          <div class="d-flex flex-wrap align-center ga-2 mb-1">
+            <h2 class="text-title-large" data-test="vehicle-title">{{ vehicle.display_name }}</h2>
+            <v-btn size="small" variant="text" data-test="vehicle-rename" @click="renameOpen = true">表示名を変更</v-btn>
+            <v-spacer />
+            <v-btn variant="text" :prepend-icon="icons.refresh" :loading="loading" @click="load">更新</v-btn>
+          </div>
+          <div class="text-caption text-medium-emphasis mb-3">
+            車両 ID <span class="mono">{{ vehicle.vehicle_id }}</span>・登録 {{ fmtDateTime(vehicle.created_at, store.displayTz, false) }}・最終受信
+            <template v-if="vehicle.last_received_at">{{ fmtDateTime(vehicle.last_received_at, store.displayTz, false) }}（{{ fmtAge(vehicle.last_received_at) }}）</template>
+            <template v-else>未受信</template>
+          </div>
+          <v-alert v-if="notice" type="success" variant="tonal" density="compact" closable class="mb-2" data-test="admin-notice" @click:close="notice = null">{{ notice }}</v-alert>
+          <ErrorAlert :message="opError" @close="opError = null" />
+
+          <v-card variant="outlined" class="mb-4">
+            <v-card-title class="text-title-medium">ペアリングコード</v-card-title>
+            <v-card-text>
+              <div class="d-flex flex-wrap align-center ga-2 mb-2">
+                <v-btn color="primary" variant="flat" :disabled="!enrollmentEnabled" data-test="detail-issue" @click="issueOpen = true">コードを発行</v-btn>
+                <v-btn variant="tonal" color="warning" :disabled="!vehicle.pending_code" :loading="busyRevokeCodes" data-test="detail-revoke-codes" @click="revokePending">未使用コードを取消</v-btn>
+                <span v-if="vehicle.pending_code" class="text-body-2" data-test="detail-pending">有効なコードあり（期限 {{ fmtDateTime(vehicle.pending_code.expires_at, store.displayTz) }}）</span>
+              </div>
+              <p v-if="me && !enrollmentEnabled" class="text-body-2 text-medium-emphasis mb-2" data-test="enrollment-disabled">Server でペアリングが無効なため、コードを発行できません。</p>
+              <p class="text-caption text-medium-emphasis mb-2">コードの値は発行直後に一度だけ表示され、履歴には残りません。</p>
+              <StateBlock :error="codesError" :empty="!codes.length" empty-text="発行履歴はありません">
+                <CodeHistoryTable :codes="codes" />
+              </StateBlock>
+            </v-card-text>
+          </v-card>
+
+          <v-card variant="outlined">
+            <v-card-title class="text-title-medium">端末</v-card-title>
+            <v-card-text>
+              <StateBlock :error="devicesError" :empty="!devices.length" empty-text="この車両に登録された端末はありません。ペアリングコードで登録してください。">
+                <DevicesTable :devices="devices" @revoke="openRevoke" />
+              </StateBlock>
+            </v-card-text>
+          </v-card>
+
+          <VehicleNameDialog v-model="renameOpen" :vehicle="vehicle" @saved="onRenamed" />
+          <IssueCodeDialog v-model="issueOpen" :vehicle-id="vehicle.vehicle_id" :vehicle-name="vehicle.display_name"
+                           :has-pending="!!vehicle.pending_code" @issued="load" />
+          <RevokeDeviceDialog v-model="revokeOpen" :device="revokeTarget" @revoked="onRevoked" />
+        </template>
+      </StateBlock>
+    </AdminGate>
+  </div>
+</template>

@@ -1,0 +1,21 @@
+import type { FeatureDef } from './feature'
+import dashboard from '@/features/dashboard'
+import logs from '@/features/logs'
+import analysis from '@/features/analysis'
+import trips from '@/features/trips'
+import exportFeature from '@/features/export'
+import vehicles from '@/features/vehicles'
+import plans from '@/features/plans'
+import info from '@/features/info'
+
+// Register feature modules here, one per line (menu order is nav.order, not this order).
+export const FEATURES: FeatureDef[] = [
+  dashboard,
+  logs,
+  analysis,
+  trips,
+  exportFeature,
+  vehicles,
+  plans,
+  info,
+]

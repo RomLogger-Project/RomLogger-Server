@@ -1,0 +1,41 @@
+// Client for management features (W3/W4). Calls the Web backend's /api/admin/* proxy,
+// which forwards to the internal admin API (shared contract §4). Mutations send JSON
+// and the CSRF header; the browser never talks to the admin API directly.
+
+export class AdminError extends Error {
+  constructor(public status: number, public code: string, message: string,
+              public details?: Record<string, unknown>) { super(message) }
+}
+
+const TIMEOUT_MS = 15_000
+
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  if (!/^[a-z0-9-]+(\/[A-Za-z0-9-]+)*(\?[^#]*)?$/.test(path)) throw new AdminError(0, 'bad_path', '不正なパスです')
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)
+  let r: Response
+  try {
+    r = await fetch(`/api/admin/${path}`, {
+      method, signal: ctl.signal, credentials: 'same-origin', cache: 'no-store',
+      headers: method === 'POST'
+        ? { Accept: 'application/json', 'Content-Type': 'application/json', 'X-RomLogger-CSRF': '1' }
+        : { Accept: 'application/json' },
+      body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
+    })
+  } catch (e) {
+    throw new AdminError(0, (e as Error).name === 'AbortError' ? 'timeout' : 'network',
+      (e as Error).name === 'AbortError' ? '管理APIが時間内に応答しません' : '管理APIに接続できません')
+  } finally {
+    clearTimeout(timer)
+  }
+  let data: unknown = null
+  try { data = await r.json() } catch { /* non-JSON */ }
+  if (!r.ok) {
+    const err = (data as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error
+    throw new AdminError(r.status, err?.code ?? 'http_error', err?.message ?? `HTTP ${r.status}`, err?.details)
+  }
+  return data as T
+}
+
+export const adminGet = <T>(path: string) => call<T>('GET', path)
+export const adminPost = <T>(path: string, body?: unknown) => call<T>('POST', path, body)

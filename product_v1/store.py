@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 
 from . import sensors
 
-SCHEMA_VERSION = "0008_device_enrollment"
+SCHEMA_VERSION = "0009_admin_audit"
 
 
 class DomainError(Exception):

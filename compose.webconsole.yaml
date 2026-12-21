@@ -1,0 +1,101 @@
+# OPTIONAL Web Console overlay for the product production Compose (W1-W4, #126/#129/#128).
+# Example only: applying it to the real VPS needs separate owner approval.
+#
+#   docker compose -f compose.production.yaml -f compose.webconsole.yaml \
+#     --env-file .env.production --profile ops run --rm web-role-setup     # once, as owner
+#   docker compose -f compose.production.yaml -f compose.webconsole.yaml \
+#     --env-file .env.production up -d --build web                         # read-only viewer
+#   ... --profile admin up -d --build web admin-api                         # + management
+#
+# * Same project (romlogger-prod) and default network as compose.production.yaml, so the
+#   containers reach "db" internally; db still publishes no port.
+# * web: read-only role romlogger_web (column SELECT only), loopback 127.0.0.1:18091
+#   (Cloudflare Tunnel + Access in front; docs: webconsole/docs/ops/cloudflare-access.md).
+#   Gets NO write credentials, Docker socket or CLI.
+# * admin-api (profile "admin"): product_v1.admin_api with its own role romlogger_admin,
+#   reachable only on the internal network (no ports). Refuses to start unless every
+#   ROMLOGGER_ADMIN_* control is set. Stopping it leaves the viewer, ingest and MCP running.
+# * compose.production.yaml itself is unchanged: a plain `up` of that file alone never
+#   starts these services. Rollback: `docker compose ... rm -sf web admin-api`.
+# Variables: see .env.webconsole.example (append to .env.production; never commit).
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  # Extends the production db-setup only by passing the admin role password through.
+  # Empty (the default) = db_roles apply leaves romlogger_admin uncreated, exactly as before.
+  db-setup:
+    environment:
+      ROMLOGGER_ADMIN_DB_PASSWORD: ${ROMLOGGER_ADMIN_DB_PASSWORD:-}
+
+  web:
+    build: ./webconsole
+    image: romlogger-web:prod
+    environment:
+      WEB_DATABASE_URL: postgresql://romlogger_web:${ROMLOGGER_WEB_DB_PASSWORD:?Set ROMLOGGER_WEB_DB_PASSWORD}@db:5432/romlogger
+      WEB_DISPLAY_TZ: ${WEB_DISPLAY_TZ:-Asia/Tokyo}
+      WEB_ACCESS_TEAM_DOMAIN: ${WEB_ACCESS_TEAM_DOMAIN:-}
+      WEB_ACCESS_AUD: ${WEB_ACCESS_AUD:-}
+      # Empty = management UI off. Set to http://admin-api:8095 when admin-api runs.
+      WEB_ADMIN_API_URL: ${WEB_ADMIN_API_URL:-}
+      WEB_ADMIN_INTERNAL_TOKEN: ${ROMLOGGER_ADMIN_INTERNAL_TOKEN:-}
+    ports:
+      - "127.0.0.1:18091:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    logging: *logging
+    restart: unless-stopped
+
+  admin-api:
+    profiles: ["admin"]
+    build: .
+    command: ["uvicorn", "--factory", "product_v1.admin_api.app:create_app", "--host", "0.0.0.0",
+              "--port", "8095", "--no-server-header", "--no-access-log"]
+    # ${VAR:-} (not :?) so a viewer-only `up web` interpolates without admin settings;
+    # the admin API itself fails closed at startup when any control is missing.
+    environment:
+      DATABASE_URL: postgresql://romlogger_admin:${ROMLOGGER_ADMIN_DB_PASSWORD:-}@db:5432/romlogger
+      ROMLOGGER_ADMIN_API_ENABLED: "true"
+      ROMLOGGER_ADMIN_ACCESS_AUD: ${ROMLOGGER_ADMIN_ACCESS_AUD:-}
+      ROMLOGGER_ADMIN_ACCESS_ISSUER: ${ROMLOGGER_ADMIN_ACCESS_ISSUER:-}
+      ROMLOGGER_ADMIN_ACCESS_JWKS_URL: ${ROMLOGGER_ADMIN_ACCESS_JWKS_URL:-}
+      ROMLOGGER_ADMIN_OWNER_EMAILS: ${ROMLOGGER_ADMIN_OWNER_EMAILS:-}
+      ROMLOGGER_ADMIN_INTERNAL_TOKEN: ${ROMLOGGER_ADMIN_INTERNAL_TOKEN:-}
+      ROMLOGGER_ENROLLMENT_SECRET: ${ROMLOGGER_ENROLLMENT_SECRET:-}
+    depends_on:
+      db-setup:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    restart: unless-stopped
+
+  # Owner one-shot: create/refresh romlogger_web (column grants) and set its password.
+  web-role-setup:
+    profiles: ["ops"]
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGUSER: romlogger
+      PGDATABASE: ${ROMLOGGER_TARGET_DB:-romlogger}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?}
+      ROMLOGGER_WEB_DB_PASSWORD: ${ROMLOGGER_WEB_DB_PASSWORD:?Set ROMLOGGER_WEB_DB_PASSWORD}
+    volumes:
+      - ./webconsole/contract/romlogger_web_role.sql:/setup/role.sql:ro
+    entrypoint: ["sh", "-c", "psql -v ON_ERROR_STOP=1 -q -f /setup/role.sql && printf '%s\\n' '\\getenv pw ROMLOGGER_WEB_DB_PASSWORD' \"ALTER ROLE romlogger_web PASSWORD :'pw';\" | psql -v ON_ERROR_STOP=1 -q"]
+    depends_on:
+      db-setup:
+        condition: service_completed_successfully
+    logging: *logging
+    restart: "no"
