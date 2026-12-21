@@ -25,7 +25,7 @@ W1/W2 夜間作業の履歴は [W1-overnight.md](W1-overnight.md)（PR #127 レ�
 | W3-B 車両・端末 UI | `task/web-w3b-vehicles-ui` / #133 | 統合済み |
 | W4-A 計測計画 管理 API | `task/web-w4a-plans-api` / #130 | 統合済み |
 | W4-B 計測計画 UI | `task/web-w4b-plans-ui` / #134 | 統合済み |
-| W5 結合・Lab・独立レビュー | 統括 | 結合受入 PASS（クラウド Docker）、Lab 実機は §結果 |
+| W5 結合・Lab・独立レビュー | 統括 | 完了（クラウド Docker・Ubuntu Lab 実機とも PASS） |
 
 main 向け統合 Draft PR：#131（merge しない）。
 
@@ -56,7 +56,8 @@ main 向け統合 Draft PR：#131（merge しない）。
 | CSV 再計測（1 h・78.9 万行、Docker） | 非圧縮 8.6 s / 261 MB、gzip 8.9〜9.2 s / 19.3 MB、web 最大 80 MiB | `LAB_BULK_HOURS=1` |
 | overlay 補間（閲覧のみ／admin profile） | PASS | `docker compose ... config --services` |
 | CI（#131、`530fa2c`） | PASS（Server 9 ジョブ＋webconsole-ci backend/frontend/e2e） | GitHub Actions |
-| Ubuntu Lab 実機での一式受入 | NOT RUN（Remote Control 開始にオーナー許可が必要。手順は [../ops/lab.md](../ops/lab.md)） | — |
+| Ubuntu Lab 実機での一式受入（`LAB_BULK_HOURS=1 sh scripts/acceptance/web_w5_lab.sh`、HEAD `530fa2c`） | PASS 13/13、フロー 36/36、exit 0、web 最大 82 MiB | Lab スレッド（4 コア/15 GB）、down -v 済み |
+| CSV 再計測（Lab 実機、1 h・78.9 万行） | 非圧縮 33〜46 s / 261 MB、gzip 36〜47 s / 19.3 MB、最初のバイト 1.1〜2.4 s | 旧 Lab 値 105 s（Tunnel 経由）から短縮。クラウドの約 4〜5 倍。許容時間の判断は P2 |
 | 独立レビュー（サブエージェント） | P1 なし、P2 2 件・P3 3 件を `a9338d8` で修正、P3 2 件は残課題 | 下表 |
 | 実 Cloudflare Access / 実 Entra / 実端末 / 本番 | NOT RUN（禁止範囲） | — |
 
@@ -77,4 +78,4 @@ main 向け統合 Draft PR：#131（merge しない）。
 1. 本番 DB への `romlogger_web` / `romlogger_admin` 作成と overlay 適用（[../ops/operations.md](../ops/operations.md) §6）。
 2. Cloudflare Access のアプリ設定（Web 専用ホスト、AUD、owner の許可リスト）と実経路での受入。
 3. 実端末への計画配送（現在は `simulated` 端末のみ。実配送は独立安全条件の成立後）。
-4. W2-B の P2（`COPY` 化と出力用 statement_timeout）、W2-A の P2（24 h 高密度データで quality が 5 秒に近づく）。
+4. W2-B の P2（`COPY` 化と出力用 statement_timeout。Lab 実機で全項目 1 時間は 33〜47 秒）、W2-A の P2（24 h 高密度データで quality が 5 秒に近づく）。
