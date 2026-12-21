@@ -349,16 +349,34 @@ def drop(admin_url: str, name: str) -> None:
         db.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
+def seed_existing(owner_url: str, confirm: str) -> dict:
+    """Seed the fictional scenario into an EMPTY, already-migrated database of an
+    isolated Lab cluster (W5: same DB as api-v1 / admin API). Refuses unless the
+    database has no vehicles yet and --confirm-isolated names that database."""
+    with psycopg.connect(owner_url) as db:
+        name = db.execute("SELECT current_database() AS d").fetchone()[0]
+        if confirm != name:
+            sys.exit("refusing: --confirm-isolated must name the target database (isolated Lab only)")
+        if db.execute("SELECT count(*) FROM v1_vehicles").fetchone()[0]:
+            sys.exit("refusing: target database already has vehicles (never mix with other data)")
+    return seed(owner_url)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=("create", "drop"))
-    ap.add_argument("--admin-url", required=True)
-    ap.add_argument("--db", required=True)
+    ap.add_argument("action", choices=("create", "drop", "seed-existing"))
+    ap.add_argument("--admin-url", required=True, help="seed-existing: owner URL of the migrated Lab DB")
+    ap.add_argument("--db", help="create/drop: rlweb_* database name")
+    ap.add_argument("--confirm-isolated", default="", help="seed-existing: repeat the target DB name")
     ap.add_argument("--web-password-env")
     ap.add_argument("--bulk-hours", type=float, default=0.0)
     ap.add_argument("--history-days", type=int, default=0, help="add one 1 h drive per day (performance)")
     a = ap.parse_args()
-    if a.action == "create":
+    if a.action == "seed-existing":
+        print(json.dumps(seed_existing(a.admin_url, a.confirm_isolated)))
+    elif not a.db:
+        sys.exit("--db is required")
+    elif a.action == "create":
         print(json.dumps(create(a.admin_url, a.db, a.web_password_env, a.bulk_hours, a.history_days)))
     else:
         drop(a.admin_url, a.db)
