@@ -2,6 +2,19 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [129] 管理 API：車両・端末・ペアリング（W3-A、2026-12-21、Draft PR／未マージ）
+
+### Added
+- 契約 `docs/interfaces/admin_api_v1.md`：`/admin/v1/vehicles`（一覧・取得・作成・表示名変更）、`/admin/v1/devices`（一覧・失効）、`/admin/v1/enrollment-codes`（発行）、`/admin/v1/vehicles/{id}/enrollment-codes`（状態・取消）、`/admin/v1/me` に `features.enrollment`
+- `product_v1/admin_api/routers/{vehicles,devices,enrollment,common}.py`：既存 `enrollment` / `credentials` を呼ぶだけの薄い層。端末失効は確認 ID の再入力を要求
+- `product_v1/vehicles.py`：車両一覧・作成（ID はサーバー採番）・表示名変更、端末一覧（トークンハッシュは読まない）
+- `product_v1/admin_api/audit.py` と `0009_admin_audit`（down=0008、追加のみ）：追記専用の監査表 `v1_admin_audit`（subject は SHA-256、値の形を CHECK で制限、UPDATE/DELETE はトリガーで拒否）
+- `db_roles`：任意の第3ロール `romlogger_admin`（`--admin-role`、`ROMLOGGER_ADMIN_DB_PASSWORD` 設定時に作成、存在すれば `check` 対象）。列単位 SELECT（`COLUMN_SELECT`）で `token_sha256`・`code_hmac` を除外。W4-A の計画承認・模擬配送に必要な権限を含む
+
+### Compatibility
+- 既存 API・MCP・ingest・Android 登録 v1.0 は不変。`store.SCHEMA_VERSION` と head 期待値（3試験）を 0009 に更新
+- `db_roles apply/check --app-role --mcp-role` の既存呼び出し（本番 Compose）は管理ロール無しで従来どおり
+
 ## [101] 車載端末ペアリング登録（2026-12-20、Draft PR／未マージ）
 
 ### Added

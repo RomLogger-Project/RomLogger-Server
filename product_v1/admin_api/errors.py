@@ -21,3 +21,19 @@ def not_found(what: str = "対象") -> AdminHTTPError:
 
 def bad_request(message: str, code: str = "invalid_request") -> AdminHTTPError:
     return AdminHTTPError(422, code, message)
+
+
+def conflict(message: str) -> AdminHTTPError:
+    return AdminHTTPError(409, "conflict", message)
+
+
+def enrollment_unavailable() -> AdminHTTPError:
+    return AdminHTTPError(503, "enrollment_unavailable", "ペアリングが有効になっていません（Server 設定）")
+
+
+def db_unavailable() -> AdminHTTPError:
+    return AdminHTTPError(503, "db_unavailable", "データベースに接続できません")
+
+
+def audit_failed() -> AdminHTTPError:
+    return AdminHTTPError(500, "audit_failed", "操作の監査記録に失敗しました。状態を確認してください")

@@ -12,6 +12,13 @@ Three kinds of connection, one database:
 * **mcp** (``product-mcp``) — read model + MCP grant lookup + plan *draft* insert.
   Cannot read ``v1_devices`` (device token hashes), cannot approve/issue plans,
   cannot change grants, no DDL, no PoC tables.
+* **admin** (optional management API for the Web Console, W3/W4 #129/#128) —
+  vehicles (create/rename), pairing-code issue/revoke, device revocation, plan
+  draft/approve/reject/revoke/simulated issue, append-only ``v1_admin_audit`` INSERT.
+  Never reads ``v1_devices.token_sha256`` or ``v1_enrollment_codes.code_hmac``
+  (column-level SELECT, ``COLUMN_SELECT``), no MCP grant tables, no DDL, no PoC tables.
+  Managed only when ``ROMLOGGER_ADMIN_DB_PASSWORD`` is set or the role already exists,
+  so deployments without the management API keep exactly the app/mcp behaviour.
 
 ``apply`` (idempotent, one transaction) creates/updates both login roles, revokes
 everything they hold on tables/sequences in ``public`` and re-grants the explicit
@@ -23,8 +30,8 @@ membership, table-level privileges, effective column privileges (SELECT/INSERT/U
 REFERENCES on every column of every public table, so a stray per-column grant is caught)
 and sequence privileges.
 
-Passwords come only from ``ROMLOGGER_APP_DB_PASSWORD`` / ``ROMLOGGER_MCP_DB_PASSWORD``
-(URL-safe, 24+ characters) and are never printed. Output is JSON without secrets.
+Passwords come only from ``ROMLOGGER_APP_DB_PASSWORD`` / ``ROMLOGGER_MCP_DB_PASSWORD`` /
+``ROMLOGGER_ADMIN_DB_PASSWORD`` (URL-safe, 24+ characters) and are never printed. Output is JSON without secrets.
 
 UPDATE is only granted per column (``COLUMN_UPDATE``): the app role may update exactly
 the columns the runtime code updates. SELECT ... FOR UPDATE needs UPDATE on at least
@@ -52,41 +59,59 @@ from psycopg import sql
 
 DEFAULT_APP_ROLE = "romlogger_app"
 DEFAULT_MCP_ROLE = "romlogger_mcp"
+DEFAULT_ADMIN_ROLE = "romlogger_admin"
 APP_PASSWORD_ENV = "ROMLOGGER_APP_DB_PASSWORD"
 MCP_PASSWORD_ENV = "ROMLOGGER_MCP_DB_PASSWORD"
+ADMIN_PASSWORD_ENV = "ROMLOGGER_ADMIN_DB_PASSWORD"
+KINDS = ("app", "mcp", "admin")
 
 LOCK_COLUMN = ("created_at",)  # column UPDATE that only enables SELECT ... FOR UPDATE
-R, RI = ("SELECT",), ("SELECT", "INSERT")
+R, RI, I, D = ("SELECT",), ("SELECT", "INSERT"), ("INSERT",), ("DELETE",)
 
-# table -> (app privileges, mcp privileges), table-level. Empty tuple = no access at all.
-# UPDATE is never granted table-wide: see COLUMN_UPDATE.
-POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
-    "v1_alembic_version":       (R,   R),
-    "v1_vehicles":              (R,   R),
-    "v1_devices":               (RI,  ()),   # RI: #101 exchange creates the device
-    "v1_profile_revisions":     (RI,  R),
-    "v1_runs":                  (RI,  R),
-    "v1_segments":              (RI,  R),
-    "v1_ingest_clock":          (RI,  R),
-    "v1_records":               (RI,  R),
-    "v1_values":                (RI,  R),
-    "v1_device_status":         (RI,  R),
-    "v1_capability_snapshots":  (RI,  R),
-    "v1_capability_parameters": (RI,  R),
-    "v1_command_requests":      (R,   R),
-    "v1_command_reports":       (RI,  R),
-    "v1_reconciliations":       (RI,  ()),
-    "v1_tasks":                 (R,   RI),
-    "v1_approval_scopes":       (R,   R),
-    "v1_measurement_plans":     (R,   RI),
-    "v1_plan_revisions":        (R,   RI),
-    "v1_plan_decisions":        (R,   R),
-    "v1_mcp_subjects":          ((),  R),
-    "v1_mcp_role_grants":       ((),  R),
-    "v1_mcp_vehicle_grants":    ((),  R),
-    "v1_mcp_grant_audit":       ((),  ()),
-    "v1_enrollment_codes":      (R,   ()),   # #101; issue/revoke are owner CLI only
-    "v1_enrollment_attempts":   (RI,  ()),   # #101; pruning is owner CLI only (no DELETE)
+# table -> (app, mcp, admin) privileges, table-level. Empty tuple = no table-level access
+# (column-level SELECT may still be granted by COLUMN_SELECT). UPDATE is never granted
+# table-wide: see COLUMN_UPDATE.
+POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
+    "v1_alembic_version":       (R,   R,   R),
+    "v1_vehicles":              (R,   R,   RI),   # admin: create; rename via COLUMN_UPDATE
+    "v1_devices":               (RI,  (),  ()),   # RI: #101 exchange; admin: COLUMN_SELECT
+    "v1_profile_revisions":     (RI,  R,   R),
+    "v1_runs":                  (RI,  R,   R),
+    "v1_segments":              (RI,  R,   ()),
+    "v1_ingest_clock":          (RI,  R,   ()),
+    "v1_records":               (RI,  R,   R),    # admin: last received, plan observation check
+    "v1_values":                (RI,  R,   R),
+    "v1_device_status":         (RI,  R,   R),
+    "v1_capability_snapshots":  (RI,  R,   R),
+    "v1_capability_parameters": (RI,  R,   R),
+    "v1_command_requests":      (R,   R,   RI),   # admin: simulated plan delivery (W4)
+    "v1_command_reports":       (RI,  R,   R),
+    "v1_reconciliations":       (RI,  (),  ()),
+    "v1_tasks":                 (R,   RI,  RI),
+    "v1_approval_scopes":       (R,   R,   RI),
+    "v1_measurement_plans":     (R,   RI,  RI),
+    "v1_plan_revisions":        (R,   RI,  RI),
+    "v1_plan_decisions":        (R,   R,   RI),
+    "v1_mcp_subjects":          ((),  R,   ()),
+    "v1_mcp_role_grants":       ((),  R,   ()),
+    "v1_mcp_vehicle_grants":    ((),  R,   ()),
+    "v1_mcp_grant_audit":       ((),  (),  ()),
+    "v1_enrollment_codes":      (R,   (),  I),    # #101; admin issue (COLUMN_SELECT, no code_hmac)
+    "v1_enrollment_attempts":   (RI,  (),  D),    # #101; admin prunes old slots in issue_code
+    "v1_admin_audit":           ((),  (),  I),    # W3 0009: append-only, INSERT only
+}
+# Column-level SELECT per role kind, for tables that hold a secret-derived column the
+# role must never read. Only for tables whose table-level policy has no SELECT.
+COLUMN_SELECT: dict[str, dict[str, tuple[str, ...]]] = {
+    "app": {},
+    "mcp": {},
+    "admin": {
+        "v1_devices": ("device_id", "vehicle_id", "revoked_at", "created_at",
+                       "plan_delivery_mode"),                       # not token_sha256
+        "v1_enrollment_codes": ("enrollment_id", "vehicle_id", "created_at", "expires_at",
+                                "consumed_at", "device_id", "revoked_at"),  # not code_hmac
+        "v1_enrollment_attempts": ("slot",),                       # WHERE of the prune DELETE
+    },
 }
 # Column-level UPDATE per role kind: exactly the columns the runtime code updates
 # (product_v1/store.py, commands.py), plus LOCK_COLUMN where only a row lock is needed.
@@ -101,9 +126,17 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
         "v1_enrollment_attempts": ("attempts",),
     },
     "mcp": {"v1_vehicles": LOCK_COLUMN},
+    "admin": {
+        "v1_vehicles": ("display_name",),        # rename; also enables SELECT ... FOR UPDATE
+        "v1_devices": ("revoked_at",),           # credentials.revoke_device
+        "v1_enrollment_codes": ("revoked_at",),  # supersede/revoke pending codes
+        "v1_tasks": ("state",),                  # measurement.approval (W4)
+        "v1_approval_scopes": ("revoked_at",),
+        "v1_command_requests": ("status", "updated_at"),
+    },
 }
 # Tables whose serial sequence the role must be able to use (INSERT with default id).
-SEQUENCE_USE = {"app": ("v1_reconciliations",), "mcp": ()}
+SEQUENCE_USE = {"app": ("v1_reconciliations",), "mcp": (), "admin": ()}
 
 TABLE_PRIVS = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
 ROLE_NAME = re.compile(r"^[a-z_][a-z0-9_]{2,62}$")
@@ -133,7 +166,7 @@ def scram_verifier(password: str, iterations: int = SCRAM_ITERATIONS, salt: byte
 
 
 def expected(kind: str) -> dict[str, set[str]]:
-    idx = 0 if kind == "app" else 1
+    idx = KINDS.index(kind)
     return {t: set(p[idx]) for t, p in POLICY.items()}
 
 
@@ -166,23 +199,42 @@ def _role_name(name: str) -> str:
     return name
 
 
-def apply(db, app_role: str, mcp_role: str) -> dict:
-    app_role, mcp_role = _role_name(app_role), _role_name(mcp_role)
-    if app_role == mcp_role:
-        raise RoleError("app and mcp roles must differ")
+def _role_exists(db, role: str) -> bool:
+    return db.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone() is not None
+
+
+def _roles(db, app_role: str, mcp_role: str, admin_role: str | None) -> dict[str, str]:
+    """kind -> role name. The admin role is included only when requested and either
+    ROMLOGGER_ADMIN_DB_PASSWORD is set or the role already exists."""
+    roles = {"app": _role_name(app_role), "mcp": _role_name(mcp_role)}
+    if admin_role and (os.environ.get(ADMIN_PASSWORD_ENV) or _role_exists(db, _role_name(admin_role))):
+        roles["admin"] = _role_name(admin_role)
+    if len(set(roles.values())) != len(roles):
+        raise RoleError("app, mcp and admin roles must differ")
+    return roles
+
+
+def apply(db, app_role: str, mcp_role: str, admin_role: str | None = None) -> dict:
+    roles = _roles(db, app_role, mcp_role, admin_role)
     owner = db.execute("SELECT current_user").fetchone()[0]
-    if owner in (app_role, mcp_role):
+    if owner in roles.values():
         raise RoleError("run apply as the owner/migration role, not as a runtime role")
     _classify(db)
-    passwords = {app_role: _password(APP_PASSWORD_ENV), mcp_role: _password(MCP_PASSWORD_ENV)}
+    env = {"app": APP_PASSWORD_ENV, "mcp": MCP_PASSWORD_ENV, "admin": ADMIN_PASSWORD_ENV}
+    # None = keep the existing admin password (role exists, env not set).
+    passwords = {roles[k]: (_password(env[k]) if k != "admin" or os.environ.get(env[k]) else None)
+                 for k in roles}
     dbname = db.execute("SELECT current_database()").fetchone()[0]
     attrs = sql.SQL("LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS")
     for role, pw in passwords.items():
         ident = sql.Identifier(role)
-        exists = db.execute("SELECT 1 FROM pg_roles WHERE rolname=%s", (role,)).fetchone()
+        exists = _role_exists(db, role)
         verb = sql.SQL("ALTER ROLE") if exists else sql.SQL("CREATE ROLE")
-        db.execute(sql.SQL("{} {} {} PASSWORD {}").format(verb, ident, attrs,
-                                                            sql.Literal(scram_verifier(pw))))
+        if pw is None:
+            db.execute(sql.SQL("ALTER ROLE {} {}").format(ident, attrs))
+        else:
+            db.execute(sql.SQL("{} {} {} PASSWORD {}").format(verb, ident, attrs,
+                                                                sql.Literal(scram_verifier(pw))))
         # A runtime role must not inherit anyone else's privileges.
         for (granted,) in db.execute("""SELECT r.rolname FROM pg_auth_members m
                                         JOIN pg_roles r ON r.oid=m.roleid
@@ -194,12 +246,15 @@ def apply(db, app_role: str, mcp_role: str) -> dict:
         db.execute(sql.SQL("REVOKE CREATE ON SCHEMA public FROM {}").format(ident))
         db.execute(sql.SQL("REVOKE ALL ON ALL TABLES IN SCHEMA public FROM {}").format(ident))
         db.execute(sql.SQL("REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM {}").format(ident))
-    for kind, role in (("app", app_role), ("mcp", mcp_role)):
+    for kind, role in roles.items():
         ident = sql.Identifier(role)
         for table, privs in expected(kind).items():
             if privs:
                 db.execute(sql.SQL("GRANT {} ON TABLE {} TO {}").format(
                     sql.SQL(", ").join(sql.SQL(p) for p in sorted(privs)), sql.Identifier(table), ident))
+        for table, cols in COLUMN_SELECT[kind].items():
+            db.execute(sql.SQL("GRANT SELECT ({}) ON TABLE {} TO {}").format(
+                sql.SQL(", ").join(sql.Identifier(c) for c in cols), sql.Identifier(table), ident))
         for table, cols in COLUMN_UPDATE[kind].items():
             db.execute(sql.SQL("GRANT UPDATE ({}) ON TABLE {} TO {}").format(
                 sql.SQL(", ").join(sql.Identifier(c) for c in cols), sql.Identifier(table), ident))
@@ -207,7 +262,7 @@ def apply(db, app_role: str, mcp_role: str) -> dict:
             for seq in _serial_sequences(db, table):
                 db.execute(sql.SQL("GRANT USAGE ON SEQUENCE {} TO {}").format(sql.SQL(seq), ident))
     return {"status": "applied", "owner": owner, "database": dbname,
-            "roles": {"app": app_role, "mcp": mcp_role}, "tables": len(POLICY)}
+            "roles": roles, "tables": len(POLICY)}
 
 
 def inspect(db, role: str) -> dict:
@@ -250,7 +305,9 @@ def expected_columns(db, kind: str) -> set[tuple[str, str, str]]:
     out = set()
     for table, col in rows:
         for priv in COLUMN_PRIVS:
-            if priv in want[table] or (priv == "UPDATE" and col in COLUMN_UPDATE[kind].get(table, ())):
+            if (priv in want[table]
+                    or (priv == "UPDATE" and col in COLUMN_UPDATE[kind].get(table, ()))
+                    or (priv == "SELECT" and col in COLUMN_SELECT[kind].get(table, ()))):
                 out.add((table, col, priv))
     return out
 
@@ -263,13 +320,16 @@ def _serial_sequences(db, table: str) -> list[str]:
     return [r[0] for r in rows]
 
 
-def check(db, app_role: str, mcp_role: str) -> dict:
+def check(db, app_role: str, mcp_role: str, admin_role: str | None = None) -> dict:
     problems: list[str] = []
     try:
         _classify(db)
     except RoleError as exc:
         problems.append(str(exc))
-    for kind, role in (("app", app_role), ("mcp", mcp_role)):
+    roles = {"app": app_role, "mcp": mcp_role}
+    if admin_role and _role_exists(db, admin_role):   # optional: checked only if present
+        roles["admin"] = admin_role
+    for kind, role in roles.items():
         r = db.execute("""SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolcanlogin
                           FROM pg_roles WHERE rolname=%s""", (role,)).fetchone()
         if r is None:
@@ -309,7 +369,8 @@ def check(db, app_role: str, mcp_role: str) -> dict:
         for seq in sorted(want_seq):
             if not db.execute("SELECT has_sequence_privilege(%s, %s, 'USAGE')", (role, seq)).fetchone()[0]:
                 problems.append(f"{kind}: missing USAGE on {seq}")
-    return {"status": "ok" if not problems else "mismatch", "problems": problems}
+    return {"status": "ok" if not problems else "mismatch", "problems": problems,
+            "admin_role": "checked" if "admin" in roles else "absent"}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -317,6 +378,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("action", choices=("apply", "check"))
     parser.add_argument("--app-role", default=DEFAULT_APP_ROLE)
     parser.add_argument("--mcp-role", default=DEFAULT_MCP_ROLE)
+    parser.add_argument("--admin-role", default=DEFAULT_ADMIN_ROLE,
+                        help="optional management API role (managed only if "
+                             f"{ADMIN_PASSWORD_ENV} is set or the role exists)")
     args = parser.parse_args(argv)
     url = os.environ.get("DATABASE_URL")
     if not url:
@@ -324,7 +388,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         with psycopg.connect(url) as db:
-            result = (apply if args.action == "apply" else check)(db, args.app_role, args.mcp_role)
+            result = (apply if args.action == "apply" else check)(db, args.app_role, args.mcp_role,
+                                                                  args.admin_role)
     except RoleError as exc:
         print(json.dumps({"error": str(exc)}), file=sys.stderr)
         return 1
