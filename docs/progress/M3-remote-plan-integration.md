@@ -14,12 +14,12 @@
 | 版 | 担当 | branch | PR | 状態 |
 | --- | --- | --- | --- | --- |
 | 契約案 v0.1 | 統括 | `sprint/m3-remote-plan-integration` | — | 2026-12-21 Android #60 に共有（**案**） |
-| R1 #145 | 統括（同スレッド） | `task/m3-r1-multi-sensor` | 未作成 | 着手 |
-| R2 #146 | 統括（同スレッド） | `task/m3-r2-applied-plan` | 未作成 | 着手 |
-| R3 #144 | 統括（同スレッド） | `task/m3-r3-resolve-unknown` | 未作成 | 着手 |
+| R2 #146 | 統括（同スレッド） | `sprint/m3-remote-plan-integration` に直接コミット | 統合 Draft PR | 着手 |
+| R1 #145 | 統括（同スレッド） | 同上 | 同上 | — |
+| R3 #144 | 統括（同スレッド） | 同上 | 同上 | — |
 | R4 統合 | 統括 | `sprint/m3-remote-plan-integration` → main | 未作成 | — |
 
-共有ファイル（`product_v1/api.py`、`product_v1/commands.py`、OpenAPI、`docs/interfaces/*`、migration）の編集は統括が R1→R2→R3 の順に直列で取り込む。
+指示書の更新方針（2026-12-21、ブランチ乱立を避け既存の統合ブランチ/Draft PR に集約）に従い、Issue 単位の子ブランチ・子 PR は作らず、Issue ごとのコミットに分けて統合ブランチへ直接積む。独立レビューは統合 Draft PR に対して行う。共有ファイル（`product_v1/api.py`、`product_v1/commands.py`、OpenAPI、`docs/interfaces/*`、migration）は R2→R1→R3 の順に直列で編集する。
 
 ## 2. 契約案 v0.1（**案**。確定は R4 で SHA とともに記録）
 
@@ -94,4 +94,5 @@ python -m product_v1.measurement.cli --operator NAME resolve-unknown \
 
 ## 4. 記録
 
-- 2026-12-21：統合branch作成（main `dc82937`＋指示書）。契約案 v0.1 を作成し Android #60 に共有。
+- 2026-12-21：統合branch作成（main `dc82937`＋指示書）。契約案 v0.1 を作成し Android #60 に共有（cdf60ee）。
+- 2026-12-21：指示書更新（`2a75e37`、アジャイル優先・統合ブランチ集約・同一停車受入の準備）を取り込み、子ブランチ方式をやめた。
