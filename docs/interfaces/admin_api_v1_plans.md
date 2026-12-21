@@ -109,9 +109,9 @@
 
 ## 4. 監査
 
-変更系（`plan_draft`・`plan_approve`・`plan_reject`・`plan_revoke`・`plan_issue`）は、操作の後に W3-A の `admin_api.audit.record(db, principal, action, "plan_revision", plan_revision_id, result)` を呼ぶ。`result` は `ok` または `denied:<PlanError.code>`。下書き作成の拒否は対象 ID が未確定のため `base_plan_revision_id`（無ければ null）を対象にする。ハッシュの復唱値・JWT・メールアドレスは渡さない。計画表自体にも `created_by`／`decided_by`／`approved_by` が同じトランザクションで残る（正本の監査）。
+変更系（`plan.draft`・`plan.approve`・`plan.reject`・`plan.revoke`・`plan.issue`）は、操作の後に W3-A の `admin_api.audit.record_new(principal, action, "plan_revision", plan_revision_id, result)`（自前トランザクション）を呼ぶ。`result` は `ok` または `denied:<PlanError.code>`。下書き作成の拒否は対象 ID が未確定のため `base_plan_revision_id`（無ければ null）を対象にする。ハッシュの復唱値・JWT・メールアドレスは渡さない。計画表自体にも `created_by`／`decided_by`／`approved_by` が同じトランザクションで残る（正本の監査）。
 
-監査の書き込みは計画操作の確定後の別トランザクションで、失敗しても確定済みの結果を隠さず `audit_recorded: false` を返す。`audit.py` が未統合のブランチでも常に `false`。本文検査で HTTP 層が先に返す 422（`confirm_hash` 欠落、`accept_unverified` が真偽値でない、未知キー、JSON 不正）は監査しない。
+監査の書き込みは計画操作の確定後の別トランザクションで、失敗しても確定済みの結果を隠さず `audit_recorded: false` を返す（W3 ルーターは監査失敗を 500 `audit_failed` にするが、計画の承認は確定済みなので 500 にすると利用者が再試行して 409 になり状態を誤認しやすいため、W4 は成功＋`audit_recorded: false` とする）。`audit.py` が未統合のブランチでも常に `false`。本文検査で HTTP 層が先に返す 422（`confirm_hash` 欠落、`accept_unverified` が真偽値でない、未知キー、JSON 不正）は監査しない。
 
 ## 5. DB 権限（`romlogger_admin`、W3-A が `db_roles.py` に設定）
 

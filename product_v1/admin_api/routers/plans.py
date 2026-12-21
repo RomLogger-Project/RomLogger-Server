@@ -87,9 +87,7 @@ def _audit(principal: Principal, action: str, target_id: str, result: str) -> bo
     if _audit_mod is None:
         return False
     try:
-        from ... import store
-        with store.connect() as db:
-            _audit_mod.record(db, principal, action, TARGET, target_id, result)
+        _audit_mod.record_new(principal, action, TARGET, target_id, result)
         return True
     except Exception:  # noqa: BLE001 - never mask the committed operation's result
         log.warning("admin audit write failed for %s", action)
@@ -149,12 +147,12 @@ async def create_draft(request: Request, p: Principal = Depends(require_owner)):
             b.get("expires_in_seconds", 3600))
     except PlanError as exc:
         target = b.get("base_plan_revision_id")
-        await run_in_threadpool(_audit, p, "plan_draft",
+        await run_in_threadpool(_audit, p, "plan.draft",
                                 str(target) if isinstance(target, str) and len(target) <= 64
                                 else None, "denied:" + exc.code)
         return _error(exc)
     result["audit_recorded"] = await run_in_threadpool(
-        _audit, p, "plan_draft", result["plan_revision_id"], "ok")
+        _audit, p, "plan.draft", result["plan_revision_id"], "ok")
     return JSONResponse(result, status_code=201)
 
 
@@ -167,7 +165,7 @@ async def approve(plan_revision_id: str, request: Request, p: Principal = Depend
         return _bad("confirm_hash is required", "confirm_hash")
     if not isinstance(b.get("accept_unverified", False), bool):
         return _bad("accept_unverified must be a boolean", "accept_unverified")
-    return await _mutate(p, "plan_approve", plan_revision_id, approval.approve_plan, p,
+    return await _mutate(p, "plan.approve", plan_revision_id, approval.approve_plan, p,
                          plan_revision_id, b["confirm_hash"], b.get("approval_seconds", 3600),
                          b.get("accept_unverified", False), _reason(b))
 
@@ -177,7 +175,7 @@ async def reject(plan_revision_id: str, request: Request, p: Principal = Depends
     b = await _body(request, {"reason"})
     if isinstance(b, JSONResponse):
         return b
-    return await _mutate(p, "plan_reject", plan_revision_id, approval.reject_plan, p,
+    return await _mutate(p, "plan.reject", plan_revision_id, approval.reject_plan, p,
                          plan_revision_id, _reason(b))
 
 
@@ -186,7 +184,7 @@ async def revoke(plan_revision_id: str, request: Request, p: Principal = Depends
     b = await _body(request, {"reason"})
     if isinstance(b, JSONResponse):
         return b
-    return await _mutate(p, "plan_revoke", plan_revision_id, approval.revoke_approval, p,
+    return await _mutate(p, "plan.revoke", plan_revision_id, approval.revoke_approval, p,
                          plan_revision_id, _reason(b))
 
 
@@ -197,7 +195,7 @@ async def issue(plan_revision_id: str, request: Request, p: Principal = Depends(
         return b
     if "device_id" not in b:
         return _bad("device_id is required", "device_id")
-    return await _mutate(p, "plan_issue", plan_revision_id, approval.issue_apply_command, p,
+    return await _mutate(p, "plan.issue", plan_revision_id, approval.issue_apply_command, p,
                          plan_revision_id, b["device_id"], b.get("expires_in_seconds", 900),
                          b.get("expected_profile_revision_id"))
 

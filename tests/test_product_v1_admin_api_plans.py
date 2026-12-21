@@ -26,7 +26,7 @@ class FakeAudit:
     def __init__(self):
         self.rows = []
 
-    def record(self, db, principal, action, target_kind, target_id, result):
+    def record_new(self, principal, action, target_kind, target_id, result):
         self.rows.append((principal.subject, action, target_kind, str(target_id), result))
 
 
@@ -149,7 +149,7 @@ def test_draft_input_errors_use_service_rules(env):
     big = env["admin"].post(BASE + "/plans", content=b"{" + b" " * 70000 + b"}", headers={
         **env["h"], "Content-Type": "application/json"})
     err(big, 422, "limit_exceeded")
-    denied = [r for r in env["audit"].rows if r[1] == "plan_draft" and r[4] != "ok"]
+    denied = [r for r in env["audit"].rows if r[1] == "plan.draft" and r[4] != "ok"]
     assert {r[4] for r in denied} == {"denied:invalid_argument", "denied:not_found"}
 
 
@@ -175,7 +175,7 @@ def test_approve_requires_explicit_hash_restatement(env):
     assert det["history"][0]["decision"] == "approved" and det["history"][0]["reason"] == "ok"
     assert det["history"][0]["decided_by"]["origin"] == "web_admin"
     assert det["available_actions"] == ["issue", "revoke"]
-    results = [row[4] for row in env["audit"].rows if row[1] == "plan_approve"]
+    results = [row[4] for row in env["audit"].rows if row[1] == "plan.approve"]
     assert results == ["denied:invalid_argument"] * 3 + ["ok", "denied:conflict"]
     # Audit never carries the hash or the JWT.
     assert all(d["content_hash"][:12] not in str(row) for row in env["audit"].rows)
@@ -328,7 +328,7 @@ def test_plan_routes_require_owner_and_json_post(env):
 
 def test_audit_failure_is_reported_not_hidden(env):
     class Broken:
-        def record(self, *a):
+        def record_new(self, *a):
             raise RuntimeError("db down")
     env["mp"].setattr(plans_router, "_audit_mod", Broken())
     d = new_draft(env)
