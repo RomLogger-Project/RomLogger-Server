@@ -111,6 +111,8 @@ def test_draft_list_and_detail_show_hash_and_pending(env):
     err(get(env, "/plans", state="bogus"), 422, "invalid_argument")
     err(get(env, "/plans", limit="0"), 422, "invalid_argument")
     err(get(env, "/plans", limit="x"), 422, "invalid_argument")
+    err(get(env, "/plans", limit="\u00b2"), 422, "invalid_argument")
+    err(get(env, "/plans", limit="9" * 5000), 422, "invalid_argument")
     err(get(env, "/plans", vehicle_id=str(uuid4())), 404, "not_found")
     err(get(env, f"/plans/{uuid4()}"), 404, "not_found")
 
@@ -141,6 +143,14 @@ def test_draft_input_errors_use_service_rules(env):
     r = env["admin"].post(BASE + "/plans", content="[1,2]", headers={
         **env["h"], "Content-Type": "application/json"})
     err(r, 422, "invalid_argument")
+    deep = env["admin"].post(BASE + "/plans", content="[" * 60000, headers={
+        **env["h"], "Content-Type": "application/json"})
+    err(deep, 422, "invalid_argument")
+    big = env["admin"].post(BASE + "/plans", content=b"{" + b" " * 70000 + b"}", headers={
+        **env["h"], "Content-Type": "application/json"})
+    err(big, 422, "limit_exceeded")
+    denied = [r for r in env["audit"].rows if r[1] == "plan_draft" and r[4] != "ok"]
+    assert {r[4] for r in denied} == {"denied:invalid_argument", "denied:not_found"}
 
 
 # ------------------------------------------------------------------ approval

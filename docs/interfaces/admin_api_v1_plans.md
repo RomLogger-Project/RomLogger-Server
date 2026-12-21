@@ -19,7 +19,7 @@
 ## 2. 共通
 
 - 認証：共有契約 §3 の `require_owner`（Access JWT＋オーナー許可リスト＋`X-RomLogger-Admin-Client`）。呼び出し主体は `access:<sub>`、役割は reader/planner/approver/admin、車両は DB の全車両。
-- 変更系は POST のみ、`Content-Type: application/json` 必須（それ以外は 415）。本文は JSON オブジェクト、64 KiB まで、**未知のキーは 422**。GET は状態を変えない。全応答 `Cache-Control: no-store`、CORS なし。
+- 変更系は POST のみ、`Content-Type: application/json` 必須（それ以外は 415）。本文は JSON オブジェクト、64 KiB まで（`Content-Length` と読み込み中の両方で打ち切り、超過は 422 `limit_exceeded`）、**未知のキーは 422**。GET は状態を変えない。全応答 `Cache-Control: no-store`、CORS なし。
 - 識別子はパス・クエリ・本文とも UUID 文字列。不正形式は 422 `invalid_argument`。存在しない計画・車両は 404（他車両との区別をしない）。
 - 作成者・判断者は全文を返さない：`{"origin": "mcp"|"web_admin"|"cli"|"other", "hint": "<sha256 先頭12桁>"}`。
 
@@ -109,7 +109,7 @@
 
 ## 4. 監査
 
-変更系（`plan_draft`・`plan_approve`・`plan_reject`・`plan_revoke`・`plan_issue`）は、操作の後に W3-A の `admin_api.audit.record(db, principal, action, "plan_revision", plan_revision_id, result)` を呼ぶ。`result` は `ok` または `denied:<PlanError.code>`。ハッシュの復唱値・JWT・メールアドレスは渡さない。計画表自体にも `created_by`／`decided_by`／`approved_by` が同じトランザクションで残る（正本の監査）。
+変更系（`plan_draft`・`plan_approve`・`plan_reject`・`plan_revoke`・`plan_issue`）は、操作の後に W3-A の `admin_api.audit.record(db, principal, action, "plan_revision", plan_revision_id, result)` を呼ぶ。`result` は `ok` または `denied:<PlanError.code>`。下書き作成の拒否は対象 ID が未確定のため `base_plan_revision_id`（無ければ null）を対象にする。ハッシュの復唱値・JWT・メールアドレスは渡さない。計画表自体にも `created_by`／`decided_by`／`approved_by` が同じトランザクションで残る（正本の監査）。
 
 監査の書き込みは計画操作の確定後の別トランザクションで、失敗しても確定済みの結果を隠さず `audit_recorded: false` を返す。`audit.py` が未統合のブランチでも常に `false`。本文検査で HTTP 層が先に返す 422（`confirm_hash` 欠落、`accept_unverified` が真偽値でない、未知キー、JSON 不正）は監査しない。
 

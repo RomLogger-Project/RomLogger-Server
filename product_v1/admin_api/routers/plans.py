@@ -52,12 +52,19 @@ def _bad(message: str, field: str | None = None) -> JSONResponse:
 
 
 async def _body(request: Request, allowed: set[str]) -> dict | JSONResponse:
-    raw = await request.body()
+    declared = request.headers.get("content-length", "")
+    if declared.isdecimal() and int(declared[:12]) > MAX_BODY:
+        return _error(PlanError("limit_exceeded", "Request body too large"))
+    raw = b""
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > MAX_BODY:
+            break
     if len(raw) > MAX_BODY:
         return _error(PlanError("limit_exceeded", "Request body too large"))
     try:
         data = json.loads(raw or b"{}")
-    except ValueError:
+    except (ValueError, RecursionError):
         return _bad("Body must be a JSON object")
     if not isinstance(data, dict):
         return _bad("Body must be a JSON object")
@@ -117,7 +124,7 @@ async def plannable_parameters(vehicle_id: str, sensor_kind: str | None = None,
 @router.get("/plans")
 async def list_plans(vehicle_id: str | None = None, state: str | None = None,
                      limit: str = "50", p: Principal = Depends(require_owner)):
-    if not limit.isdigit():
+    if not (limit.isdecimal() and limit.isascii() and len(limit) <= 3):
         return _bad("limit must be an integer", "limit")
     return await _read(review.list_plans, p, vehicle_id, state, int(limit))
 
@@ -141,6 +148,10 @@ async def create_draft(request: Request, p: Principal = Depends(require_owner)):
             b.get("parameters"), b.get("base_plan_revision_id"),
             b.get("expires_in_seconds", 3600))
     except PlanError as exc:
+        target = b.get("base_plan_revision_id")
+        await run_in_threadpool(_audit, p, "plan_draft",
+                                str(target) if isinstance(target, str) and len(target) <= 64
+                                else None, "denied:" + exc.code)
         return _error(exc)
     result["audit_recorded"] = await run_in_threadpool(
         _audit, p, "plan_draft", result["plan_revision_id"], "ok")
