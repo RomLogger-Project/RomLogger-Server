@@ -1,5 +1,7 @@
 # API（読み取り専用、v0.1.0）
 
+> 解析 API（`/api/vehicles/{vid}/analysis/{compare,histogram,pairs,quality}`）は [analysis.md](analysis.md)、管理 API の中継（`/api/admin/*`）は [admin-boundary.md](admin-boundary.md) を参照してください。安全上限は `/api/status` の `limits`（解析は `limits.analysis`）で確認できます。
+
 すべて `GET`。応答は JSON（CSV を除く）。エラーは `{"error": {"code", "message"}}` で、DB の生メッセージ・接続先・SQL は含めません。データ API は DB 読み取り契約の検査に通った場合だけ応答し、通らなければ `503 contract_violation` などを返します（fail closed）。型は `frontend/src/lib/api.ts` と一致させます。
 
 | パス | 主な引数 | 内容 |
