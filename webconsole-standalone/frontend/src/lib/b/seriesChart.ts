@@ -76,7 +76,7 @@ export function buildChart(inp: ChartInput): ChartBuild {
     data: inp.markers.map((m) => ({
       xAxis: m.t,
       lineStyle: { color: m.kind === 'gap' ? '#d1242f' : '#8b949e', type: 'dashed' as const, width: 1 },
-      label: { formatter: m.event_type ?? m.kind, color: m.kind === 'gap' ? '#d1242f' : '#8b949e', fontSize: 10, position: 'insideEndBottom' as const },
+      label: { formatter: (m.event_type ?? m.kind) + (m.data === 'unknown' ? '（区分不明）' : ''), color: m.kind === 'gap' ? '#d1242f' : '#8b949e', fontSize: 10, position: 'insideEndBottom' as const },
     })),
   }
 

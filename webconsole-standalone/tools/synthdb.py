@@ -81,8 +81,14 @@ class Writer:
 
 def drive(w: Writer, rng, vid, did, run, start, minutes, src_ecu, src_dev, prof, *, ecu_hz=4,
           gnss_hz=1, imu_hz=5, gnss=True, imu=True, gnss_gap=None, missing_p58_every=10,
-          upload_delay=None, phase=0.0, marker_events=True):
-    """One drive: ECU / GNSS / IMU observations with independent clocks."""
+          upload_delay=None, phase=0.0, marker_events=True, marker_src=None, coordless_gnss=()):
+    """One drive: ECU / GNSS / IMU observations with independent clocks.
+
+    marker_src: source_kind of event/gap records (default: the ECU source). The Android
+    agent sends every event/gap with source_kind='agent', real or synthetic run alike.
+    coordless_gnss: GNSS sample indexes reported without a latitude/longitude pair
+    (speed/altitude only), as the wire contract allows."""
+    msrc = marker_src or src_ecu
     seg = {k: uid("seg", run, k) for k in ("ecu", "gnss", "imu")}
     total = minutes * 60.0
 
@@ -96,7 +102,7 @@ def drive(w: Writer, rng, vid, did, run, start, minutes, src_ecu, src_dev, prof,
         return t + timedelta(milliseconds=300 + rng.randint(0, 1200))
 
     if marker_events:
-        w.rec(vid, did, run, None, "event", None, start, src_ecu, None, None,
+        w.rec(vid, did, run, None, "event", None, start, msrc, None, None,
               {"event_type": "logger_started", "data": {}}, recv(start, 0))
     # ECU
     n = int(total * ecu_hz)
@@ -139,14 +145,17 @@ def drive(w: Writer, rng, vid, did, run, start, minutes, src_ecu, src_dev, prof,
             lon = lon0 + (1500 * (1 - math.cos(theta))) / m_lon
             rid = w.rec(vid, did, run, seg["gnss"], "observation", 1_000_000 + i, t, src_dev, "gnss",
                         prof["gnss"], {"fixture": "synthetic"}, recv(t, ts))
-            for pid, val in (("gnss.latitude", lat), ("gnss.longitude", lon),
-                             ("gnss.altitude", 420 + 15 * math.sin(theta)), ("gnss.speed", v),
-                             ("gnss.bearing", (math.degrees(theta) + 90) % 360),
-                             ("gnss.horizontal_accuracy", 3.5 + abs(rng.gauss(0, 1.2)))):
+            vals = [("gnss.latitude", lat), ("gnss.longitude", lon),
+                    ("gnss.altitude", 420 + 15 * math.sin(theta)), ("gnss.speed", v),
+                    ("gnss.bearing", (math.degrees(theta) + 90) % 360),
+                    ("gnss.horizontal_accuracy", 3.5 + abs(rng.gauss(0, 1.2)))]
+            if i in coordless_gnss:      # explicit missing coordinates (omitted, never 0)
+                vals = [x for x in vals if x[0] in ("gnss.altitude", "gnss.speed")]
+            for pid, val in vals:
                 w.val(rid, pid, val)
         if gnss_gap:
             gt = start + timedelta(seconds=gnss_gap[0])
-            w.rec(vid, did, run, None, "gap", None, gt, src_ecu, None, None,
+            w.rec(vid, did, run, None, "gap", None, gt, msrc, None, None,
                   {"event_type": "gnss_unavailable", "data": {"seconds": gnss_gap[1] - gnss_gap[0]}},
                   recv(gt, gnss_gap[0]))
     # IMU (phone body frame, raw, gravity included)
@@ -212,12 +221,18 @@ def scenario(bulk_hours: float = 0.0, history_days: int = 0) -> dict:
             gnss_gap=(720, 780))
     add_run("A-1210-midnight", va, a1, datetime(2026, 12, 10, 23, 40, tzinfo=JST), 40, real, prof_a,
             ecu_hz=2, imu_hz=2, upload_delay=timedelta(hours=2), phase=1.3)
+    # Android wire: synthetic observations + event/gap with source_kind='agent'
     add_run("A-1212-synthetic", va, a1, datetime(2026, 12, 12, 10, 0, tzinfo=JST), 30, synth, prof_a,
-            ecu_hz=2, imu=False, phase=2.1)
+            ecu_hz=2, imu=False, phase=2.1, marker_src="agent", gnss_gap=(600, 630))
     add_run("A-1212-real-overlap", va, a1, datetime(2026, 12, 12, 10, 10, tzinfo=JST), 30, real,
             prof_a_psi, ecu_hz=2, imu=False, phase=0.7)
     add_run("A-1215-synthetic-only", va, a1, datetime(2026, 12, 15, 8, 0, tzinfo=JST), 5, synth,
             prof_a, ecu_hz=2, imu=False, gnss=False, marker_events=False)
+    # one run with both synthetic and real observations: its agent markers are 'unknown'.
+    # GNSS samples 30 and 60 carry no coordinates (speed/altitude only).
+    add_run("A-1216-mixed-agent", va, a1, datetime(2026, 12, 16, 7, 0, tzinfo=JST), 3,
+            ("synthetic", "device_sensor"), prof_a, ecu_hz=1, imu=False, phase=0.4,
+            marker_src="agent", coordless_gnss=(30, 60), gnss_gap=(100, 110))
     add_run("B-1214", vb, b1, datetime(2026, 12, 14, 13, 0, tzinfo=JST), 10, real,
             {"ecu": pb_prid}, ecu_hz=2, gnss=False, imu=False, missing_p58_every=0)
     if bulk_hours > 0:

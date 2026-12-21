@@ -194,18 +194,25 @@ def overview(conn, vid: UUID, tz: str) -> dict:
 
 # -------------------------------------------------------------------- calendar
 
+_CAL_AGENT_RUNS = """SELECT DISTINCT r.run_id FROM v1_records r WHERE r.vehicle_id=%(v)s
+      AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
+      AND r.kind='gap' AND r.source_kind='agent'"""
+
+
 def calendar(conn, vid: UUID, tz: str, lo: datetime, hi: datetime) -> list[dict]:
     rows = conn.execute(
-        """SELECT (r.captured_at AT TIME ZONE %(tz)s)::date AS day,
+        f"""WITH {_run_cls_ctes(_CAL_AGENT_RUNS)}
+           SELECT (r.captured_at AT TIME ZONE %(tz)s)::date AS day,
                   count(*) FILTER (WHERE r.kind='observation' AND r.source_kind<>'synthetic') AS real_obs,
                   count(*) FILTER (WHERE r.kind='observation' AND r.source_kind='synthetic') AS synth_obs,
                   count(*) FILTER (WHERE r.kind='gap') AS gaps,
-                  count(*) FILTER (WHERE r.kind='gap' AND r.source_kind='synthetic') AS synth_gaps,
+                  count(*) FILTER (WHERE r.kind='gap' AND ({MARKER_CLASS})='synthetic') AS synth_gaps,
+                  count(*) FILTER (WHERE r.kind='gap' AND ({MARKER_CLASS})='unknown') AS unknown_gaps,
                   count(DISTINCT r.run_id) AS runs,
                   array_agg(DISTINCT COALESCE(r.sensor_kind,'ecu'))
                     FILTER (WHERE r.kind='observation') AS sensors,
                   bool_or(r.kind='observation' AND COALESCE(r.sensor_kind,'')='gnss') AS has_gnss
-           FROM v1_records r
+           FROM v1_records r LEFT JOIN arun ON arun.run_id = r.run_id
            WHERE r.vehicle_id=%(v)s AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
            GROUP BY 1 ORDER BY 1""", {"tz": tz, "v": vid, "lo": lo, "hi": hi}).fetchall()
     out = []
@@ -221,6 +228,7 @@ def calendar(conn, vid: UUID, tz: str, lo: datetime, hi: datetime) -> list[dict]
         out.append({"date": r["day"].isoformat(), "runs": r["runs"],
                     "real_observations": r["real_obs"], "synthetic_observations": r["synth_obs"],
                     "gap_records": r["gaps"], "synthetic_gap_records": r["synth_gaps"],
+                    "unknown_class_gap_records": r["unknown_gaps"],
                     "sensor_kinds": sorted(r["sensors"] or []),
                     "has_gnss": bool(r["has_gnss"]), "data_class": cls})
     return out
@@ -373,34 +381,62 @@ def run_detail(conn, vid: UUID, run_id: UUID, tz: str) -> dict | None:
     return item
 
 
-def _marker_cls(data: str) -> str:
-    """gap/event belongs to a data class by its own source_kind; an 'agent' marker
-    belongs to the class of the observations of its run (fixed SQL fragments)."""
-    if data not in (REAL, SYNTH):
-        return "TRUE"
-    want = "<> 'synthetic'" if data == REAL else "= 'synthetic'"
-    own = "r.source_kind <> 'synthetic' AND r.source_kind <> 'agent'" if data == REAL else "r.source_kind = 'synthetic'"
-    return f"""(({own}) OR (r.source_kind = 'agent' AND EXISTS (
-        SELECT 1 FROM v1_records o WHERE o.run_id = r.run_id AND o.kind = 'observation'
-          AND o.source_kind {want})))"""
+# gap/event class. 'ecu'/'synthetic' markers carry their class in source_kind. The
+# Android agent sends every event/gap with source_kind='agent' (real or synthetic run
+# alike), so an agent marker takes the class of its run's observations: only synthetic
+# -> synthetic, only non-synthetic -> real, mixed or no observations -> unknown.
+# 'unknown' is never presented as real or synthetic; it is kept in every filter so that
+# a gap is not hidden, and is labelled explicitly (API/UI/CSV alike).
+UNKNOWN = "unknown"
+
+
+def _run_cls_ctes(agent_runs_sql: str) -> str:
+    """CTEs ``arun`` (run_id, has_s, has_r) for the runs selected by agent_runs_sql.
+    Each run is evaluated once, through the (run_id, sequence) observation index."""
+    return f"""arun_ids AS MATERIALIZED ({agent_runs_sql}),
+      arun AS MATERIALIZED (SELECT a.run_id,
+        EXISTS (SELECT 1 FROM v1_records o WHERE o.run_id=a.run_id AND o.kind='observation'
+                AND o.source_kind='synthetic') AS has_s,
+        EXISTS (SELECT 1 FROM v1_records o WHERE o.run_id=a.run_id AND o.kind='observation'
+                AND o.source_kind<>'synthetic') AS has_r
+        FROM arun_ids a)"""
+
+
+# needs ``LEFT JOIN arun ON arun.run_id = r.run_id``
+MARKER_CLASS = """CASE WHEN r.source_kind='synthetic' THEN 'synthetic'
+      WHEN r.source_kind<>'agent' THEN 'real'
+      WHEN arun.has_s AND NOT arun.has_r THEN 'synthetic'
+      WHEN arun.has_r AND NOT arun.has_s THEN 'real'
+      ELSE 'unknown' END"""
+
+
+def _marker_keep(data: str, expr: str = MARKER_CLASS) -> str:
+    # fixed SQL fragments only
+    if data == REAL:
+        return f"({expr}) IN ('real','unknown')"
+    if data == SYNTH:
+        return f"({expr}) IN ('synthetic','unknown')"
+    return "TRUE"
 
 
 def markers(conn, vid: UUID, run_id: UUID | None = None, lo=None, hi=None, limit=500,
             data: str = "all") -> list[dict]:
     """gap / event records (event_type only; event data is not exposed)."""
-    rows = conn.execute(
-        f"""SELECT r.record_id, r.kind, r.captured_at, r.run_id, r.source_kind,
-                  left(r.payload->>'event_type', 120) AS event_type
-           FROM v1_records r WHERE r.vehicle_id=%(v)s AND r.kind IN ('gap','event')
-             AND {_marker_cls(data)}
+    where = """r.vehicle_id=%(v)s AND r.kind IN ('gap','event')
              AND (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid)
              AND (%(lo)s::timestamptz IS NULL OR r.captured_at >= %(lo)s::timestamptz)
-             AND (%(hi)s::timestamptz IS NULL OR r.captured_at < %(hi)s::timestamptz)
+             AND (%(hi)s::timestamptz IS NULL OR r.captured_at < %(hi)s::timestamptz)"""
+    rows = conn.execute(
+        f"""WITH {_run_cls_ctes(f"SELECT DISTINCT r.run_id FROM v1_records r WHERE {where} AND r.source_kind='agent'")}
+           SELECT r.record_id, r.kind, r.captured_at, r.run_id, r.source_kind,
+                  left(r.payload->>'event_type', 120) AS event_type, {MARKER_CLASS} AS cls
+           FROM v1_records r LEFT JOIN arun ON arun.run_id = r.run_id
+           WHERE {where} AND {_marker_keep(data)}
            ORDER BY r.captured_at, r.record_id LIMIT %(lim)s""",
         {"v": vid, "run": run_id, "lo": lo, "hi": hi, "lim": limit}).fetchall()
     return [{"record_id": str(r["record_id"]), "kind": r["kind"], "captured_at": _iso(r["captured_at"]),
              "t": _ms(r["captured_at"]), "run_id": str(r["run_id"]),
-             "data": SYNTH if r["source_kind"] == "synthetic" else REAL,
+             "data": r["cls"], "source_kind": r["source_kind"],
              "event_type": r["event_type"]} for r in rows]
 
 
@@ -543,7 +579,8 @@ def build_track(points: list[dict], s: Settings) -> dict:
     """Split GNSS fixes into continuous segments and estimate distance.
 
     A new segment starts at a run/segment change, a time gap > gnss_break_seconds,
-    a fix with accuracy worse than gnss_max_accuracy_m (dropped), or an implied
+    a GNSS observation without a latitude/longitude pair (dropped; the track is not
+    drawn across it), a fix with accuracy worse than gnss_max_accuracy_m (dropped), or an implied
     jump speed > gnss_max_speed_mps. Distance is summed only inside segments, and
     steps where both fixes report < STATIONARY_MPS (or, without speed, steps shorter
     than STATIONARY_MIN_STEP_M) are not counted, so standing-still jitter adds nothing.
@@ -551,10 +588,8 @@ def build_track(points: list[dict], s: Settings) -> dict:
     segs, cur, prev = [], [], None
     dropped = 0
     for p in points:
-        if p["lat"] is None or p["lon"] is None:
-            dropped += 1
-            continue
-        if p["acc"] is not None and p["acc"] > s.gnss_max_accuracy_m:
+        if (p["lat"] is None or p["lon"] is None
+                or (p["acc"] is not None and p["acc"] > s.gnss_max_accuracy_m)):
             dropped += 1
             if cur:
                 segs.append(cur)
@@ -616,7 +651,7 @@ def gnss_points(conn, vid: UUID, lo: datetime, hi: datetime, data: str, run_id: 
               max(v.value) FILTER (WHERE v.parameter_id='gnss.longitude') AS lon,
               max(v.value) FILTER (WHERE v.parameter_id='gnss.speed') AS speed,
               max(v.value) FILTER (WHERE v.parameter_id='gnss.horizontal_accuracy') AS acc
-            FROM v1_records r JOIN v1_values v ON v.record_id=r.record_id
+            FROM v1_records r LEFT JOIN v1_values v ON v.record_id=r.record_id
               AND v.parameter_id IN ('gnss.latitude','gnss.longitude','gnss.speed','gnss.horizontal_accuracy')
             WHERE r.vehicle_id=%(v)s AND r.kind='observation' AND r.sensor_kind='gnss' AND {_cls(data)}
               AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
@@ -628,20 +663,35 @@ def gnss_points(conn, vid: UUID, lo: datetime, hi: datetime, data: str, run_id: 
 
 # ---------------------------------------------------------------------- export
 
-def export_sql(data: str) -> str:
-    return f"""
+_EXPORT_WINDOW = """r.vehicle_id=%(v)s
+        AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
+        AND (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid)
+        AND (%(cut)s::timestamptz IS NULL OR r.received_at <= %(cut)s::timestamptz)"""
+
+
+def export_query(data: str, select: str, order: str = "") -> str:
+    """Long-format export query. ``cut`` (received_at upper bound, taken from the
+    pre-count transaction) makes the pre-count and the streamed rows cover the same
+    records even when late uploads arrive in between."""
+    agent_runs = (f"SELECT DISTINCT r.run_id FROM v1_records r WHERE {_EXPORT_WINDOW} "
+                  "AND %(markers)s AND r.kind IN ('gap','event') AND r.source_kind='agent'")
+    return f"""WITH {_run_cls_ctes(agent_runs)}
+      SELECT {select}
       FROM v1_records r
+      LEFT JOIN arun ON arun.run_id = r.run_id
       LEFT JOIN v1_values v ON v.record_id = r.record_id
         AND (cardinality(%(pids)s::text[]) = 0 OR v.parameter_id = ANY(%(pids)s::text[]))
         AND (%(pos)s OR v.parameter_id <> ALL(%(posids)s::text[]))
-      WHERE r.vehicle_id=%(v)s
-        AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
-        AND (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid)
+      WHERE {_EXPORT_WINDOW}
         AND ((r.kind='observation' AND {_cls(data)} AND v.parameter_id IS NOT NULL)
-             OR (%(markers)s AND r.kind IN ('gap','event') AND {_marker_cls(data)}))"""
+             OR (%(markers)s AND r.kind IN ('gap','event') AND {_marker_keep(data)}))
+      {order}"""
 
 
-EXPORT_COLUMNS = """r.record_id, r.run_id, r.segment_id, r.kind, r.captured_at, r.received_at,
+EXPORT_COLUMNS = f"""r.record_id, r.run_id, r.segment_id, r.kind, r.captured_at, r.received_at,
   r.source_kind, CASE WHEN r.kind='observation' THEN COALESCE(r.sensor_kind,'ecu') END AS sensor_kind,
   r.profile_revision_id, r.sequence, v.parameter_id, v.value,
-  CASE WHEN r.kind <> 'observation' THEN left(r.payload->>'event_type', 120) END AS event_type"""
+  CASE WHEN r.kind <> 'observation' THEN left(r.payload->>'event_type', 120) END AS event_type,
+  CASE WHEN r.kind = 'observation' THEN
+    CASE WHEN r.source_kind='synthetic' THEN 'synthetic' ELSE 'real' END
+  ELSE {MARKER_CLASS} END AS data_class"""

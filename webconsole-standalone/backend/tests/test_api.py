@@ -21,8 +21,10 @@ def run_ids(client, va):
     items = runs_of(client, va)
     by = {}
     for x in items:
-        if x["gap_records"]:
+        if x["gap_records"] and x["data_class"] == "real_only" and not x["spans_midnight"]:
             by["gap"] = x["run_id"]
+        if x["data_class"] == "mixed":
+            by["mixed"] = x["run_id"]
         if x["spans_midnight"]:
             by["midnight"] = x["run_id"]
         if x["data_class"] == "synthetic_only" and x["gnss_observations"]:
@@ -31,7 +33,7 @@ def run_ids(client, va):
             by["synthetic_nognss"] = x["run_id"]
         if x["data_class"] == "real_only" and x["overlaps_with"]:
             by["overlap_real"] = x["run_id"]
-    assert set(by) == {"gap", "midnight", "synthetic", "synthetic_nognss", "overlap_real"}
+    assert set(by) == {"gap", "midnight", "synthetic", "synthetic_nognss", "overlap_real", "mixed"}
     return by
 
 
@@ -47,7 +49,7 @@ def test_vehicles_hide_token(client):
 
 def test_overview(client, va):
     o = client.get(f"/api/vehicles/{va}/overview").json()
-    assert o["runs"] == 5
+    assert o["runs"] == 6
     assert o["real_observations"] > 0 and o["synthetic_observations"] > 0
     kinds = {(x["sensor_kind"], x["data"]) for x in o["latest"]}
     assert ("ecu", "real") in kinds and ("ecu", "synthetic") in kinds and ("gnss", "real") in kinds
@@ -58,12 +60,17 @@ def test_overview(client, va):
 
 def test_calendar_classes_tokyo(client, va):
     days = {d["date"]: d for d in client.get(f"/api/vehicles/{va}/calendar", params={"month": "2026-12"}).json()["days"]}
-    assert set(days) == {"2026-12-10", "2026-12-11", "2026-12-12", "2026-12-15"}
+    assert set(days) == {"2026-12-10", "2026-12-11", "2026-12-12", "2026-12-15", "2026-12-16"}
     assert days["2026-12-10"]["data_class"] == "real_only" and days["2026-12-10"]["runs"] == 2
     assert days["2026-12-11"]["runs"] == 1          # midnight run continues on the 11th
     assert days["2026-12-12"]["data_class"] == "mixed"
     assert days["2026-12-15"]["data_class"] == "synthetic_only"
     assert days["2026-12-10"]["gap_records"] == 1
+    assert days["2026-12-16"]["data_class"] == "mixed"
+    # agent gaps take their run's class (Android wire: event/gap are always source_kind=agent)
+    assert days["2026-12-12"]["synthetic_gap_records"] == 1
+    assert days["2026-12-16"]["unknown_class_gap_records"] == 1
+    assert days["2026-12-10"]["synthetic_gap_records"] == 0
 
 
 def test_calendar_utc_shifts_days(client, va):
@@ -81,7 +88,7 @@ def test_runs_flags_and_filters(client, va, run_ids):
     real = {x["run_id"] for x in runs_of(client, va, data="real")}
     assert run_ids["synthetic"] not in real and run_ids["gap"] in real
     synth = {x["run_id"] for x in runs_of(client, va, data="synthetic")}
-    assert synth == {run_ids["synthetic"], run_ids["synthetic_nognss"]}
+    assert synth == {run_ids["synthetic"], run_ids["synthetic_nognss"], run_ids["mixed"]}
     detail = client.get(f"/api/vehicles/{va}/runs/{run_ids['overlap_real']}").json()
     assert detail["overlaps_with"] == [run_ids["synthetic"]]
     assert {s["sensor_kind"] for s in detail["segments"]} == {"ecu", "gnss"}
@@ -227,3 +234,46 @@ def test_markers_follow_data_class(client, va):
     syn = client.get(f"/api/vehicles/{va}/series", params={**p, "data": "synthetic"}).json()["markers"]
     assert real and {m["data"] for m in real} == {"real"}
     assert syn and {m["data"] for m in syn} == {"synthetic"}
+
+
+def test_agent_markers_android_wire(client, va, run_ids):
+    """Android sends event/gap with source_kind='agent' in real and synthetic runs alike."""
+    syn = client.get(f"/api/vehicles/{va}/runs/{run_ids['synthetic']}").json()["markers"]
+    assert syn and {m["source_kind"] for m in syn} == {"agent"}          # raw value kept
+    assert {m["data"] for m in syn} == {"synthetic"}
+    assert {m["kind"] for m in syn} == {"event", "gap"}
+    mixed = client.get(f"/api/vehicles/{va}/runs/{run_ids['mixed']}").json()["markers"]
+    assert mixed and {m["data"] for m in mixed} == {"unknown"}
+    # series markers: a synthetic run's agent markers never appear as real
+    p = {"parameter_ids": "P8", "from": "2026-12-12T00:30:00Z", "to": "2026-12-12T02:00:00Z"}
+    real = client.get(f"/api/vehicles/{va}/series", params={**p, "data": "real"}).json()["markers"]
+    assert not {m["record_id"] for m in real} & {m["record_id"] for m in syn}
+    s2 = client.get(f"/api/vehicles/{va}/series", params={**p, "data": "synthetic"}).json()["markers"]
+    assert {m["record_id"] for m in syn} <= {m["record_id"] for m in s2}
+    # unknown markers are kept (labelled) in both filters
+    pm = {"parameter_ids": "P8", "run_id": run_ids["mixed"]}
+    for data in ("real", "synthetic"):
+        ms = client.get(f"/api/vehicles/{va}/series", params={**pm, "data": data}).json()["markers"]
+        assert {m["data"] for m in ms} == {"unknown"} and len(ms) == len(mixed)
+
+
+def test_export_agent_marker_class(client, va, run_ids):
+    base = f"/api/vehicles/{va}/export.csv"
+    rows = _csv(client.get(base, params={"run_id": run_ids["synthetic"], "data": "synthetic"}))
+    marks = [x for x in rows if x["record_kind"] != "observation"]
+    assert marks and {(x["source_kind"], x["data_class"]) for x in marks} == {("agent", "synthetic")}
+    real_rows = _csv(client.get(base, params={"run_id": run_ids["synthetic"], "data": "real"}))
+    assert real_rows == []
+    rows = _csv(client.get(base, params={"run_id": run_ids["mixed"], "data": "real"}))
+    marks = [x for x in rows if x["record_kind"] != "observation"]
+    assert marks and {x["data_class"] for x in marks} == {"unknown"}
+    assert {x["data_class"] for x in rows if x["record_kind"] == "observation"} == {"real"}
+
+
+def test_trips_break_at_coordless_gnss(client, va, run_ids):
+    t = client.get(f"/api/vehicles/{va}/trips", params={"run_id": run_ids["mixed"], "data": "real"}).json()
+    tr = t["trips"][0]["track"]
+    # samples 30 and 60 have speed/altitude only; 100-109 have no fix at all
+    assert tr["segment_count"] == 4
+    assert tr["fixes_dropped"] == 2
+    assert tr["fixes_used"] == 180 - 10 - 2

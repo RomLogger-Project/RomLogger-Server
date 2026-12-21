@@ -357,12 +357,13 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                 raise bad("run_id または from_date/to_date を指定してください")
             params = {"v": vid, "lo": lo, "hi": hi, "run": run_id, "pids": pids,
                       "pos": include_position, "posids": list(q.POSITION_IDS),
-                      "markers": include_markers}
-            n = conn.execute("SELECT count(*) AS n " + q.export_sql(data), params).fetchone()["n"]
+                      "markers": include_markers, "cut": None}
+            # Same received_at cut-off for the pre-count and the streamed rows.
+            params["cut"] = conn.execute("SELECT now() AS t").fetchone()["t"]
+            n = conn.execute(q.export_query(data, "count(*) AS n"), params).fetchone()["n"]
             if n > s.export_max_rows:
                 raise DataError(413, "export_too_large",
                                 f"出力行数 {n} が上限 {s.export_max_rows} を超えます。期間や項目を絞ってください")
-            profs = q.profiles(conn, vid)
         zone = ZoneInfo(z)
         header = ["record_id", "run_id", "segment_id", "record_kind", "captured_at_utc",
                   f"captured_at_local({z})", "received_at_utc", "data_class", "source_kind",
@@ -380,11 +381,21 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             written = 0
             try:
                 with database.read() as conn2:
+                    # unit/name definitions from the same snapshot as the rows
+                    profs = q.profiles(conn2, vid)
                     cur = conn2.cursor(name="export")
                     cur.itersize = 2000
-                    cur.execute(f"SELECT {q.EXPORT_COLUMNS} {q.export_sql(data)} "
-                                "ORDER BY r.captured_at, r.record_id, v.parameter_id", params)
+                    cur.execute(q.export_query(
+                        data, q.EXPORT_COLUMNS,
+                        "ORDER BY r.captured_at, r.record_id, v.parameter_id LIMIT %(lim)s"),
+                        {**params, "lim": s.export_max_rows + 1})
                     for r in cur:
+                        if written >= s.export_max_rows:   # row limit enforced while streaming too
+                            yield buf.getvalue()
+                            buf.seek(0), buf.truncate()
+                            yield ("\r\n#EXPORT_INCOMPLETE: 出力行数が上限を超えたため途中で打ち切りました。"
+                                   "このファイルは不完全です\r\n")
+                            return
                         name = unit = None
                         if r["parameter_id"] is not None:
                             name, unit = (profs.get(r["profile_revision_id"]) or {}).get(
@@ -393,7 +404,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                             r["record_id"], r["run_id"], r["segment_id"] or "", r["kind"],
                             q._iso(r["captured_at"]), r["captured_at"].astimezone(zone).isoformat(),
                             q._iso(r["received_at"]),
-                            "synthetic" if r["source_kind"] == "synthetic" else "real",
+                            r["data_class"],
                             r["source_kind"], r["sensor_kind"] or "", csv_safe(r["parameter_id"]),
                             csv_safe(name), csv_safe(unit),
                             "" if r["value"] is None else repr(float(r["value"])),

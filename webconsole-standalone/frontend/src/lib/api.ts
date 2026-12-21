@@ -2,6 +2,7 @@
 // Types mirror the JSON exactly; keep docs/api.md in sync when changing either side.
 
 export type DataClass = 'real' | 'synthetic'
+export type MarkerClass = DataClass | 'unknown'
 export type RunDataClass = 'real_only' | 'synthetic_only' | 'mixed' | 'no_observations'
 
 export interface ApiErrorBody { error: { code: string; message: string } }
@@ -35,7 +36,8 @@ export interface RunItem {
 }
 export interface Marker {
   record_id: string; kind: 'gap' | 'event'; captured_at: string; t: number; run_id: string
-  data: DataClass; event_type: string | null
+  /** gap/event class: an agent marker takes its run's observation class; mixed or no observations -> unknown */
+  data: MarkerClass; source_kind: string; event_type: string | null
 }
 export interface Segment {
   segment_id: string; profile_revision_id: string | null; sensor_kind: string | null

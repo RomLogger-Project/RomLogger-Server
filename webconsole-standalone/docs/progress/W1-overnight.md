@@ -17,7 +17,7 @@
 | A1 | 独立リポジトリを作らず、指示書 §0 の代替（Server の一時ブランチ + `webconsole-standalone/`）を採用 | `POST /user/repos` が 403（Resource not accessible by integration）。権限の回避はしない。移行手順は [../transfer.md](../transfer.md) |
 | A2 | UI キットは **Vuetify 4**（PrimeVue 不採用） | PrimeVue 5.x が非 OSS ライセンス（年次キー・再配布禁止）に移行、4.x は更新停止気味。Issue の候補に Vuetify が含まれる。[../research/library_comparison.md](../research/library_comparison.md) |
 | A3 | DB 契約は view を作らず **列単位 GRANT** | Server に DDL を追加せずに済み、`has_column_privilege` で実行時に検証できる。将来 schema 変更が頻繁になれば版付き view を検討 |
-| A4 | 実測 = `source_kind <> 'synthetic'`（ecu / device_sensor / agent） | Server の read model と同じ定義 |
+| A4 | 観測の実測 = `source_kind <> 'synthetic'`（ecu / device_sensor）。gap/event の `agent` は run の観測の区分を引き継ぎ、混在・観測なしは `unknown`（2026-12-21 オーナーレビュー P1 で変更、下記） | Android は gap/event を常に agent で送るため |
 | A5 | 概況の件数は「直近 5 run」、最新観測のもう一方の区分は 7 日以内だけ探索 | 全履歴の集計は 5 秒上限と取り込みへの影響から避ける。画面に範囲を明記 |
 | A6 | GNSS 区間化：10 秒超の途切れ／精度 50 m 超除外／90 m/s 超の跳び／静止時（<0.5 m/s）の揺らぎは距離に入れない | 設定で変更可（`WEB_GNSS_*`）。距離は「推定」と表示 |
 | A7 | 地図タイルは OSM 公式（既定 OFF、確認ダイアログで ON） | 外部送信を最小化。商用・大量利用はしない前提。Referer は origin のみ |
@@ -113,6 +113,16 @@ E2E_BASE_URL=http://127.0.0.1:8091 npx playwright test --trace off              
 ## 独立レビュー（サブエージェント、読み取りのみ）
 
 P0/P1 なし。P2 5 件はすべて修正済み（間引き系列の run 境界、ロール所属の検査、gap/event の区分分離、静止時の距離加算、試験によるロールのパスワード変更）。P3 のうち JWT 検証のスレッド化、TZ の 422 化、解析 API の緯度経度拒否、ツールチップの許容差、received_at 軸の切断、OSM の Referer は修正済み。残り（日付なし run 一覧の件数上限、観測なし run の集計範囲、系列 API の文数）は後続候補。
+
+## オーナーレビュー対応（2026-12-21、review 6433570057、対象 HEAD b8566de）
+
+| 指摘 | 対応 | 試験 |
+| --- | --- | --- |
+| P1 Android の合成 run の event/gap（`source_kind=agent`）が実測扱い | agent マーカーは run の観測の区分を引き継ぐ（合成のみ→合成、実測のみ→実測、混在・観測なし→`unknown`）。`unknown` は両方の表示に「区分不明」と明示して含める。API `markers[].data`（`source_kind` 原値も返す）、UI チップ・グラフの注記、CSV `data_class`、カレンダーの gap 件数で同じ規則。合成 fixture の A-1212 合成 run を Android の wire と同じ agent の event/gap に変更し、混在 run（A-1216）を追加 | `test_agent_markers_android_wire`、`test_export_agent_marker_class`、`test_calendar_classes_tokyo` |
+| P2 緯度経度が欠測した GNSS 点の前後が結ばれる／高度のみの行が消える | 緯度経度の組がない GNSS 観測で区間を閉じる（点は除外として数える）。`gnss_points` を LEFT JOIN にして値のない GNSS 観測も残す | `test_track_breaks_at_point_without_coordinates`、`test_trips_break_at_coordless_gnss` |
+| P2 CSV の事前件数と出力が別 snapshot | 事前件数のトランザクション開始時刻を `received_at` の上限にして出力も同じ記録を対象にする。名称・単位定義は出力と同じトランザクションで読む。出力中も行上限を強制し、超えたら `#EXPORT_INCOMPLETE` で打ち切る。上限時刻より前に始まり後で確定した取り込みだけは差が出うる（行上限は保証） | 既存 `test_export_*`（`X-Export-Rows` と行数の一致） |
+
+試験：backend 73 passed（PG16、`WEB_TEST_PG_ADMIN_URL`）、vitest 13 passed、vue-tsc・vite build OK、Playwright E2E 6 passed（uvicorn + 新 fixture）。Lab の再試験は未実施（変更はクエリと fixture のみ）。本番配備ゲート・リポジトリ方針（モノレポ `webconsole/` 案）はオーナー判断待ちのため未着手。
 
 ## 後続候補（P2/P3）
 

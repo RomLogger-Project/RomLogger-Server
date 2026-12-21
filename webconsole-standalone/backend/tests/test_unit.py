@@ -122,3 +122,15 @@ def test_stationary_jitter_not_counted():
     pts = [{"lat": 35.0 + (0.00002 if i % 2 else 0.0), "lon": 139.0, "speed": 0.1, "acc": 4.0,
             "t": t0 + timedelta(seconds=i), "run_id": "r", "segment_id": "s"} for i in range(600)]
     assert q.build_track(pts, s)["distance_m"] == 0.0
+
+
+def test_track_breaks_at_point_without_coordinates():
+    s = Settings(database_url=None)
+    t0 = datetime(2026, 12, 10, tzinfo=timezone.utc)
+    pts = [{"lat": 35.0 + i * 0.0001, "lon": 139.0, "speed": 11.0, "acc": 4.0,
+            "t": t0 + timedelta(seconds=i), "run_id": "r", "segment_id": "s"} for i in range(5)]
+    pts.insert(3, {"lat": None, "lon": None, "speed": 11.0, "acc": None,   # speed only
+                   "t": t0 + timedelta(seconds=2.5), "run_id": "r", "segment_id": "s"})
+    tr = q.build_track(pts, s)
+    assert tr["segment_count"] == 2 and tr["fixes_dropped"] == 1
+    assert 30 < tr["distance_m"] < 36          # 2 + 1 steps of ~11.1 m; the step across is not counted
