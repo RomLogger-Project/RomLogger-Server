@@ -1,8 +1,12 @@
 """RomLogger Web Console API + static SPA.
 
-No login/session of its own: authentication is delegated to Cloudflare Access
-(optional JWT re-verification in access.py). Every data endpoint first checks the
-DB read contract (contract.py) and fails closed with 503 when it is not met.
+Authentication is the app's own (docs/interfaces/web_auth_v1.md): local
+username/password sessions and optional generic OIDC SSO in ``auth/``. The guard
+middleware (auth/guard.py) requires a session for every ``/api/*`` route outside
+the small allowlist, owner role for management, and Origin/CSRF on every POST.
+Cloudflare Access JWT re-verification (access.py) stays an optional outer check.
+Every data endpoint first checks the DB read contract (contract.py) and fails
+closed with 503 when it is not met.
 
 Layout (docs/architecture.md): read routes per feature in ``routes/`` (each exposes
 ``register(app, ctx)``), SQL per feature in ``queries/``, shared validation in
@@ -11,6 +15,7 @@ read feature: add ``queries/<name>.py`` + ``routes/<name>.py`` and list it in RO
 """
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -20,6 +25,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from . import __version__
 from .access import HEADER as ACCESS_HEADER, AccessVerifier
 from .admin_client import AdminClient
+from .auth import guard as auth_guard, routes as auth_routes
+from .auth.service import AuthService
 from .config import Settings, load
 from .contract import ContractChecker
 from .db import Database, DataError
@@ -53,8 +60,13 @@ def _err(exc: DataError) -> JSONResponse:
 
 
 def create_app(settings: Settings | None = None, db: Database | None = None,
-               verifier: AccessVerifier | None = None, admin: AdminClient | None = None) -> FastAPI:
+               verifier: AccessVerifier | None = None, admin: AdminClient | None = None,
+               auth: AuthService | None = None) -> FastAPI:
     s = settings or load()
+    auth = auth or AuthService(s)      # fails clearly when WEB_AUTH_DB_PATH is not writable
+    if not s.cookie_secure:
+        logging.getLogger("romlogger_web").warning(
+            "WEB_COOKIE_SECURE=false: session cookie without Secure (isolated loopback tests only)")
     database = db or Database(s)
     checker = ContractChecker(database, s)
     admin = admin or AdminClient(s)
@@ -64,6 +76,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     app = FastAPI(title="RomLogger Web Console", version=__version__,
                   docs_url=None, redoc_url=None, openapi_url="/api/openapi.json")
     app.state.settings, app.state.db, app.state.checker, app.state.admin = s, database, checker, admin
+    app.state.auth = auth
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -72,7 +85,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
             resp = JSONResponse({"error": {"code": "forbidden", "message": "アクセスが拒否されました"}},
                                 status_code=403)
         else:
-            resp = await call_next(request)
+            resp = await auth_guard.check(request, auth) or await call_next(request)
         for k, v in SECURITY_HEADERS.items():
             resp.headers.setdefault(k, v)
         resp.headers.setdefault("Content-Security-Policy", _csp(TILE_ORIGIN))
@@ -95,6 +108,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                 "contract": {k: result[k] for k in ("ok", "code", "schema_version", "problems")},
                 "verified_schema_versions": list(s.schema_versions),
                 "access_jwt_verification": s.access_enabled,
+                "auth": {"mode": auth.mode, "insecure_cookie": not s.cookie_secure},
                 "limits": {"series_max_params": s.series_max_params,
                            "series_max_span_hours": s.series_max_span_hours,
                            "series_max_points": s.series_max_points,
@@ -116,6 +130,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                 "admin": admin.probe()}
         return JSONResponse(body, status_code=200 if result["ok"] else 503)
 
+    # ------------------------------------------------------------- auth
+    auth_routes.register(app, auth)
+
     # ------------------------------------------------------------- read features
     ctx = Ctx(s, database, checker)
     for module in ROUTES:
@@ -124,8 +141,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     # ------------------------------------------------------------- management (W3/W4)
     @app.api_route("/api/admin/{path:path}", methods=["GET", "POST"], include_in_schema=False)
     async def admin_forward(path: str, request: Request):
+        # The guard already required role owner, same-origin Origin and the session CSRF token.
         body = await request.body() if request.method == "POST" else b""
-        return await run_in_threadpool(admin.forward, request, path, body)
+        return await run_in_threadpool(admin.forward, request, path, body, request.state.principal)
 
     # ------------------------------------------------------------- SPA
     static = Path(s.static_dir) if s.static_dir else None
