@@ -1,6 +1,6 @@
 # RomLogger Web Console
 
-RomLogger（ECU・GNSS・IMU）の蓄積データを、ブラウザから日付・run 単位で確認・解析・エクスポートする個人用の **読み取り専用** Web コンソールです。AI／MCP とは独立しています。親要件は [RomRaiderServer #126](https://github.com/zawa356/RomRaiderServer/issues/126)、作業指示は Server の `docs/instructions/2026-12-20_W1-W2_web_console_overnight.md` です。
+RomLogger（ECU・GNSS・IMU）の蓄積データを、ブラウザから日付・run 単位で確認・解析・エクスポートする個人用の Web コンソールです。閲覧は **読み取り専用** の DB ロールだけで動き、車両・端末・ペアリング・計測計画の管理（W3/W4）は Server 側の管理 API（`product_v1/admin_api`）を経由します（Web 自身は書き込み権限を持ちません）。AI／MCP とは独立しています。親要件は [RomRaiderServer #126](https://github.com/zawa356/RomRaiderServer/issues/126)、作業指示は Server の `docs/instructions/2026-12-20_W1-W2_web_console_overnight.md` です。
 
 > **置き場所**：RomRaiderServer のモノレポ内の独立 Web アプリ `webconsole/` です（2026-12-21 オーナー決定、[統合指示書](../docs/instructions/2026-12-21_WEB_W1-W4_parallel.md)）。独立した Docker イメージ・Compose・DB ロール・CI（`.github/workflows/webconsole-ci.yml`）を持ち、Server 本体の Python パッケージを import しません。経緯は PR #127（移送元）。
 
@@ -11,10 +11,14 @@ RomLogger（ECU・GNSS・IMU）の蓄積データを、ブラウザから日付�
 | ダッシュボード | 車両・端末、センサー別×実測/合成の最終取得・最終受信時刻と経過時間（「オンライン」とは表示しない）、件数、パラメーター一覧、直近 run |
 | ログカレンダー | 月カレンダー（実測のみ／合成のみ／両方／記録なし、GNSS有無、欠測記録）、日別・期間別の run 一覧（日跨ぎ・重複の表示）、各 run から詳細／解析／走行／CSV |
 | run 詳細 | 取得時刻と受信時刻の範囲、センサー別件数、segment、gap/event、宣言パラメーター |
-| 解析 | run または時間範囲、パラメーター検索・最大8系列、単位ごとの軸（重ね表示）／項目ごとの縦並び、時刻カーソル共有、ズーム/パン、範囲の再取得、captured_at／received_at 切替、統計（件数・欠測・最小/最大/平均）、プリセット（エンジン、ノック/燃調、走行、車両挙動、データ品質、カスタム） |
+| 解析 | 系列グラフ（run または時間範囲、パラメーター検索・最大8系列、単位ごとの軸（重ね表示）／項目ごとの縦並び、時刻カーソル共有、ズーム/パン、範囲の再取得、captured_at／received_at 切替、統計（件数・欠測・最小/最大/平均）、プリセット）、比較・統計（最大 4 件）、分布・散布図（補間なしの最近傍ペア）、データ品質（周期・途切れ・遅延・欠測）。詳細は [docs/analysis.md](docs/analysis.md) |
 | 走行履歴 | 日別・run別の推定距離（連続した有効GNSS区間のみ）、速度統計、地図上の軌跡（区間ごとに分割、開始=緑・終了=赤）、速度グラフと地図の時刻連動（W2） |
-| エクスポート | run／期間・項目・実測/合成を指定した long 形式 CSV（緯度経度は明示選択時のみ） |
-| 情報・設定 | DB読み取り契約の状態、上限値、テーマ、地図タイルの同意（既定 OFF）、使い方、今後の管理機能の方針 |
+| エクスポート | run／期間・項目・実測/合成を指定した long 形式 CSV（緯度経度は明示選択時のみ）。事前に行数・サイズを表示、gzip 転送 |
+| 車両・端末（管理） | 車両登録、ペアリングコード発行（1 回だけ表示）、端末一覧・失効、コード履歴（コード値は出さない） |
+| 計測計画（管理） | 草案の確認、内容ハッシュ先頭 12 桁の復唱による承認、却下・取消、模擬端末への配送と適用状態の確認 |
+| 情報・設定 | DB読み取り契約の状態、上限値、テーマ、地図タイルの同意（既定 OFF）、使い方、管理機能の状態 |
+
+管理画面は管理 API が有効で到達できるとき（`/api/status.admin=ok`）だけメニューに出ます。止めても閲覧は続きます。
 
 スクリーンショット（合成データのみ）: [docs/screenshots/](docs/screenshots/)
 
@@ -29,7 +33,7 @@ RomLogger（ECU・GNSS・IMU）の蓄積データを、ブラウザから日付�
 
 ## 構成
 
-FastAPI + psycopg（API と静的配信を 1 コンテナ）、Vue 3 + TypeScript + Vite、Vuetify 4、Apache ECharts 6（vue-echarts）、Leaflet 1.9。認証は Cloudflare Access に委任し、アプリ独自のログインはありません。DB は既存 PostgreSQL 16 に専用ロール `romlogger_web` の列単位 SELECT だけで接続します。詳細は [docs/architecture.md](docs/architecture.md)、DB 契約は [docs/db-read-contract.md](docs/db-read-contract.md)、API は [docs/api.md](docs/api.md)。
+FastAPI + psycopg（API と静的配信を 1 コンテナ）、Vue 3 + TypeScript + Vite、Vuetify 4、Apache ECharts 6（vue-echarts）、Leaflet 1.9。認証は Cloudflare Access に委任し、アプリ独自のログインはありません。DB は既存 PostgreSQL 16 に専用ロール `romlogger_web` の列単位 SELECT だけで接続します。詳細と機能の追加手順は [docs/architecture.md](docs/architecture.md)、管理の境界は [docs/admin-boundary.md](docs/admin-boundary.md)、DB 契約は [docs/db-read-contract.md](docs/db-read-contract.md)、API は [docs/api.md](docs/api.md)。
 
 ## 起動（ローカル／Lab）
 
@@ -43,7 +47,9 @@ docker compose -f compose.lab.yaml --env-file lab.env run --rm seed
 docker compose -f compose.lab.yaml --env-file lab.env down -v   # このプロジェクトだけ削除
 ```
 
-既存 DB に接続する場合（`romlogger_web` ロールが必要。本番 DB への作成は別承認）:
+Server＋管理 API＋Web を一式で起動する隔離 Lab（W5 受入）は、リポジトリ直下で `sh scripts/acceptance/web_w5_lab.sh`（[docs/ops/lab.md](docs/ops/lab.md)）。
+
+既存 DB に接続する場合（`romlogger_web` ロールが必要。本番 DB への作成は別承認。Server の Compose に重ねる構成は [docs/ops/operations.md](docs/ops/operations.md) §6）:
 
 ```bash
 cp .env.example .env   # WEB_DATABASE_URL を設定
@@ -56,11 +62,12 @@ docker compose up -d --build        # 127.0.0.1:8090 のみで待ち受け
 
 | 種類 | コマンド | 内容 |
 | --- | --- | --- |
-| API・DB | `WEB_TEST_PG_ADMIN_URL=postgresql://admin:pw@127.0.0.1:5432/postgres python -m pytest -q backend/tests` | 使い捨て DB（`rlweb_test_*`）に Server schema（d20e085）と合成データを作り、権限・fail closed・境界条件・CSV を検査（未設定は skip、CI は `WEB_TEST_REQUIRED=1` で失敗扱い） |
+| API・DB | `WEB_TEST_PG_ADMIN_URL=postgresql://admin:pw@127.0.0.1:5432/postgres python -m pytest -q backend/tests` | 使い捨て DB（`rlweb_test_*`）に Server schema（`contract/server_schema.sql`、0009）と合成データを作り、権限・fail closed・境界条件・CSV を検査（未設定は skip、CI は `WEB_TEST_REQUIRED=1` で失敗扱い） |
 | フロント | `cd frontend && npm run typecheck && npm test` | 型検査、時刻・プリセット・グラフ設定の単体試験 |
-| E2E | `cd frontend && E2E_BASE_URL=http://127.0.0.1:8091 npx playwright test --trace off` | 日付→run→解析→走行履歴→CSV（PC/スマホ）、外部通信なし |
+| E2E | `cd frontend && E2E_BASE_URL=http://127.0.0.1:8091 npx playwright test --trace off` | 日付→run→解析→走行履歴→CSV、解析タブ、車両・端末、計測計画（管理 API はブラウザ内モック）（PC/スマホ）、外部通信なし |
+| 結合（W5） | `python scripts/acceptance/web_w5_flow.py ...`（リポジトリ直下、Lab ランナーが実行） | Web→管理 API→api-v1 の実プロセスでペアリング・失効・計画承認〜模擬配送・CSRF |
 
-結果と再現手順は [docs/progress/W1-overnight.md](docs/progress/W1-overnight.md)。
+結果は台帳 [docs/progress/WEB_W1-W4.md](docs/progress/WEB_W1-W4.md)（W1/W2 の夜間作業は [W1-overnight.md](docs/progress/W1-overnight.md)）。
 
 ## ライセンス・データ
 

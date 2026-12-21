@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 !.env.production.example
+!.env.webconsole.example
 __pycache__/
 .pytest_cache/
 *.py[cod]
