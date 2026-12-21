@@ -86,7 +86,7 @@ networks:
 1. **現行の記録**：現行の SHA（`git rev-parse HEAD`）、`.env.production` の複製（権限 600、VM 外にも暗号化して保管）、`docker compose ... images` の出力を控える。
 2. **バックアップ**：`scripts/ops/romlogger_backup.sh`（age 暗号化必須）で DB の世代を作り、`pg_restore --list` が通ることを確認。MCP の永続ストア（ボリューム `romlogger-prod_product_mcp_store`）も退避する：
    `docker run --rm -v romlogger-prod_product_mcp_store:/d:ro -v <退避先>:/o alpine tar czf /o/mcp_store_<UTC>.tgz -C /d .`（OAuth クライアント登録・付与を含む。共有しない）
-3. **コードの更新**：配備用 clone を新 SHA に更新（`umask 022`）。`.env.webconsole.example` の内容を `.env.production` に追記して値を設定する。管理を使わない間は `WEB_ADMIN_API_URL` と `ROMLOGGER_ADMIN_DB_PASSWORD` を空のまま（`romlogger_admin` は作られない）。管理を使うなら `ROMLOGGER_ADMIN_INTERNAL_TOKEN` と `ROMLOGGER_ADMIN_WEB_ASSERTION_KEY`（別々の乱数、各 32 バイト以上）を設定する。旧 `ROMLOGGER_ADMIN_ACCESS_*`・`ROMLOGGER_ADMIN_OWNER_EMAILS` は読まれないので削除する。
+3. **コードの更新**：配備用 clone を新 SHA に更新（`umask 022`）。`.env.webconsole.example` の内容を `.env.production` に追記して値を設定する。管理を使わない間は `WEB_ADMIN_API_URL` と `ROMLOGGER_ADMIN_DB_PASSWORD` を空のまま（`romlogger_admin` は作られない）。管理を使うなら `WEB_ADMIN_API_URL=http://admin-api:8095`（必須。空のままだと管理機能は無効で起動する）、`ROMLOGGER_ADMIN_INTERNAL_TOKEN` と `ROMLOGGER_ADMIN_WEB_ASSERTION_KEY`（別々の乱数、各 32 バイト以上）を設定する。旧 `ROMLOGGER_ADMIN_ACCESS_*`・`ROMLOGGER_ADMIN_OWNER_EMAILS` は読まれないので削除する。
 4. **新イメージの事前 build**（稼働中のコンテナには影響しない）：`$C --profile ops --profile admin build`。失敗したらここで中止（何も変わっていない）。
 
 ### 6.3 更新窓（数分、取り込みと MCP が止まる）

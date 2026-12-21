@@ -88,7 +88,9 @@ ROMLOGGER_WEB_DB_PASSWORD=$(rnd 24)
 ROMLOGGER_ADMIN_DB_PASSWORD=$(rnd 24)
 ROMLOGGER_ADMIN_INTERNAL_TOKEN=$(rnd 32)
 ROMLOGGER_ADMIN_WEB_ASSERTION_KEY=$(rnd 48)
+WEB_ADMIN_API_URL=http://admin-api:8095
 EOF
+grep -q "^WEB_ADMIN_API_URL=" "$ENVF" || echo "WEB_ADMIN_API_URL=http://admin-api:8095" >> "$ENVF"   # reused env files too
 # Lab-only: loopback test ports; plain-HTTP loopback cookie for the new Web.
 cat > "$OVR" <<EOF
 services:
@@ -175,9 +177,10 @@ init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
 echo "== 6. web restart and auth store backup"
 "${CNEW[@]}" restart web >/dev/null 2>&1; wait_web
 [ "$(code -b "$JAR" "$WEB/api/vehicles")" = 200 ] && ok "session survives a web restart" || ng "session lost on restart"
-"${CNEW[@]}" exec -T web python -m romlogger_web.auth.cli backup --out /data/auth-backup.sqlite3 >/dev/null 2>&1 \
-  && "${CNEW[@]}" exec -T -e WEB_AUTH_DB_PATH=/data/auth-backup.sqlite3 web python -m romlogger_web.auth.cli status 2>/dev/null | grep -q 'user upg-owner: role=owner' \
-  && ok "CLI backup is a usable auth store" || ng "backup"
+# No `| grep -q` here: with pipefail an early grep exit can SIGPIPE the writer (Lab finding).
+bk_status="$("${CNEW[@]}" exec -T web python -m romlogger_web.auth.cli backup --out /data/auth-backup.sqlite3 >/dev/null 2>&1 \
+  && "${CNEW[@]}" exec -T -e WEB_AUTH_DB_PATH=/data/auth-backup.sqlite3 web python -m romlogger_web.auth.cli status 2>/dev/null || true)"
+case "$bk_status" in *"user upg-owner: role=owner"*) ok "CLI backup is a usable auth store" ;; *) ng "backup" ;; esac
 "${CNEW[@]}" exec -T web rm -f /data/auth-backup.sqlite3 >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- 7. web-only rollback and forward
