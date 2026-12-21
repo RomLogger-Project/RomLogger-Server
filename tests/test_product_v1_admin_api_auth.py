@@ -84,3 +84,8 @@ def test_jwks_url_must_be_https(monkeypatch, tmp_path):
     monkeypatch.setenv("ROMLOGGER_ADMIN_ACCESS_JWKS_URL", "http://example.invalid/certs")
     with pytest.raises(ConfigError):
         AdminSettings.from_env().validate()
+
+
+def test_healthz_requires_internal_token_only(client):
+    assert client.get("/healthz", headers=headers(None)).json() == {"status": "ok"}
+    assert client.get("/healthz", headers=headers(None, internal=None)).status_code == 401

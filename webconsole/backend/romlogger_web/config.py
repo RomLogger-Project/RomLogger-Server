@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Alembic heads of zawa356/RomRaiderServer whose read contract was verified.
-KNOWN_SCHEMA_VERSIONS = ("0008_device_enrollment",)
+KNOWN_SCHEMA_VERSIONS = ("0008_device_enrollment", "0009_admin_audit")  # 0009: W3-A admin audit (not readable by web)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:
@@ -60,6 +60,10 @@ class Settings:
     access_team_domain: str = ""
     access_aud: str = ""
     static_dir: str | None = None
+    # Management API (W3/W4): internal URL of product_v1.admin_api; empty = management off.
+    admin_api_url: str = ""
+    admin_internal_token: str = ""
+    admin_timeout_s: float = 10.0
     extra: dict = field(default_factory=dict)
 
     @property
@@ -99,4 +103,17 @@ def load() -> Settings:
         access_team_domain=team.rstrip("/"),
         access_aud=aud,
         static_dir=os.environ.get("WEB_STATIC_DIR") or None,
+        **_admin_env(),
     )
+
+
+def _admin_env() -> dict:
+    url = os.environ.get("WEB_ADMIN_API_URL", "").strip().rstrip("/")
+    token = os.environ.get("WEB_ADMIN_INTERNAL_TOKEN", "")
+    if not url:
+        return {}
+    if not url.startswith(("http://", "https://")):
+        raise ValueError("WEB_ADMIN_API_URL must be an http(s) URL on the internal network")
+    if len(token.encode()) < 32:
+        raise ValueError("WEB_ADMIN_INTERNAL_TOKEN (>= 32 bytes) is required with WEB_ADMIN_API_URL")
+    return {"admin_api_url": url, "admin_internal_token": token}

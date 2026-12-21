@@ -5,12 +5,14 @@ Routers register themselves in ROUTERS (one line each). Every router must depend
 """
 from __future__ import annotations
 
+import hmac
+
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from ..principal import Principal
-from .auth import AdminSettings, Verifier, require_owner, subject_hint
-from .errors import AdminHTTPError
+from .auth import CLIENT_HEADER, AdminSettings, Verifier, require_owner, subject_hint
+from .errors import AdminHTTPError, unauthorized
 
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -41,6 +43,13 @@ def create_app(settings: AdminSettings | None = None) -> FastAPI:
     @app.exception_handler(AdminHTTPError)
     async def admin_error(_request: Request, exc: AdminHTTPError):
         return _err(exc.status, exc.code, exc.message)
+
+    @app.get("/healthz", include_in_schema=False)
+    def healthz(request: Request):
+        """Liveness for the Web Console probe: internal client token only, no user data."""
+        if not hmac.compare_digest(request.headers.get(CLIENT_HEADER, "").encode(), s.internal_token.encode()):
+            raise unauthorized()
+        return {"status": "ok"}
 
     @app.get("/admin/v1/me")
     def me(p: Principal = Depends(require_owner)):

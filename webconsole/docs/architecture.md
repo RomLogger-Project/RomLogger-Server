@@ -1,4 +1,4 @@
-# アーキテクチャ（W1、2026-12-20）
+# アーキテクチャ（W1 2026-12-20、モジュール構成 2026-12-21）
 
 ## 1. 全体
 
@@ -22,12 +22,24 @@ Cloudflare Tunnel ─▶ web コンテナ（1個, 127.0.0.1 のみ bind）
 
 | ファイル | 責務 |
 | --- | --- |
-| `config.py` | 環境変数（`WEB_*`）の読み込みと範囲検査。上限値の既定 |
+| `config.py` | 環境変数（`WEB_*`）の読み込みと範囲検査。上限値の既定。管理 API の URL・内部トークン |
 | `db.py` | 接続プール、読み取り専用トランザクション、psycopg 例外を固定文言へ変換（DB の生メッセージを返さない） |
 | `contract.py` | 読み取り契約の実行時検査。必要列が読めない・書込権限がある・秘密列や対象外表が読める・schema 版が未検証、のいずれでも全データ API を 503 で停止（fail closed）。結果は成功 60 秒・失敗 10 秒キャッシュ |
-| `queries.py` | SQL をすべて集約（固定 SQL＋パラメーター束縛のみ）。集計・間引き・GNSS 区間化・距離推定 |
-| `app.py` | ルーティング、入力検証（UUID、日付、パラメーター ID の文字種、件数・期間上限）、CSV ストリーム、SPA 配信、セキュリティヘッダー（CSP、no-store、nosniff、frame-ancestors none） |
+| `queries/` | 機能別の SQL（固定 SQL＋パラメーター束縛のみ）。`common`（実測/合成、gap/event の区分）・`catalog`・`overview`・`logs`・`series`・`trips`・`export`。`queries/__init__.py` が再公開するので route からは `from . import queries as q` |
+| `routes/` | 機能別の読み取り API。各モジュールは `register(app, ctx)` を持つ（`catalog`・`logs`・`analysis`・`trips`・`export`） |
+| `http.py` | 入力検証（UUID、日付、パラメーター ID の文字種、件数・期間上限）、表示 TZ の暦日範囲、CSV セルの無害化、route 共通の `Ctx` |
+| `admin_client.py` | 管理機能の転送（`/api/admin/*` → 管理 API `/admin/v1/*`）。GET/POST と許可したパス形だけ、CSRF 検査、JWT と内部トークンだけ転送。未設定なら無効 |
+| `app.py` | アプリ組み立て（ミドルウェア、セキュリティヘッダー、`/api/status`、route 登録、SPA 配信） |
 | `access.py` | 任意の Cloudflare Access JWT 再検証（RS256、aud、iss、exp）。設定時は全パスで必須 |
+
+依存の向き：`routes → http, queries → common`。route は SQL を持たず、queries は HTTP を知りません。Server 本体（`product_v1`）は import しません。
+
+### 読み取り機能の追加手順
+
+1. `queries/<name>.py` に SQL と整形を書き、`queries/__init__.py` に再公開を 1 行追加。
+2. `routes/<name>.py` に `register(app, c)` を書き、`app.py` の `ROUTES` に追加。
+3. 新しい表・列を読むなら `contract/romlogger_web_role.sql` と `contract.py` の必要列を同時に更新（契約外は fail closed）。
+4. `tests/` に単体試験と（DB が要るなら）`test_api.py` 形式の試験を追加。
 
 ### 主要な判断
 
@@ -46,13 +58,24 @@ Cloudflare Tunnel ─▶ web コンテナ（1個, 127.0.0.1 のみ bind）
 
 | 場所 | 内容 |
 | --- | --- |
-| `lib/api.ts` | 型付き API クライアント（レスポンス型は API と一致） |
-| `lib/store.ts` | 車両・表示区分・テーマ・地図タイル同意・レイアウトの UI 状態（localStorage に UI 選択だけ保存） |
-| `lib/time.ts` | 表示 TZ での日時整形（`Intl.DateTimeFormat`）、カレンダー格子 |
-| `lib/presets.ts` | 解析プリセット。ID 第一候補＋ロガーが報告した名称で解決し、見つからなければ「未取得」 |
-| `lib/b/*` | ECharts のモジュール登録、系列設定の組み立て（純関数）、GNSS 補助 |
-| `pages/*` | 6 画面＋run 詳細 |
-| `components/a/*`, `components/b/*` | run 表、パラメーター表、系列グラフ、速度グラフ、地図 |
+| `app/` | シェル（`App.vue`：ナビ・車両選択・実測/合成切替・テーマ）、`router.ts`、`features.ts`（機能の登録一覧）、`feature.ts`（`FeatureDef` 型）、`nav.ts`、`vuetify.ts` |
+| `shared/` | 機能をまたぐものだけ：読み取り API クライアントと型（`api.ts`）、管理 API クライアント（`adminClient.ts`）、UI 状態（`store.ts`）、時刻（`time.ts`・`datetime.ts`）、アイコン、ECharts 登録（`charts/`）、共通部品（`components/`：区分チップ、状態表示、run 表、パラメーター表） |
+| `features/dashboard` | 概況 |
+| `features/logs` | ログカレンダー、run 詳細 |
+| `features/analysis` | 解析（系列グラフ、プリセット） |
+| `features/trips` | 走行履歴（地図、速度グラフ、GNSS 補助） |
+| `features/export` | CSV エクスポート |
+| `features/info` | 情報・設定 |
+| `features/vehicles`・`features/plans` | 管理機能（W3・W4）。`requiresAdmin: true` |
+
+依存の向き：`features → shared`、`app → features`。機能どうしは import しません（共有が必要になったら `shared/` へ移す）。
+
+### 画面（機能）の追加手順
+
+1. `features/<id>/` を作り、画面・部品・Composable・型・テストをその中に置く。
+2. `features/<id>/index.ts` で `FeatureDef`（`id`、`nav`、`routes`、管理機能なら `requiresAdmin: true`）を default export。
+3. `app/features.ts` の `FEATURES` に 1 行追加。メニュー・ルーターは自動で反映され、管理機能は `/api/status` の `admin` が `ok` のときだけメニューに出ます。
+4. 管理 API は `shared/adminClient.ts` の `adminGet`/`adminPost` を使う（CSRF ヘッダー・タイムアウト・エラー型は共通）。
 
 - UI キットは Vuetify 4（MIT）。PrimeVue は 5.x で非 OSS ライセンスに移行したため不採用（[research/library_comparison.md](research/library_comparison.md)）。
 - アイコンは `@mdi/js` の SVG を同梱。外部 CDN・フォント・解析サービスなし。
@@ -66,4 +89,4 @@ Cloudflare Tunnel ─▶ web コンテナ（1個, 127.0.0.1 のみ bind）
 
 ## 5. 将来の管理機能（W3/W4）との境界
 
-[admin-boundary.md](admin-boundary.md) を参照。Web から DB へは書き込みません。
+[admin-boundary.md](admin-boundary.md) と [共有契約](../../docs/interfaces/web_w1_w4_shared_contracts.md) を参照。Web から DB へは書き込みません。管理操作は Web backend の `/api/admin/*` から内部の管理 API（`product_v1/admin_api`、専用 DB ロール `romlogger_admin`）へ転送し、認証（Access JWT＋オーナー許可リスト）・業務ルール・監査は Server 側で行います。管理 API が無効・停止中でも閲覧機能はそのまま動きます。

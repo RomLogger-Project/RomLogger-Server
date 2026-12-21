@@ -1,0 +1,16 @@
+import type { RouteRecordRaw } from 'vue-router'
+import type { IconName } from '@/shared/icons'
+
+/**
+ * One feature module = one folder under src/features/<id>/ with an index.ts that
+ * exports a FeatureDef. To add a screen: create the folder, export the def, and add it
+ * to FEATURES in src/app/features.ts (nothing else in the shell changes).
+ */
+export interface FeatureDef {
+  id: string
+  /** menu entry (omit for features reached only by links) */
+  nav?: { to: string; title: string; icon: IconName; order: number; exact?: boolean }
+  routes: RouteRecordRaw[]
+  /** management features: shown only when /api/status reports admin === 'ok' */
+  requiresAdmin?: boolean
+}
