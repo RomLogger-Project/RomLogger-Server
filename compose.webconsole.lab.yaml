@@ -63,7 +63,7 @@ services:
     image: romlogger-web:w5lab
     entrypoint: ["python", "tools/synthdb.py", "seed-existing",
                  "--admin-url", "postgresql://romlogger:${LAB_OWNER_PASSWORD}@db:5432/rlweb_w5lab",
-                 "--confirm-isolated", "rlweb_w5lab"]
+                 "--confirm-isolated", "rlweb_w5lab", "--bulk-hours", "${LAB_BULK_HOURS:-0}"]
     depends_on: { db-setup: { condition: service_completed_successfully } }
     restart: "no"
 

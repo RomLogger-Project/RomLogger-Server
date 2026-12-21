@@ -349,7 +349,7 @@ def drop(admin_url: str, name: str) -> None:
         db.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name)))
 
 
-def seed_existing(owner_url: str, confirm: str) -> dict:
+def seed_existing(owner_url: str, confirm: str, bulk_hours: float = 0.0) -> dict:
     """Seed the fictional scenario into an EMPTY, already-migrated database of an
     isolated Lab cluster (W5: same DB as api-v1 / admin API). Refuses unless the
     database has no vehicles yet and --confirm-isolated names that database."""
@@ -359,7 +359,7 @@ def seed_existing(owner_url: str, confirm: str) -> dict:
             sys.exit("refusing: --confirm-isolated must name the target database (isolated Lab only)")
         if db.execute("SELECT count(*) FROM v1_vehicles").fetchone()[0]:
             sys.exit("refusing: target database already has vehicles (never mix with other data)")
-    return seed(owner_url)
+    return seed(owner_url, bulk_hours)
 
 
 def main() -> None:
@@ -373,7 +373,7 @@ def main() -> None:
     ap.add_argument("--history-days", type=int, default=0, help="add one 1 h drive per day (performance)")
     a = ap.parse_args()
     if a.action == "seed-existing":
-        print(json.dumps(seed_existing(a.admin_url, a.confirm_isolated)))
+        print(json.dumps(seed_existing(a.admin_url, a.confirm_isolated, a.bulk_hours)))
     elif not a.db:
         sys.exit("--db is required")
     elif a.action == "create":

@@ -8,6 +8,8 @@
 # -> admin API stopped: viewer keeps working -> log scan for secrets -> down -v.
 # Touches only the compose project "rl-web-w5-lab". No sudo, no host config, no prune.
 # Results: ./.lab/w5/result.json (no secrets). Exit code non-zero on any FAIL.
+# LAB_BULK_HOURS=1: also seed a 1 h high-rate run and time its CSV export (W2-B re-measure,
+# 3x plain + 3x gzip, peak container memory) into ./.lab/w5/csv_bench.txt.
 set -eu
 cd "$(dirname "$0")/../.."
 KEEP=${1:-}
@@ -57,6 +59,24 @@ chk lab.admin.port_not_published "$(code --max-time 3 http://127.0.0.1:8095/heal
 echo "== W3/W4 flow"
 if $P --profile flow run --rm --no-deps flow > "$DIR/flow.json"; then echo "PASS lab.flow"; else echo "FAIL lab.flow"; FAIL=1; fi
 python3 -c "import json;d=json.load(open('$DIR/flow.json'));print('flow passed=%s failed=%s' % (d['passed'], d['failed']))" || true
+
+if [ "${LAB_BULK_HOURS:-0}" != "0" ]; then
+  echo "== CSV bench (bulk ${LAB_BULK_HOURS} h)"
+  VA=a8789c54-fdda-50ae-9ee3-1ac89203dbaa   # fictional vehicle_a of synthdb (fixed uuid5)
+  RID=$($P exec -T db psql -U romlogger -d rlweb_w5lab -qAt -c "SELECT r.run_id FROM v1_records r WHERE r.vehicle_id='$VA' GROUP BY r.run_id ORDER BY count(*) DESC LIMIT 1")
+  U="$B/api/vehicles/$VA/export.csv?data=real&run_id=$RID&include_markers=true"
+  curl -s "$B/api/vehicles/$VA/export/estimate?data=real&run_id=$RID&include_markers=true" > "$DIR/csv_estimate.json"
+  : > "$DIR/csv_bench.txt"; : > "$DIR/csv_mem.txt"
+  ( while :; do docker stats --no-stream --format '{{.MemUsage}}' rl-web-w5-lab-web-1 >> "$DIR/csv_mem.txt" 2>/dev/null; sleep 1; done ) & MEMPID=$!
+  for enc in plain gzip; do for i in 1 2 3; do
+    H=""; [ $enc = gzip ] && H="Accept-Encoding: gzip"
+    curl -s -o /dev/null -H "${H:-X-Bench: 1}" -w "$enc total=%{time_total}s ttfb=%{time_starttransfer}s bytes=%{size_download} http=%{http_code}\n" "$U" >> "$DIR/csv_bench.txt"
+  done; done
+  kill $MEMPID 2>/dev/null || true
+  cat "$DIR/csv_bench.txt"; echo "estimate: $(cat "$DIR/csv_estimate.json")"
+  echo "peak web memory: $(sed 's| /.*||' "$DIR/csv_mem.txt" | sort -h | tail -1)"
+  grep -q "http=200" "$DIR/csv_bench.txt" && echo "PASS csv.bench" || { echo "FAIL csv.bench"; FAIL=1; }
+fi
 
 echo "== admin API stopped"
 $P stop admin-api >/dev/null
