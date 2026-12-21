@@ -1,0 +1,50 @@
+<script setup lang="ts">
+import type { AdminDevice } from '../api'
+import { DEVICE_STATE, shortId } from '../rules'
+import { fmtAge, fmtDateTime } from '@/shared/time'
+import { store } from '@/shared/store'
+
+defineProps<{ devices: AdminDevice[]; showVehicle?: boolean }>()
+defineEmits<{ revoke: [device: AdminDevice] }>()
+</script>
+
+<template>
+  <v-table density="comfortable" data-test="devices-table">
+    <thead class="text-no-wrap">
+      <tr>
+        <th>端末 ID</th>
+        <th v-if="showVehicle">車両</th>
+        <th>状態</th>
+        <th>登録</th>
+        <th>最終状態受信</th>
+        <th>最終走行</th>
+        <th>計画配送</th>
+        <th />
+      </tr>
+    </thead>
+    <tbody>
+      <tr v-for="d in devices" :key="d.device_id" :data-test="'device-row-' + d.device_id" :data-state="d.state">
+        <td class="mono" :title="d.device_id">{{ shortId(d.device_id) }}</td>
+        <td v-if="showVehicle"><router-link :to="'/vehicles/' + d.vehicle_id">{{ d.vehicle_display_name }}</router-link></td>
+        <td>
+          <v-chip size="small" label variant="tonal" :color="DEVICE_STATE[d.state].color">{{ DEVICE_STATE[d.state].label }}</v-chip>
+          <div v-if="d.revoked_at" class="text-caption text-medium-emphasis">{{ fmtDateTime(d.revoked_at, store.displayTz, false) }}</div>
+        </td>
+        <td class="text-no-wrap">{{ fmtDateTime(d.created_at, store.displayTz, false) }}</td>
+        <td class="text-no-wrap">
+          <template v-if="d.last_status_at">{{ fmtDateTime(d.last_status_at, store.displayTz, false) }}<div class="text-caption text-medium-emphasis">{{ fmtAge(d.last_status_at) }}</div></template>
+          <span v-else class="text-medium-emphasis">未受信</span>
+        </td>
+        <td class="text-no-wrap">
+          <template v-if="d.last_run_at">{{ fmtDateTime(d.last_run_at, store.displayTz, false) }}</template>
+          <span v-else class="text-medium-emphasis">なし</span>
+        </td>
+        <td>{{ d.plan_delivery === 'simulated' ? '模擬' : '無効' }}</td>
+        <td class="text-right">
+          <v-btn v-if="d.state === 'active'" size="small" color="error" variant="text" :data-test="'device-revoke-' + d.device_id"
+                 @click="$emit('revoke', d)">失効</v-btn>
+        </td>
+      </tr>
+    </tbody>
+  </v-table>
+</template>
