@@ -134,6 +134,9 @@ class CommandClaimRequest(StrictModel):
     device_id: UUID
     vehicle_id: UUID
     current_plan_revision_id: UUID | None = None
+    # #146 optional: the measurement plan the device has ACTUALLY applied.
+    # Absent (legacy) != explicit null (no plan applied); see commands.claim.
+    applied_plan_revision_id: UUID | None = None
     client_state_revision: str = Field(min_length=1,max_length=128)
 
 
@@ -146,6 +149,9 @@ class CommandReportRequest(StrictModel):
     state: Literal["received","rejected","applying","applied_unverified",
                    "verified","failed","expired","cancelled","unknown"]
     observed_profile_revision_id: UUID | None = None
+    # #145 optional: one registered profile revision per sensor_kind (ECU/GNSS/IMU).
+    observed_profile_revision_ids: list[UUID] | None = Field(default=None,min_length=1,
+                                                             max_length=3)
     result_reason: str | None = Field(default=None,max_length=1024)
     reported_at: datetime
 
@@ -435,7 +441,9 @@ def agent_reconcile(request: ReconcileRequest, device=Depends(require_device)):
 
 @app.post("/api/agent/v1/commands/claim")
 def agent_claim(request: CommandClaimRequest, device=Depends(require_device)):
-    return commands.claim(device,request.model_dump(mode="json",exclude_none=True))
+    # exclude_unset (not exclude_none): an explicit null applied_plan_revision_id
+    # must stay distinguishable from a legacy client that never sends the key.
+    return commands.claim(device,request.model_dump(mode="json",exclude_unset=True))
 
 
 @app.post("/api/agent/v1/commands/{command_id}/report")

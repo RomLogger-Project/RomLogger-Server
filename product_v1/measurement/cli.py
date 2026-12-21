@@ -11,9 +11,16 @@ Examples (synthetic environments only):
       --device-id D
   python -m product_v1.measurement.cli --operator alice reject|revoke --plan-revision-id P
   python -m product_v1.measurement.cli --operator alice simulated-device --device-id D --on
+  python -m product_v1.measurement.cli --operator alice resolve-unknown --command-id C \
+      --as failed|cancelled --reason "checked on device: plan not applied" --device-state-checked
 
 ``approve`` requires the operator to restate the plan content hash prefix shown
 by ``show``; there is no automatic or AI-driven approval path. Output is JSON.
+
+``resolve-unknown`` (M3 #144) closes an UNKNOWN command - or an EXPIRED one the
+device left in received/applying/applied_unverified - as failed/cancelled only
+after the operator checked the device's actual state; it never marks success and
+never re-delivers. Do not put secrets, tokens or locations in ``--reason``.
 """
 import argparse
 import json
@@ -41,6 +48,15 @@ def _vehicle_of_device(device_id):
                          (device_id,)).fetchone()
     if row is None:
         raise PlanError("not_found", "Device not found")
+    return row["vehicle_id"]
+
+
+def _vehicle_of_command(command_id):
+    with store.connect() as db:
+        row = db.execute("SELECT vehicle_id FROM v1_command_requests WHERE command_id=%s",
+                         (command_id,)).fetchone()
+    if row is None:
+        raise PlanError("not_found", "Command not found")
     return row["vehicle_id"]
 
 
@@ -93,6 +109,14 @@ def build_parser():
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--on", action="store_true")
     g.add_argument("--off", action="store_true")
+    p = sub.add_parser("resolve-unknown",
+                       help="Close an UNKNOWN or expired stalled command after checking the device")
+    p.add_argument("--command-id", type=UUID, required=True)
+    p.add_argument("--as", dest="resolved_status", choices=("failed", "cancelled"),
+                   required=True)
+    p.add_argument("--reason", required=True, help="What was checked on the device (1-500)")
+    p.add_argument("--device-state-checked", action="store_true",
+                   help="Required: the device's actual state was checked by a person")
     return ap
 
 
@@ -113,6 +137,11 @@ def run(argv=None) -> dict:
         vid = _vehicle_of_device(args.device_id)
         return approval.set_device_delivery_mode(
             _principal(op, {"admin"}, vid), args.device_id, bool(args.on))
+    if c == "resolve-unknown":
+        vid = _vehicle_of_command(args.command_id)
+        return approval.resolve_unknown_command(
+            _principal(op, {"approver"}, vid), args.command_id, args.resolved_status,
+            args.reason, bool(args.device_state_checked))
     vid = _vehicle_of_plan(args.plan_revision_id)
     who = _principal(op, {"approver"}, vid)
     if c in ("show", "status"):

@@ -58,19 +58,45 @@ def lease_plan(db, command_row):
     }
 
 
+def observed_profiles(body) -> list[str]:
+    """Union of the single (legacy) and multi-revision (#145) observed profile keys,
+    single first, without duplicates."""
+    out = []
+    for value in [body.get("observed_profile_revision_id")] + list(
+            body.get("observed_profile_revision_ids") or []):
+        if value and value not in out:
+            out.append(value)
+    return out
+
+
 def report_problem(db, device, command, body):
     """Extra checks for an apply report. Returns (status, code, message) or None."""
     if command["action"] != ACTION:
         return None
     if body["state"] in ("applied_unverified", "verified"):
-        observed = body.get("observed_profile_revision_id")
-        if not observed:
+        single = body.get("observed_profile_revision_id")
+        many = body.get("observed_profile_revision_ids")
+        if not single and not many:
             return (422, "OBSERVED_PROFILE_REQUIRED",
                     "Applied measurement plan report must name the observed profile")
-        known = db.execute("""SELECT 1 FROM v1_profile_revisions
-            WHERE profile_revision_id=%s AND device_id=%s""",
-                           (observed, device["device_id"])).fetchone()
-        if not known:
+        if many is not None:
+            if len(set(many)) != len(many):
+                return (422, "OBSERVED_PROFILE_SENSOR_DUPLICATE",
+                        "Observed profile revisions must not repeat")
+            if single and single not in many:
+                return (422, "OBSERVED_PROFILE_MISMATCH",
+                        "observed_profile_revision_id must be one of observed_profile_revision_ids")
+        ids = observed_profiles(body)
+        rows = db.execute("""SELECT profile_revision_id,
+                COALESCE(payload->>'sensor_kind','ecu') AS sensor_kind
+            FROM v1_profile_revisions
+            WHERE profile_revision_id=ANY(%s::uuid[]) AND device_id=%s AND vehicle_id=%s""",
+                          (ids, device["device_id"], device["vehicle_id"])).fetchall()
+        if len(rows) != len(ids):
             return (422, "UNKNOWN_PROFILE_REVISION",
                     "Observed profile revision is not registered for this device")
+        kinds = [r["sensor_kind"] for r in rows]
+        if len(set(kinds)) != len(kinds):
+            return (422, "OBSERVED_PROFILE_SENSOR_DUPLICATE",
+                    "At most one observed profile revision per sensor_kind")
     return None

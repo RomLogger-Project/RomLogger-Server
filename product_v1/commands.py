@@ -77,6 +77,14 @@ def claim(device, body):
         if plan_delivery.plan_delivery_enabled(db, device["device_id"]):
             actions += list(SIMULATED_ONLY_ACTIONS)
         current_plan = body.get("current_plan_revision_id")
+        # #146: the apply duplicate check uses the plan the device reports as
+        # actually applied, when it sends that key (null = none applied). Legacy
+        # clients (key absent) keep using current_plan_revision_id. Non-apply
+        # actions are ALWAYS matched against current_plan_revision_id (the
+        # approved scope). The value only suppresses re-delivery; it is never
+        # evidence of application or quality.
+        applied_plan = (body.get("applied_plan_revision_id")
+                        if "applied_plan_revision_id" in body else current_plan)
         last = db.execute("""
             SELECT client_state_revision,payload FROM v1_reconciliations
             WHERE device_id=%s ORDER BY reconcile_id DESC LIMIT 1
@@ -175,7 +183,7 @@ def claim(device, body):
               )
             ORDER BY c.issued_at,c.command_id LIMIT 1 FOR UPDATE OF c
         """, (device["device_id"],device["vehicle_id"],
-              actions,current_plan,current_plan)).fetchone()
+              actions,current_plan,applied_plan)).fetchone()
         if not row:
             return _none()
         lease = db.execute("""

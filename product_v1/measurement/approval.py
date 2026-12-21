@@ -262,3 +262,67 @@ def show_plan(principal: Principal, plan_revision_id) -> dict:
 
 __all__ = ["approve_plan", "reject_plan", "revoke_approval", "issue_apply_command",
            "set_device_delivery_mode", "show_plan"]
+
+
+RESOLVABLE = ("failed", "cancelled")
+# unknown: always. In-progress states only once the command has EXPIRED, i.e. the
+# device went silent mid-application (#147 review P1). A command that is still
+# within its validity window is never touched, so a normally progressing apply is
+# neither closed nor re-delivered.
+STALLED = ("received", "applying", "applied_unverified")
+REASON_MAX = 500
+
+
+def resolve_unknown_command(principal: Principal, command_id, resolved_status: str,
+                            reason: str, device_state_checked: bool) -> dict:
+    """Close an UNKNOWN (or expired, silently stalled) command as failed/cancelled
+    after the operator checked the device.
+
+    M3 #144 / #147 review P1. ``unknown`` can always be resolved; ``received`` /
+    ``applying`` / ``applied_unverified`` only after the command's ``expires_at``
+    (the device stopped reporting). Never marks success, never re-issues or
+    replays anything.
+    Serialized with device reports by the same vehicle row lock, so a late device
+    report either lands first (the command is no longer unknown -> conflict here)
+    or after (terminal state -> a report of a DIFFERENT state gets
+    COMMAND_STATE_CONFLICT; one repeating the same terminal state is only kept
+    as an audit report and changes nothing).
+    """
+    _actor(principal, "approver", None)   # role first: no existence oracle
+    cid = _uuid(command_id, "command_id")
+    if resolved_status not in RESOLVABLE:
+        raise PlanError("invalid_argument", "Resolution must be failed or cancelled",
+                        {"field": "resolved_status", "allowed": list(RESOLVABLE)})
+    if device_state_checked is not True:
+        raise PlanError("invalid_argument",
+                        "Confirm that the device's actual state was checked",
+                        {"field": "device_state_checked"})
+    text = " ".join(reason.split()) if isinstance(reason, str) else ""
+    if not 1 <= len(text) <= REASON_MAX or any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        raise PlanError("invalid_argument", "Reason must be 1-500 printable characters",
+                        {"field": "reason"})
+    with _connect() as db:
+        row = db.execute("SELECT vehicle_id FROM v1_command_requests WHERE command_id=%s",
+                         (cid,)).fetchone()
+        if row is None or not principal.may_access(row["vehicle_id"]):
+            raise PlanError("not_found", "Command not found")
+        vid = row["vehicle_id"]
+        actor = principal.subject[:256]
+        db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE", (vid,))
+        cmd = db.execute("""SELECT command_id,device_id,action,status,plan_revision_id,
+                   expires_at<=now() AS expired
+            FROM v1_command_requests WHERE command_id=%s FOR UPDATE""", (cid,)).fetchone()
+        previous = cmd["status"]
+        if not (previous == "unknown" or (previous in STALLED and cmd["expired"])):
+            raise PlanError("conflict", "Only an unknown command, or an expired one stalled "
+                            "in received/applying/applied_unverified, can be resolved",
+                            {"status": previous, "expired": cmd["expired"]})
+        db.execute("""INSERT INTO v1_command_resolutions
+            (command_id,vehicle_id,device_id,previous_status,resolved_status,reason,
+             device_state_checked,resolved_by) VALUES (%s,%s,%s,%s,%s,%s,true,%s)""",
+                   (cid, vid, cmd["device_id"], previous, resolved_status, text, actor))
+        db.execute("""UPDATE v1_command_requests SET status=%s,updated_at=now()
+            WHERE command_id=%s AND status=%s""", (resolved_status, cid, previous))
+    return {"command_id": str(cid), "action": cmd["action"],
+            "device_id": str(cmd["device_id"]), "previous_status": previous,
+            "status": resolved_status, "resolved_by": actor, "replayed": False}

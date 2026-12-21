@@ -443,8 +443,10 @@ def test_quality_unverifiable_when_profile_lacks_planned_items_or_other_vehicle(
     d, cid, _ = _applied(env, observed=partial)
     dev.send(partial, ["P8"], captured_at=datetime.now(UTC) + timedelta(seconds=1))
     q = quality(env, d)
-    assert q == {"state": "unverifiable", "reason": "observed_profile_lacks_planned_parameters",
-                 "missing_parameter_ids": ["P13"]}
+    assert {k: q[k] for k in ("state", "reason", "missing_parameter_ids")} == {
+        "state": "unverifiable", "reason": "observed_profile_lacks_planned_parameters",
+        "missing_parameter_ids": ["P13"]}
+    assert q["observed_profile_revision_ids"] == [partial]    # M3 #145 additive key
     # Observations of the same parameters from another vehicle never count.
     other_vehicle = uuid4()
     with store.connect() as db:
