@@ -92,5 +92,5 @@ main 向け統合 Draft PR：#131（merge しない）。
 
 | 環境 | 結果 | 内容 |
 | --- | --- | --- |
-| クラウド Docker（旧 `bf0254d` → 新 `sprint` 作業ツリー） | PASS 33/33 | 旧スタックで端末・取り込み・MCP 付与→pg_dump→新イメージ事前 build（旧は稼働継続）→stop→新 db-setup exit 0・0009・`romlogger_admin`・db_roles check→api-v1/product-mcp 再作成→データ同一（vehicles/records/values/mcp_subjects/active_devices）・旧トークン有効・取り込み ACK・MCP 401・付与維持→旧イメージは 0009 を拒否→web-role-setup・Web contract ok・admin ok・旧データ閲覧→Web だけ削除して Server 継続・ボリューム維持・ログに秘密なし |
-| Ubuntu Lab | （実行後に記入） | |
+| クラウド Docker（旧 `bf0254d` → 新 `sprint` 作業ツリー） | PASS 34/34 | 旧スタックで端末・取り込み・MCP 付与→pg_dump→新イメージ事前 build（旧は稼働継続）→stop→新 db-setup exit 0・0009・`romlogger_admin`・db_roles check→api-v1/product-mcp 再作成→データ同一（vehicles/records/values/mcp_subjects/active_devices）・旧トークン有効・取り込み ACK・MCP 401・付与維持→旧イメージは 0009 を拒否→web-role-setup・Web contract ok・admin ok・旧データ閲覧→Web だけ削除して Server 継続・ボリューム維持・ログに秘密なし |
+| Ubuntu Lab（ubuntuserver-adb、HEAD `975e7f8`、旧 `bf0254d`） | PASS 34/34（exit 0） | 同じ全段階。dump 83,412 B、データ 1/24/99/1/1 を維持。終了後にプロジェクト・ボリューム・worktree の削除を確認 |
