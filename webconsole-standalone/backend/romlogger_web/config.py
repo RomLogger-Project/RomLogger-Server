@@ -1,0 +1,102 @@
+"""Runtime settings, read once from the environment.
+
+Only ``WEB_DATABASE_URL`` is required. It must be a connection for the dedicated
+read role (``romlogger_web``); the app checks the role's privileges itself and
+refuses to serve data if the role can write or can read secrets (fail closed).
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+# Alembic heads of zawa356/RomRaiderServer whose read contract was verified.
+KNOWN_SCHEMA_VERSIONS = ("0008_device_enrollment",)
+
+
+def _int(name: str, default: int, lo: int, hi: int) -> int:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    value = int(raw)
+    if not lo <= value <= hi:
+        raise ValueError(f"{name} must be between {lo} and {hi}")
+    return value
+
+
+def _bool(name: str, default: bool) -> bool:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    if raw.lower() in ("1", "true", "yes", "on"):
+        return True
+    if raw.lower() in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"{name} must be true/false")
+
+
+@dataclass(frozen=True)
+class Settings:
+    database_url: str | None
+    display_tz: str = "Asia/Tokyo"
+    schema_versions: tuple[str, ...] = KNOWN_SCHEMA_VERSIONS
+    statement_timeout_ms: int = 5000
+    pool_max: int = 4
+    series_max_params: int = 8
+    series_max_span_hours: int = 24
+    series_max_points: int = 4000
+    series_break_seconds: int = 5
+    runs_max_days: int = 92
+    export_max_rows: int = 1_000_000
+    export_max_span_days: int = 31
+    trip_max_points: int = 200_000
+    trip_track_max_points: int = 3000
+    gnss_break_seconds: int = 10
+    gnss_max_accuracy_m: int = 50
+    gnss_max_speed_mps: int = 90
+    # Cloudflare Access JWT verification (defence in depth). Both empty = off;
+    # in production the Access application + Tunnel "Protect with Access" is
+    # the primary control (docs/ops/cloudflare-access.md).
+    access_team_domain: str = ""
+    access_aud: str = ""
+    static_dir: str | None = None
+    extra: dict = field(default_factory=dict)
+
+    @property
+    def access_enabled(self) -> bool:
+        return bool(self.access_team_domain and self.access_aud)
+
+
+def load() -> Settings:
+    tz = os.environ.get("WEB_DISPLAY_TZ", "Asia/Tokyo")
+    try:
+        ZoneInfo(tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError("WEB_DISPLAY_TZ is not a valid IANA time zone") from None
+    versions = tuple(v.strip() for v in os.environ.get(
+        "WEB_SCHEMA_VERSIONS", ",".join(KNOWN_SCHEMA_VERSIONS)).split(",") if v.strip())
+    team = os.environ.get("WEB_ACCESS_TEAM_DOMAIN", "").strip()
+    aud = os.environ.get("WEB_ACCESS_AUD", "").strip()
+    if bool(team) != bool(aud):
+        raise ValueError("WEB_ACCESS_TEAM_DOMAIN and WEB_ACCESS_AUD must be set together")
+    if team and not team.startswith("https://"):
+        raise ValueError("WEB_ACCESS_TEAM_DOMAIN must start with https://")
+    return Settings(
+        database_url=os.environ.get("WEB_DATABASE_URL") or None,
+        display_tz=tz,
+        schema_versions=versions,
+        statement_timeout_ms=_int("WEB_STATEMENT_TIMEOUT_MS", 5000, 500, 30000),
+        pool_max=_int("WEB_DB_POOL_MAX", 4, 1, 10),
+        series_max_params=_int("WEB_SERIES_MAX_PARAMS", 8, 1, 16),
+        series_max_span_hours=_int("WEB_SERIES_MAX_SPAN_HOURS", 24, 1, 168),
+        series_max_points=_int("WEB_SERIES_MAX_POINTS", 4000, 200, 20000),
+        runs_max_days=_int("WEB_RUNS_MAX_DAYS", 92, 1, 400),
+        export_max_rows=_int("WEB_EXPORT_MAX_ROWS", 1_000_000, 1000, 5_000_000),
+        export_max_span_days=_int("WEB_EXPORT_MAX_SPAN_DAYS", 31, 1, 366),
+        trip_max_points=_int("WEB_TRIP_MAX_POINTS", 200_000, 1000, 1_000_000),
+        gnss_break_seconds=_int("WEB_GNSS_BREAK_SECONDS", 10, 1, 600),
+        gnss_max_accuracy_m=_int("WEB_GNSS_MAX_ACCURACY_M", 50, 1, 1000),
+        access_team_domain=team.rstrip("/"),
+        access_aud=aud,
+        static_dir=os.environ.get("WEB_STATIC_DIR") or None,
+    )

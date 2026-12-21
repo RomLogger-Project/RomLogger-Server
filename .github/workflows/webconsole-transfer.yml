@@ -1,0 +1,84 @@
+# TEMPORARY (experiment/web-console-transfer only): CI for webconsole-standalone/.
+# Mirrors webconsole-standalone/.github/workflows/ci.yml. Remove when the code moves
+# to its own repository. Must never be merged into main.
+name: webconsole-transfer
+on:
+  push:
+    branches: ['experiment/web-console-transfer']
+    paths: ['webconsole-standalone/**', '.github/workflows/webconsole-transfer.yml']
+  pull_request:
+    paths: ['webconsole-standalone/**', '.github/workflows/webconsole-transfer.yml']
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      pg:
+        image: postgres:16
+        env: { POSTGRES_USER: ci_admin, POSTGRES_PASSWORD: ci_admin_pw, POSTGRES_DB: postgres }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci_admin" --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - run: pip install -r webconsole-standalone/backend/requirements-dev.txt
+      - run: python -m pytest -q webconsole-standalone/backend/tests
+        env:
+          WEB_TEST_PG_ADMIN_URL: postgresql://ci_admin:ci_admin_pw@127.0.0.1:5432/postgres
+          WEB_TEST_REQUIRED: '1'
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: webconsole-standalone/frontend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: webconsole-standalone/frontend/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx vite build
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    services:
+      pg:
+        image: postgres:16
+        env: { POSTGRES_USER: ci_admin, POSTGRES_PASSWORD: ci_admin_pw, POSTGRES_DB: postgres }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci_admin" --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: webconsole-standalone/frontend/package-lock.json }
+      - name: Docker image
+        run: docker build -t romlogger-web:ci webconsole-standalone
+      - name: Synthetic DB
+        run: |
+          pip install 'psycopg[binary]>=3.2,<4'
+          python webconsole-standalone/tools/synthdb.py create --admin-url postgresql://ci_admin:ci_admin_pw@127.0.0.1:5432/postgres \
+            --db rlweb_e2e --web-password-env WEB_PW
+        env: { WEB_PW: ci_web_password_0123456789 }
+      - name: Start container (loopback)
+        run: |
+          docker run -d --name web --network host --read-only --tmpfs /tmp --cap-drop ALL \
+            -e WEB_DATABASE_URL=postgresql://romlogger_web:ci_web_password_0123456789@127.0.0.1:5432/rlweb_e2e \
+            romlogger-web:ci uvicorn --factory romlogger_web.app:create_app --host 127.0.0.1 --port 8091 --no-access-log
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8091/api/status && break; sleep 1; done
+          curl -sf http://127.0.0.1:8091/api/status | grep '"ok":true'
+      - name: Playwright
+        working-directory: webconsole-standalone/frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          E2E_BASE_URL=http://127.0.0.1:8091 E2E_SHOTS_DIR=../e2e-shots npx playwright test --trace off
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: e2e-screenshots, path: webconsole-standalone/e2e-shots, if-no-files-found: ignore, retention-days: 7 }
+      - if: failure()
+        run: docker logs web

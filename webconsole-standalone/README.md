@@ -1,0 +1,67 @@
+# RomLogger Web Console
+
+RomLogger（ECU・GNSS・IMU）の蓄積データを、ブラウザから日付・run 単位で確認・解析・エクスポートする個人用の **読み取り専用** Web コンソールです。AI／MCP とは独立しています。親要件は [RomRaiderServer #126](https://github.com/zawa356/RomRaiderServer/issues/126)、作業指示は Server の `docs/instructions/2026-12-20_W1-W2_web_console_overnight.md` です。
+
+> **現在の置き場所について**：独立リポジトリ `RomLogger_WebConsole` の作成が権限で拒否されたため、指示書の手順どおり RomRaiderServer の一時ブランチ `experiment/web-console-transfer` の `webconsole-standalone/` に自己完結した形で置いています。このディレクトリだけで build・試験・起動できます。独立リポジトリへの移し方は [docs/transfer.md](docs/transfer.md)。**Server の main にはマージしません。**
+
+## 画面
+
+| 画面 | 内容 |
+| --- | --- |
+| ダッシュボード | 車両・端末、センサー別×実測/合成の最終取得・最終受信時刻と経過時間（「オンライン」とは表示しない）、件数、パラメーター一覧、直近 run |
+| ログカレンダー | 月カレンダー（実測のみ／合成のみ／両方／記録なし、GNSS有無、欠測記録）、日別・期間別の run 一覧（日跨ぎ・重複の表示）、各 run から詳細／解析／走行／CSV |
+| run 詳細 | 取得時刻と受信時刻の範囲、センサー別件数、segment、gap/event、宣言パラメーター |
+| 解析 | run または時間範囲、パラメーター検索・最大8系列、単位ごとの軸（重ね表示）／項目ごとの縦並び、時刻カーソル共有、ズーム/パン、範囲の再取得、captured_at／received_at 切替、統計（件数・欠測・最小/最大/平均）、プリセット（エンジン、ノック/燃調、走行、車両挙動、データ品質、カスタム） |
+| 走行履歴 | 日別・run別の推定距離（連続した有効GNSS区間のみ）、速度統計、地図上の軌跡（区間ごとに分割、開始=緑・終了=赤）、速度グラフと地図の時刻連動（W2） |
+| エクスポート | run／期間・項目・実測/合成を指定した long 形式 CSV（緯度経度は明示選択時のみ） |
+| 情報・設定 | DB読み取り契約の状態、上限値、テーマ、地図タイルの同意（既定 OFF）、使い方、今後の管理機能の方針 |
+
+スクリーンショット（合成データのみ）: [docs/screenshots/](docs/screenshots/)
+
+## データの扱い（重要）
+
+- 実測と合成は **混ぜません**。画面上部の「実測／合成」で表示区分を選びます。カレンダーと一覧は両方を区別して表示します。
+- 欠測は 0 や直前値で埋めません。グラフは欠測・別 run・別 segment・gap 記録で線を切ります。
+- 長い範囲のグラフは間引き表示（区間ごとの最小・最大）で、「間引き表示（原本ではありません）」と表示します。統計は原本の値から計算します。
+- IMU は端末（スマホ）座標系の生値で、重力を含みます。車両の前後G・横Gとしては扱いません。
+- 日付は表示タイムゾーン（既定 Asia/Tokyo）の暦日です。保存は UTC です。
+- 地図の背景タイルは既定で取得しません。有効にすると、表示中の地図範囲（＝位置）がタイル提供者に伝わります。
+
+## 構成
+
+FastAPI + psycopg（API と静的配信を 1 コンテナ）、Vue 3 + TypeScript + Vite、Vuetify 4、Apache ECharts 6（vue-echarts）、Leaflet 1.9。認証は Cloudflare Access に委任し、アプリ独自のログインはありません。DB は既存 PostgreSQL 16 に専用ロール `romlogger_web` の列単位 SELECT だけで接続します。詳細は [docs/architecture.md](docs/architecture.md)、DB 契約は [docs/db-read-contract.md](docs/db-read-contract.md)、API は [docs/api.md](docs/api.md)。
+
+## 起動（ローカル／Lab）
+
+隔離した合成データ環境（PostgreSQL 16 込み）:
+
+```bash
+cp lab.env.example lab.env          # パスワードを生成して記入（openssl rand -hex 16 など）
+docker compose -f compose.lab.yaml --env-file lab.env up -d --build
+docker compose -f compose.lab.yaml --env-file lab.env run --rm seed
+# → http://127.0.0.1:28091/
+docker compose -f compose.lab.yaml --env-file lab.env down -v   # このプロジェクトだけ削除
+```
+
+既存 DB に接続する場合（`romlogger_web` ロールが必要。本番 DB への作成は別承認）:
+
+```bash
+cp .env.example .env   # WEB_DATABASE_URL を設定
+docker compose up -d --build        # 127.0.0.1:8090 のみで待ち受け
+```
+
+開発: `backend/` で `pip install -r requirements-dev.txt`、`uvicorn --factory romlogger_web.app:create_app --port 8090`、`frontend/` で `npm ci && npx vite`（/api を 8090 へプロキシ）。運用・停止・設定値は [docs/ops/operations.md](docs/ops/operations.md)、Cloudflare Access の導入例は [docs/ops/cloudflare-access.md](docs/ops/cloudflare-access.md)。
+
+## 試験
+
+| 種類 | コマンド | 内容 |
+| --- | --- | --- |
+| API・DB | `WEB_TEST_PG_ADMIN_URL=postgresql://admin:pw@127.0.0.1:5432/postgres python -m pytest -q backend/tests` | 使い捨て DB（`rlweb_test_*`）に Server schema（d20e085）と合成データを作り、権限・fail closed・境界条件・CSV を検査（未設定は skip、CI は `WEB_TEST_REQUIRED=1` で失敗扱い） |
+| フロント | `cd frontend && npm run typecheck && npm test` | 型検査、時刻・プリセット・グラフ設定の単体試験 |
+| E2E | `cd frontend && E2E_BASE_URL=http://127.0.0.1:8091 npx playwright test --trace off` | 日付→run→解析→走行履歴→CSV（PC/スマホ）、外部通信なし |
+
+結果と再現手順は [docs/progress/W1-overnight.md](docs/progress/W1-overnight.md)。
+
+## ライセンス・データ
+
+リポジトリには架空データだけを置きます（実ホスト名・秘密・実位置履歴・実車 ID なし）。使用ライブラリのライセンスは [docs/research/library_comparison.md](docs/research/library_comparison.md)。本プロジェクト自体のライセンスは未定（オーナー判断）です。
