@@ -1,6 +1,8 @@
 // Client for management features (W3/W4). Calls the Web backend's /api/admin/* proxy,
 // which forwards to the internal admin API (shared contract §4). Mutations send JSON
-// and the CSRF header; the browser never talks to the admin API directly.
+// and the session's CSRF token (web_auth_v1 §4.3); the browser never talks to the admin
+// API directly. A 401 means the login session expired (-> /login?expired=1).
+import { noteResponse, postHeaders, sessionExpired } from '@/shared/auth'
 
 export class AdminError extends Error {
   constructor(public status: number, public code: string, message: string,
@@ -11,15 +13,16 @@ const TIMEOUT_MS = 15_000
 
 async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
   if (!/^[a-z0-9-]+(\/[A-Za-z0-9-]+)*(\?[^#]*)?$/.test(path)) throw new AdminError(0, 'bad_path', '不正なパスです')
+  const url = `/api/admin/${path}`
+  const postH = method === 'POST' ? postHeaders(url, body) : null
+  if (method === 'POST' && !postH) { sessionExpired(); throw new AdminError(401, 'unauthenticated', 'ログインが必要です') }
   const ctl = new AbortController()
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)
   let r: Response
   try {
-    r = await fetch(`/api/admin/${path}`, {
+    r = await fetch(url, {
       method, signal: ctl.signal, credentials: 'same-origin', cache: 'no-store',
-      headers: method === 'POST'
-        ? { Accept: 'application/json', 'Content-Type': 'application/json', 'X-RomLogger-CSRF': '1' }
-        : { Accept: 'application/json' },
+      headers: postH ?? { Accept: 'application/json' },
       body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
     })
   } catch (e) {
@@ -32,6 +35,7 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
   try { data = await r.json() } catch { /* non-JSON */ }
   if (!r.ok) {
     const err = (data as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error
+    noteResponse(r.status, url, err?.code)
     throw new AdminError(r.status, err?.code ?? 'http_error', err?.message ?? `HTTP ${r.status}`, err?.details)
   }
   return data as T

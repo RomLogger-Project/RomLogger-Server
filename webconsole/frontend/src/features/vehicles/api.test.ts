@@ -1,13 +1,17 @@
 // api.ts against the contract mock through the real shared/adminClient (fetch stubbed).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdminError } from '@/shared/adminClient'
+import { clearAuth, setSession } from '@/shared/auth'
 import { vehiclesApi } from './api'
 import { AdminMock } from './mock/adminMock'
 
 let mock: AdminMock
 let requests: { url: string; init: RequestInit }[]
 
+const CSRF = 'test-csrf-token-0123456789'
+
 beforeEach(() => {
+  setSession({ user: { id: 'u1', username: 'owner', role: 'owner' }, method: 'local', mode: 'local', expires_at: '', idle_expires_at: '', csrf_token: CSRF })
   mock = new AdminMock().seed()
   requests = []
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
@@ -17,7 +21,7 @@ beforeEach(() => {
     return new Response(JSON.stringify(r.body), { status: r.status, headers: { 'Content-Type': 'application/json' } })
   })
 })
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); clearAuth() })
 
 describe('vehiclesApi', () => {
   it('lists, creates and renames vehicles via the proxy with CSRF header on POST', async () => {
@@ -26,7 +30,7 @@ describe('vehiclesApi', () => {
     expect(v.devices).toEqual({ active: 0, revoked: 0 })
     const post = requests.at(-1)!
     expect(post.url).toBe('/api/admin/vehicles')
-    expect((post.init.headers as Record<string, string>)['X-RomLogger-CSRF']).toBe('1')
+    expect((post.init.headers as Record<string, string>)['X-RomLogger-CSRF']).toBe(CSRF)
     expect((post.init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
     expect((await vehiclesApi.renameVehicle(v.vehicle_id, '改名')).display_name).toBe('改名')
   })

@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useDisplay, useTheme } from 'vuetify'
+import { useRoute } from 'vue-router'
 import { navItems } from './nav'
-import { store } from '@/shared/store'
+import UserMenu from './UserMenu.vue'
+import { bootstrap, resetData, store } from '@/shared/store'
+import { auth, isOwner } from '@/shared/auth'
 import { icons } from '@/shared/icons'
 
 const { mdAndUp } = useDisplay()
@@ -13,11 +16,23 @@ function cycleTheme() { store.theme = store.theme === 'light' ? 'dark' : store.t
 const themeLabel = computed(() => ({ light: 'ライト', dark: 'ダーク', system: 'OS設定' })[store.theme])
 const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.display_name, value: v.vehicle_id })))
 const contractBad = computed(() => store.status && !store.status.contract.ok)
-const nav = computed(() => navItems(store.status?.admin === 'ok'))
+const nav = computed(() => navItems({ adminOk: store.status?.admin === 'ok', owner: isOwner.value }))
+const route = useRoute()
+// Data APIs are called only once a login session exists; a user change reloads them.
+watch(() => auth.session?.user.id ?? null, (id, prev) => {
+  if (prev && id !== prev) resetData()
+  if (id) void bootstrap()
+}, { immediate: true })
 </script>
 
 <template>
   <v-app>
+    <!-- login page: no navigation / app bar -->
+    <router-view v-if="route.meta.public" />
+    <div v-else-if="!auth.session" class="d-flex justify-center align-center" style="min-height: 100dvh" data-test="auth-checking">
+      <v-progress-circular indeterminate />
+    </div>
+    <template v-else>
     <v-navigation-drawer v-model="drawer" :permanent="mdAndUp" width="220">
       <div class="pa-4 text-subtitle-1 font-weight-bold">RomLogger<br><span class="text-caption">Web Console</span></div>
       <v-divider />
@@ -37,6 +52,7 @@ const nav = computed(() => navItems(store.status?.admin === 'ok'))
         <v-btn value="synthetic" size="small" :prepend-icon="icons.synthetic">合成</v-btn>
       </v-btn-toggle>
       <v-btn icon variant="text" :title="'テーマ: ' + themeLabel" aria-label="テーマ切替" @click="cycleTheme"><v-icon :icon="icons.theme" /></v-btn>
+      <UserMenu />
     </v-app-bar>
 
     <v-main>
@@ -57,6 +73,7 @@ const nav = computed(() => navItems(store.status?.admin === 'ok'))
         </div>
       </v-container>
     </v-main>
+    </template>
   </v-app>
 </template>
 

@@ -1,5 +1,8 @@
 // Typed client for the read-only Web Console API (backend/romlogger_web/app.py).
 // Types mirror the JSON exactly; keep docs/api.md in sync when changing either side.
+// Every call is same-origin with the session cookie; a 401 means the login session is
+// gone and sends the user to /login?expired=1 (shared/auth.ts). Auth endpoints: authApi.ts.
+import { noteResponse } from '@/shared/auth'
 
 export type DataClass = 'real' | 'synthetic'
 export type MarkerClass = DataClass | 'unknown'
@@ -112,6 +115,7 @@ async function get<T>(path: string, params?: Record<string, string | number | bo
   const body = await res.json().catch(() => null)
   if (!res.ok) {
     const e = (body as ApiErrorBody | null)?.error
+    noteResponse(res.status, url.pathname, e?.code)
     throw new ApiError(res.status, e?.code ?? 'http_' + res.status, e?.message ?? `エラー (${res.status})`)
   }
   return body as T
@@ -129,7 +133,7 @@ export const api = {
   series: (vid: string, p: { parameter_ids: string[]; data: DataClass; run_id?: string; from?: string; to?: string; time_basis?: 'captured' | 'received'; max_points?: number }) =>
     get<SeriesResponse>(`/api/vehicles/${vid}/series`, { ...p, parameter_ids: p.parameter_ids.join(',') }),
   trips: (vid: string, p: { date?: string; run_id?: string; data: DataClass }) => get<TripsResponse>(`/api/vehicles/${vid}/trips`, p),
-  /** Build a download URL; the browser downloads it with the same Access cookie. */
+  /** Build a download URL; the browser downloads it with the same session cookie. */
   exportUrl: (vid: string, p: { data: DataClass; run_id?: string; from_date?: string; to_date?: string; parameter_ids?: string[]; include_position?: boolean; include_markers?: boolean }) => {
     const sp = new URLSearchParams()
     sp.set('data', p.data)
