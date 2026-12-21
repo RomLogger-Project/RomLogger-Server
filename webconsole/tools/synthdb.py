@@ -10,8 +10,8 @@ Usage
       --db rlweb_dev --web-password-env WEB_DB_PASSWORD [--bulk-hours 0]
   python tools/synthdb.py drop   --admin-url ... --db rlweb_dev
 
-``create`` = CREATE DATABASE, load contract/server_schema_d20e085.sql (Server main
-d20e085, alembic 0008), apply contract/romlogger_web_role.sql, set the web role's
+``create`` = CREATE DATABASE, load contract/server_schema.sql (Server
+main d20e085 + 0009_admin_audit), apply contract/romlogger_web_role.sql, set the web role's
 password from the named environment variable, then insert the synthetic scenario.
 """
 from __future__ import annotations
@@ -32,7 +32,7 @@ import psycopg
 from psycopg import sql
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA = ROOT / "contract" / "server_schema_d20e085.sql"
+SCHEMA = ROOT / "contract" / "server_schema.sql"
 ROLE_SQL = ROOT / "contract" / "romlogger_web_role.sql"
 JST = timezone(timedelta(hours=9))
 NS = uuid.UUID("6b1f0b8e-7d4b-4c55-9b3a-2a7f3d0e0c01")   # fixture namespace (fictional)

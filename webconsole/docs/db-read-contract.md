@@ -1,7 +1,7 @@
 # DB 読み取り契約（romlogger_web）
 
 - 対象 schema：zawa356/RomRaiderServer main **d20e08572d8e20893ba53e2a975e875c1d07b07f**（alembic head `0008_device_enrollment`）
-- schema スナップショット：[`contract/server_schema_d20e085.sql`](../contract/server_schema_d20e085.sql)（`product_v1.migrate upgrade` 後に `pg_dump --schema-only --no-owner --no-privileges`。試験用の隔離 DB を作るためだけに使う）
+- schema スナップショット：[`contract/server_schema.sql`](../contract/server_schema.sql)（2026-12-21 に 0009_admin_audit で更新。`product_v1.migrate upgrade` 後に `pg_dump --schema-only --no-owner --no-privileges`。試験用の隔離 DB を作るためだけに使う）
 - ロール作成 SQL（提案・Lab 用）：[`contract/romlogger_web_role.sql`](../contract/romlogger_web_role.sql)
 - 実行時検査：`backend/romlogger_web/contract.py`（本書と同じ列表を持つ。変更時は 3 つを同時に更新）
 

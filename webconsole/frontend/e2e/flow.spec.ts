@@ -84,6 +84,6 @@ test('合成のみの日は実測表示で混ざらない', async ({ page }) => 
 
 test('情報ページは契約状態と地図タイル既定OFFを示す', async ({ page }) => {
   await page.goto('/info')
-  await expect(page.getByText('0008_device_enrollment').first()).toBeVisible()
+  await expect(page.getByText('0009_admin_audit').first()).toBeVisible()
   await expect(page.getByText(/OpenStreetMap|外部タイル/).first()).toBeVisible()
 })

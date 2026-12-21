@@ -1,5 +1,5 @@
--- Schema-only snapshot of zawa356/RomRaiderServer main d20e08572d8e20893ba53e2a975e875c1d07b07f
--- (product_v1 migrate upgrade -> 0008_device_enrollment, pg_dump --schema-only --no-owner --no-privileges, PostgreSQL 16).
+-- Schema-only snapshot of zawa356/RomRaiderServer sprint/web-console-w1-w4 (main d20e085 + 0009_admin_audit, refreshed at ecabd3a)
+-- (product_v1 migrate upgrade -> 0009_admin_audit, pg_dump --schema-only --no-owner --no-privileges, PostgreSQL 16).
 -- Used ONLY to build isolated test databases. Never apply to a production database.
 --
 -- PostgreSQL database dump
@@ -54,6 +54,26 @@ CREATE FUNCTION public.v1_plan_revision_immutable() RETURNS trigger
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
+
+--
+-- Name: v1_admin_audit; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_admin_audit (
+    audit_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    at timestamp with time zone DEFAULT now() NOT NULL,
+    subject_sha256 character(64) NOT NULL,
+    action text NOT NULL,
+    target_kind text NOT NULL,
+    target_id text,
+    result text NOT NULL,
+    CONSTRAINT v1_admin_audit_action_check CHECK ((action ~ '^[a-z_]{1,32}(\.[a-z_]{1,32}){1,2}$'::text)),
+    CONSTRAINT v1_admin_audit_result_check CHECK ((result ~ '^(ok|(denied|error):[a-z_]{1,40})$'::text)),
+    CONSTRAINT v1_admin_audit_subject_sha256_check CHECK ((subject_sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT v1_admin_audit_target_id_check CHECK (((target_id IS NULL) OR (target_id ~ '^[0-9A-Za-z-]{1,64}$'::text))),
+    CONSTRAINT v1_admin_audit_target_kind_check CHECK ((target_kind ~ '^[a-z_]{1,32}$'::text))
+);
+
 
 --
 -- Name: v1_alembic_version; Type: TABLE; Schema: public; Owner: -
@@ -504,6 +524,14 @@ ALTER TABLE ONLY public.v1_reconciliations ALTER COLUMN reconcile_id SET DEFAULT
 
 
 --
+-- Name: v1_admin_audit v1_admin_audit_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_admin_audit
+    ADD CONSTRAINT v1_admin_audit_pkey PRIMARY KEY (audit_id);
+
+
+--
 -- Name: v1_alembic_version v1_alembic_version_pkc; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -801,6 +829,13 @@ CREATE UNIQUE INDEX uq_v1_task_active_vehicle ON public.v1_tasks USING btree (ve
 
 
 --
+-- Name: v1_admin_audit_at_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX v1_admin_audit_at_idx ON public.v1_admin_audit USING btree (at);
+
+
+--
 -- Name: v1_enrollment_codes_vehicle_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -847,6 +882,13 @@ CREATE INDEX v1_records_vehicle_time ON public.v1_records USING btree (vehicle_i
 --
 
 CREATE INDEX v1_values_filter ON public.v1_values USING btree (parameter_id, value, record_id);
+
+
+--
+-- Name: v1_admin_audit v1_admin_audit_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER v1_admin_audit_immutable BEFORE DELETE OR UPDATE ON public.v1_admin_audit FOR EACH ROW EXECUTE FUNCTION public.v1_mp_reject_mutation();
 
 
 --
@@ -1237,4 +1279,4 @@ ALTER TABLE ONLY public.v1_values
 
 
 -- Data row normally written by alembic (not part of pg_dump --schema-only).
-INSERT INTO public.v1_alembic_version (version_num) VALUES ('0008_device_enrollment');
+INSERT INTO public.v1_alembic_version (version_num) VALUES ('0009_admin_audit');

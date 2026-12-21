@@ -24,11 +24,11 @@ def test_contract_violations_are_reported():
     probs = evaluate({"rolsuper": True}, [{"relname": "v1_values", "priv": "INSERT"}],
                      _cols(extra=[("v1_devices", "token_sha256"), ("v1_enrollment_codes", "code_hmac")],
                            drop=[("v1_records", "captured_at")]),
-                     [{"relname": "v1_reconciliations_id_seq"}], "0009_future", ("0008_device_enrollment",))
+                     [{"relname": "v1_reconciliations_id_seq"}], "0010_future", ("0008_device_enrollment", "0009_admin_audit"))
     text = "\n".join(probs)
     for needle in ("rolsuper", "INSERT on v1_values", "secret column readable: v1_devices.token_sha256",
                    "v1_enrollment_codes.code_hmac", "required column not readable: v1_records.captured_at",
-                   "sequence privilege", "0009_future"):
+                   "sequence privilege", "0010_future"):
         assert needle in text
 
 
