@@ -66,9 +66,9 @@ Android 側も遠隔適用を無効に戻します（所有者の操作）。
 
 M3 は migration `0010_command_resolutions`（表の追加のみ）を含み、`store.SCHEMA_VERSION` の完全一致検査により、DB 0010 と api-v1／product-mcp の新イメージは同じ更新窓で入れ替えます。Web は 0010 を許可済みの版にします。
 
-1. **書込み停止**：api-v1 と product-mcp を止める（Android は送信できず端末内に保持し、再開後に再送する。ACK されないので欠損しない）。
+1. **書込み停止**：外部入口（TLS 入口／Cloudflare 等）で api-v1・product-mcp・Web 管理 API への到達を一時遮断し、Web 管理操作（車両・端末・ペアリング・計画承認）も行わない。続けて api-v1・product-mcp・admin-api を止める。Android は送信できず端末内に保持し、再開後に再送する（ACK されないので欠損しない）。
 2. **バックアップ**：`scripts/ops/romlogger_backup.sh` を実行し、`pg_restore --list` で読めることを確認。停止時点の各表の件数を控える（`v1_records`／`v1_values`／`v1_devices`／`v1_mcp_subjects` など）。
-3. **migration と新イメージ**：db-setup（`migrate upgrade`／`check`／`db_roles apply`）→ api-v1／product-mcp の新イメージで起動。配送フラグは `false` のまま（override は使わない）。
-4. **0009 からの移行確認**：`migrate check` が `0010_command_resolutions`、控えた件数が不変、既存端末トークンで status/ingest が通る（Android の 1 回の同期で ACK）、MCP 接続（既存 subject・権限）が通る、Web が起動する、`db_roles check` が通る。
-5. **再開判断**：4 がすべて通ったら書込みを再開する。通らなければ、**再開前に限り** 2 のバックアップへ復元し旧イメージで再開する（この時点では新しいテレメトリがないので失うものがない）。
-6. **再開後のロールバック方針**：取り込みを再開した後は、旧バックアップを安易に復元しない（再開後に受け取ったテレメトリ・登録・監査が失われる）。不具合時は配送フラグ・端末の配送許可を外す、または修正版で前進する。どうしても 0009 へ戻す場合は、再開後のデータを退避・再投入する計画を所有者と決めてから行う。0010 には自動 downgrade がない。
+3. **migration と新イメージ**：db-setup（`migrate upgrade`／`check`／`db_roles apply`）→ api-v1／product-mcp の新イメージで起動。**外部入口は遮断したまま**。配送フラグは `false` のまま（override は使わない）。
+4. **内部の非破壊 smoke と 0009 からの移行確認**（外部入口は遮断したまま、ホスト内から）：`migrate check` が `0010_command_resolutions`、`db_roles check` が通る、api-v1／product-mcp の health と認証失敗時の 401、控えた件数が不変、Web（閲覧）が起動する。テレメトリの書込みや管理操作はしない。
+5. **再開判断と再開境界**：4 がすべて通ったら外部入口を開けて書込みを再開する。**最初の実 ACK（Android からのバッチ受理）またはWeb 管理操作の最初の変更を再開境界**とし、その時点で既存端末トークンでの ACK と MCP 接続（既存 subject・権限）を確認する。4 が通らなければ、**再開境界の前に限り** 2 のバックアップへ復元し旧イメージで再開する（この時点では新しいデータがないので失うものがない）。
+6. **再開後のロールバック方針**：再開境界を過ぎた後は、旧バックアップを復元しない（再開後に受け取ったテレメトリ・登録・監査が失われる）。不具合時は配送フラグ・端末の配送許可を外す、または修正版で前進する。どうしても 0009 へ戻す場合は、再開後のデータを退避・再投入する計画を所有者と決めてから行う。0010 には自動 downgrade がない。
