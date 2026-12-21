@@ -1,0 +1,80 @@
+#!/bin/sh
+# W5 Lab acceptance for the Web Console stack (synthetic only, isolated project).
+#
+#   sh scripts/acceptance/web_w5_lab.sh [--keep]
+#
+# Steps: fresh random env + TEST keys in ./.lab/w5 -> build -> up (real migrations,
+# db_roles, web role) -> synthetic seed -> loopback checks -> W3/W4 flow (36 checks)
+# -> admin API stopped: viewer keeps working -> log scan for secrets -> down -v.
+# Touches only the compose project "rl-web-w5-lab". No sudo, no host config, no prune.
+# Results: ./.lab/w5/result.json (no secrets). Exit code non-zero on any FAIL.
+set -eu
+cd "$(dirname "$0")/../.."
+KEEP=${1:-}
+P="docker compose -p rl-web-w5-lab -f compose.webconsole.lab.yaml --env-file .lab/w5/lab.env"
+DIR=.lab/w5
+mkdir -p "$DIR"; chmod 755 .lab "$DIR"
+rnd() { python3 -c "import secrets;print(secrets.token_urlsafe(32))"; }
+if [ ! -f "$DIR/lab.env" ]; then
+  umask 077
+  {
+    echo "LAB_OWNER_PASSWORD=$(rnd)"; echo "LAB_APP_PASSWORD=$(rnd)"; echo "LAB_MCP_PASSWORD=$(rnd)"
+    echo "LAB_ADMIN_PASSWORD=$(rnd)"; echo "LAB_WEB_PASSWORD=$(rnd)"; echo "LAB_INTERNAL_TOKEN=$(rnd)"
+    echo "LAB_ENROLLMENT_SECRET=$(rnd)"; echo "LAB_UID=$(id -u)"
+    echo "LAB_AGENT_PORT=${LAB_AGENT_PORT:-28183}"; echo "LAB_WEB_PORT=${LAB_WEB_PORT:-28191}"
+  } > "$DIR/lab.env"
+  umask 022
+fi
+. "$DIR/lab.env"
+cleanup() { if [ "$KEEP" != "--keep" ]; then $P --profile seed --profile ops --profile flow down -v --remove-orphans >/dev/null 2>&1 || true; fi; }
+trap cleanup EXIT
+
+if [ -z "${LAB_SKIP_BUILD:-}" ]; then echo "== build"; $P build db-setup web; fi   # LAB_SKIP_BUILD=1: images prebuilt
+if [ ! -f "$DIR/jwks.json" ]; then
+  docker run --rm --user "$(id -u)" -v "$PWD/$DIR:/out" --entrypoint python romlogger-server:w5lab \
+    scripts/acceptance/w5_keys.py /out lab-kid >/dev/null
+  chmod 644 "$DIR/jwks.json"
+fi
+echo "== up"; $P up -d --wait db; $P up -d --wait web api-v1 admin-api
+echo "== seed"; $P --profile seed run --rm --no-deps seed | tail -1
+B=http://127.0.0.1:$LAB_WEB_PORT
+ok=0; for i in $(seq 1 60); do curl -fsS "$B/api/status" >/dev/null 2>&1 && ok=1 && break; sleep 2; done
+[ $ok = 1 ] || { echo "web did not start"; $P logs --tail 50 web; exit 1; }
+for i in $(seq 1 30); do curl -fsS "http://127.0.0.1:$LAB_AGENT_PORT/health" >/dev/null 2>&1 && break; sleep 2; done
+
+FAIL=0
+chk() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 (got $2, want $3)"; FAIL=1; fi; }
+st() { curl -s "$B/api/status" | python3 -c "import json,sys;v=json.load(sys.stdin).get('$1');print(v.get('code') if isinstance(v,dict) else v,end='')"; }
+code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+echo "== loopback checks"
+chk lab.status.admin "$(st admin)" ok
+chk lab.status.contract "$(st contract)" ok
+chk lab.spa.index "$(code "$B/")" 200
+chk lab.vehicles "$(code "$B/api/vehicles")" 200
+chk lab.admin.no_jwt "$(code "$B/api/admin/me")" 401
+chk lab.admin.port_not_published "$(code --max-time 3 http://127.0.0.1:8095/healthz || true)" 000
+
+echo "== W3/W4 flow"
+if $P --profile flow run --rm --no-deps flow > "$DIR/flow.json"; then echo "PASS lab.flow"; else echo "FAIL lab.flow"; FAIL=1; fi
+python3 -c "import json;d=json.load(open('$DIR/flow.json'));print('flow passed=%s failed=%s' % (d['passed'], d['failed']))" || true
+
+echo "== admin API stopped"
+$P stop admin-api >/dev/null
+sleep 2
+chk adminoff.status.admin "$(st admin)" unavailable
+chk adminoff.vehicles "$(code "$B/api/vehicles")" 200
+chk adminoff.admin_me "$(code "$B/api/admin/me")" 503
+chk adminoff.agent_health "$(code "http://127.0.0.1:$LAB_AGENT_PORT/health")" 200
+
+echo "== secret scan of container logs"
+n=$($P logs --no-color 2>&1 | grep -c -E 'eyJ[A-Za-z0-9_-]{10,}|Bearer [A-Za-z0-9]|device_token"?: *"[A-Za-z0-9]' || true)
+chk logs.no_secrets "$n" 0
+
+python3 - "$DIR" "$FAIL" <<'PY'
+import json, subprocess, sys
+d, fail = sys.argv[1], sys.argv[2]
+sha = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+json.dump({"head": sha, "result": "FAIL" if fail == "1" else "PASS"}, open(f"{d}/result.json", "w"))
+PY
+echo "== result: $( [ $FAIL = 0 ] && echo PASS || echo FAIL )"
+exit $FAIL

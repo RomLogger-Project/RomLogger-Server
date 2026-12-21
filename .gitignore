@@ -17,3 +17,6 @@ tests/e2e/agent_v1_snapshot/lib/
 # Ingress tunnel token (never commit)
 deploy/ingress/secrets/
 !deploy/ingress/.env.ingress.example
+
+# W5 Lab acceptance: generated TEST keys/env (never commit)
+/.lab/

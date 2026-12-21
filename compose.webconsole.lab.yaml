@@ -1,0 +1,153 @@
+# ISOLATED W5 Lab stack: Server (real migrations + db_roles) + admin API + Web Console.
+# Synthetic data and TEST keys only. Not for production: it enables HTTP enrollment,
+# command claim and simulated plan delivery, which production keeps off.
+#
+#   scripts/acceptance/web_w5_lab.sh        # keys -> up -> seed -> flow -> admin-off -> down -v
+#
+# * Own project name (rl-web-w5-lab), own volume, loopback ports only (28183 / 28191).
+# * The admin API verifies JWTs against a TEST JWKS file (.lab/w5/jwks.json) instead of
+#   Cloudflare; issuer/audience are .invalid lab values. No real IdP, Cloudflare or device.
+# * Teardown: docker compose -p rl-web-w5-lab -f compose.webconsole.lab.yaml down -v
+#   (removes ONLY this project's containers, network and volume).
+name: rl-web-w5-lab
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: ["/tmp"]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: rlweb_w5lab
+      POSTGRES_USER: romlogger
+      POSTGRES_PASSWORD: ${LAB_OWNER_PASSWORD:?set LAB_OWNER_PASSWORD}
+    volumes: [w5labdb:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U romlogger -d rlweb_w5lab"]
+      interval: 3s
+      retries: 30
+
+  db-setup:
+    build: .
+    image: romlogger-server:w5lab
+    command: ["sh", "-c", "python -m product_v1.migrate upgrade && python -m product_v1.migrate check && python -m product_v1.db_roles apply"]
+    environment:
+      DATABASE_URL: postgresql://romlogger:${LAB_OWNER_PASSWORD}@db:5432/rlweb_w5lab
+      ROMLOGGER_APP_DB_PASSWORD: ${LAB_APP_PASSWORD:?}
+      ROMLOGGER_MCP_DB_PASSWORD: ${LAB_MCP_PASSWORD:?}
+      ROMLOGGER_ADMIN_DB_PASSWORD: ${LAB_ADMIN_PASSWORD:?}
+    depends_on: { db: { condition: service_healthy } }
+    <<: *hardening
+    restart: "no"
+
+  web-role-setup:
+    image: postgres:16-alpine
+    environment:
+      PGHOST: db
+      PGUSER: romlogger
+      PGDATABASE: rlweb_w5lab
+      PGPASSWORD: ${LAB_OWNER_PASSWORD}
+      ROMLOGGER_WEB_DB_PASSWORD: ${LAB_WEB_PASSWORD:?}
+    volumes:
+      - ./webconsole/contract/romlogger_web_role.sql:/setup/role.sql:ro
+    entrypoint: ["sh", "-c", "psql -v ON_ERROR_STOP=1 -q -f /setup/role.sql && printf '%s\\n' '\\getenv pw ROMLOGGER_WEB_DB_PASSWORD' \"ALTER ROLE romlogger_web PASSWORD :'pw';\" | psql -v ON_ERROR_STOP=1 -q"]
+    depends_on: { db-setup: { condition: service_completed_successfully } }
+    restart: "no"
+
+  # One-shot synthetic seed through the Web Console's lab tool (refuses non-empty DBs).
+  seed:
+    profiles: ["seed"]
+    build: ./webconsole
+    image: romlogger-web:w5lab
+    entrypoint: ["python", "tools/synthdb.py", "seed-existing",
+                 "--admin-url", "postgresql://romlogger:${LAB_OWNER_PASSWORD}@db:5432/rlweb_w5lab",
+                 "--confirm-isolated", "rlweb_w5lab"]
+    depends_on: { db-setup: { condition: service_completed_successfully } }
+    restart: "no"
+
+  api-v1:
+    image: romlogger-server:w5lab
+    command: ["uvicorn", "product_v1.api:app", "--host", "0.0.0.0", "--port", "8003", "--no-server-header", "--no-access-log"]
+    environment:
+      DATABASE_URL: postgresql://romlogger_app:${LAB_APP_PASSWORD}@db:5432/rlweb_w5lab
+      ROMLOGGER_ENROLLMENT_SECRET: ${LAB_ENROLLMENT_SECRET:?}
+      ROMLOGGER_ENROLLMENT_ALLOW_HTTP: "true"            # Lab only (loopback, synthetic)
+      ROMLOGGER_ENABLE_COMMAND_CLAIM: "true"             # Lab only
+      ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY: "true"   # Lab only, simulated devices only
+    ports: ["127.0.0.1:${LAB_AGENT_PORT:-28183}:8003"]
+    depends_on: { db-setup: { condition: service_completed_successfully } }
+    <<: *hardening
+
+  admin-api:
+    image: romlogger-server:w5lab
+    command: ["uvicorn", "--factory", "product_v1.admin_api.app:create_app", "--host", "0.0.0.0",
+              "--port", "8095", "--no-server-header", "--no-access-log"]
+    environment:
+      DATABASE_URL: postgresql://romlogger_admin:${LAB_ADMIN_PASSWORD}@db:5432/rlweb_w5lab
+      ROMLOGGER_ADMIN_API_ENABLED: "true"
+      ROMLOGGER_ADMIN_ACCESS_AUD: lab-aud-w5-0123456789
+      ROMLOGGER_ADMIN_ACCESS_ISSUER: https://lab-team.cloudflareaccess.invalid
+      ROMLOGGER_ADMIN_ACCESS_JWKS_FILE: /keys/jwks.json
+      ROMLOGGER_ADMIN_OWNER_EMAILS: owner@example.invalid
+      ROMLOGGER_ADMIN_INTERNAL_TOKEN: ${LAB_INTERNAL_TOKEN:?}
+      ROMLOGGER_ENROLLMENT_SECRET: ${LAB_ENROLLMENT_SECRET}
+      ROMLOGGER_ENABLE_COMMAND_CLAIM: "true"
+      ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY: "true"
+    volumes: ["${LAB_KEY_DIR:-./.lab/w5}/jwks.json:/keys/jwks.json:ro"]
+    depends_on: { db-setup: { condition: service_completed_successfully } }
+    <<: *hardening
+    # no ports: reachable only from "web" on the project network
+
+  web:
+    image: romlogger-web:w5lab
+    build: ./webconsole
+    environment:
+      WEB_DATABASE_URL: postgresql://romlogger_web:${LAB_WEB_PASSWORD}@db:5432/rlweb_w5lab
+      WEB_ADMIN_API_URL: http://admin-api:8095
+      WEB_ADMIN_INTERNAL_TOKEN: ${LAB_INTERNAL_TOKEN}
+    ports: ["127.0.0.1:${LAB_WEB_PORT:-28191}:8080"]
+    depends_on: { web-role-setup: { condition: service_completed_successfully } }
+    cap_drop: [ALL]
+    <<: *hardening
+
+  # Owner CLI (simulated-device flag etc.), run on demand with --profile ops.
+  ops:
+    profiles: ["ops"]
+    image: romlogger-server:w5lab
+    entrypoint: ["python", "-m", "product_v1.measurement.cli"]
+    command: ["--help"]
+    environment:
+      DATABASE_URL: postgresql://romlogger:${LAB_OWNER_PASSWORD}@db:5432/rlweb_w5lab
+    depends_on: { db: { condition: service_healthy } }
+    <<: *hardening
+    restart: "no"
+
+  # Acceptance runner inside the server image (PyJWT available) on the project network.
+  # It also holds the owner URL so it can flip the simulated-device flag with the owner
+  # CLI mid-flow (the web and admin containers never get owner credentials).
+  flow:
+    profiles: ["flow"]
+    image: romlogger-server:w5lab
+    entrypoint: ["python", "scripts/acceptance/web_w5_flow.py",
+                 "--web-url", "http://web:8080", "--agent-url", "http://api-v1:8003",
+                 "--jwt-key", "/keys/jwt.pem", "--kid", "lab-kid",
+                 "--aud", "lab-aud-w5-0123456789",
+                 "--issuer", "https://lab-team.cloudflareaccess.invalid",
+                 "--owner-email", "owner@example.invalid",
+                 "--set-simulated-cmd",
+                 "python -m product_v1.measurement.cli --operator lab simulated-device --device-id {device_id} --on"]
+    environment:
+      DATABASE_URL: postgresql://romlogger:${LAB_OWNER_PASSWORD}@db:5432/rlweb_w5lab
+    user: "${LAB_UID:-10001}"          # host uid so the 0600 test key is readable
+    volumes: ["${LAB_KEY_DIR:-./.lab/w5}:/keys:ro"]
+    depends_on:
+      web: { condition: service_started }
+      api-v1: { condition: service_started }
+      admin-api: { condition: service_started }
+    <<: *hardening
+    restart: "no"
+
+volumes:
+  w5labdb:

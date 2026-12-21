@@ -26,6 +26,12 @@ x-logging: &logging
     max-file: "5"
 
 services:
+  # Extends the production db-setup only by passing the admin role password through.
+  # Empty (the default) = db_roles apply leaves romlogger_admin uncreated, exactly as before.
+  db-setup:
+    environment:
+      ROMLOGGER_ADMIN_DB_PASSWORD: ${ROMLOGGER_ADMIN_DB_PASSWORD:-}
+
   web:
     build: ./webconsole
     image: romlogger-web:prod
@@ -55,14 +61,16 @@ services:
     build: .
     command: ["uvicorn", "--factory", "product_v1.admin_api.app:create_app", "--host", "0.0.0.0",
               "--port", "8095", "--no-server-header", "--no-access-log"]
+    # ${VAR:-} (not :?) so a viewer-only `up web` interpolates without admin settings;
+    # the admin API itself fails closed at startup when any control is missing.
     environment:
-      DATABASE_URL: postgresql://romlogger_admin:${ROMLOGGER_ADMIN_DB_PASSWORD:?Set ROMLOGGER_ADMIN_DB_PASSWORD}@db:5432/romlogger
+      DATABASE_URL: postgresql://romlogger_admin:${ROMLOGGER_ADMIN_DB_PASSWORD:-}@db:5432/romlogger
       ROMLOGGER_ADMIN_API_ENABLED: "true"
-      ROMLOGGER_ADMIN_ACCESS_AUD: ${ROMLOGGER_ADMIN_ACCESS_AUD:?Set ROMLOGGER_ADMIN_ACCESS_AUD}
-      ROMLOGGER_ADMIN_ACCESS_ISSUER: ${ROMLOGGER_ADMIN_ACCESS_ISSUER:?Set ROMLOGGER_ADMIN_ACCESS_ISSUER}
-      ROMLOGGER_ADMIN_ACCESS_JWKS_URL: ${ROMLOGGER_ADMIN_ACCESS_JWKS_URL:?Set ROMLOGGER_ADMIN_ACCESS_JWKS_URL}
-      ROMLOGGER_ADMIN_OWNER_EMAILS: ${ROMLOGGER_ADMIN_OWNER_EMAILS:?Set ROMLOGGER_ADMIN_OWNER_EMAILS}
-      ROMLOGGER_ADMIN_INTERNAL_TOKEN: ${ROMLOGGER_ADMIN_INTERNAL_TOKEN:?Set ROMLOGGER_ADMIN_INTERNAL_TOKEN}
+      ROMLOGGER_ADMIN_ACCESS_AUD: ${ROMLOGGER_ADMIN_ACCESS_AUD:-}
+      ROMLOGGER_ADMIN_ACCESS_ISSUER: ${ROMLOGGER_ADMIN_ACCESS_ISSUER:-}
+      ROMLOGGER_ADMIN_ACCESS_JWKS_URL: ${ROMLOGGER_ADMIN_ACCESS_JWKS_URL:-}
+      ROMLOGGER_ADMIN_OWNER_EMAILS: ${ROMLOGGER_ADMIN_OWNER_EMAILS:-}
+      ROMLOGGER_ADMIN_INTERNAL_TOKEN: ${ROMLOGGER_ADMIN_INTERNAL_TOKEN:-}
       ROMLOGGER_ENROLLMENT_SECRET: ${ROMLOGGER_ENROLLMENT_SECRET:-}
     depends_on:
       db-setup:
