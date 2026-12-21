@@ -67,7 +67,7 @@
 ```
 
 - 並び順：`display_name`、`vehicle_id`。
-- `last_received_at`：その車両で最後に受信したレコード（`v1_records.received_at`）。無ければ null（0 や推定値で埋めない）。
+- `last_received_at`：その車両で最後に受信したレコード（`v1_records.received_at`、端末を問わない）。無ければ null（0 や推定値で埋めない）。UI では単に「最終受信」とせず「車両の最終データ受信」など車両単位と分かる表示にする。
 - `pending_code`：未使用・未取消・期限内のコードがあればその ID と期限（コード値は返さない）。無ければ null。
 
 ### 3.2 GET /admin/v1/vehicles/{vehicle_id}
@@ -109,7 +109,8 @@
 ```
 
 - 並び順：`state`（active が先）、`created_at` 新しい順。
-- `last_status_at`：端末状態（`v1_device_status.received_at`）の最終受信。`last_run_at`：その端末の最後の走行（`v1_runs.created_at`）。無ければ null。
+- `last_status_at`：その端末から最後に端末状態（`v1_device_status`）を受信した時刻。`last_run_at`：その端末が最後に走行（`v1_runs`）を開始登録した時刻。無ければ null。
+- 端末単位の「最後のデータ受信時刻」は提供しない（`v1_records` に端末の索引が無く、大きな表を走査するため）。UI では「最終受信」と書かず、「最終状態報告」「最終走行開始」のように意味が分かる表示にする。車両単位のデータ受信は 3.1 の `last_received_at`。
 - `plan_delivery`：`disabled`（既定、計画を配送しない）か `simulated`（模擬端末）。切替は管理 API に出さない（CLI のみ）。
 - トークンやそのハッシュは返さない。手動トークン生成 API も無い。
 
