@@ -3,7 +3,8 @@
 // and the CSRF header; the browser never talks to the admin API directly.
 
 export class AdminError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message) }
+  constructor(public status: number, public code: string, message: string,
+              public details?: Record<string, unknown>) { super(message) }
 }
 
 const TIMEOUT_MS = 15_000
@@ -30,8 +31,8 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
   let data: unknown = null
   try { data = await r.json() } catch { /* non-JSON */ }
   if (!r.ok) {
-    const err = (data as { error?: { code?: string; message?: string } } | null)?.error
-    throw new AdminError(r.status, err?.code ?? 'http_error', err?.message ?? `HTTP ${r.status}`)
+    const err = (data as { error?: { code?: string; message?: string; details?: Record<string, unknown> } } | null)?.error
+    throw new AdminError(r.status, err?.code ?? 'http_error', err?.message ?? `HTTP ${r.status}`, err?.details)
   }
   return data as T
 }

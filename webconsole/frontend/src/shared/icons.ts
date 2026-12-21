@@ -3,7 +3,7 @@ import {
   mdiViewDashboardOutline, mdiCalendarMonthOutline, mdiChartLine, mdiMapMarkerPath, mdiDownload,
   mdiInformationOutline, mdiThemeLightDark, mdiCarOutline, mdiChevronLeft, mdiChevronRight,
   mdiAlertCircleOutline, mdiCheckCircleOutline, mdiFlaskOutline, mdiDatabaseOutline, mdiRefresh,
-  mdiMagnify, mdiClose, mdiMapOutline, mdiOpenInNew, mdiClockOutline, mdiHelpCircleOutline,
+  mdiMagnify, mdiClose, mdiMapOutline, mdiOpenInNew, mdiClockOutline, mdiHelpCircleOutline, mdiClipboardCheckOutline,
 } from '@mdi/js'
 
 export const icons = {
@@ -12,6 +12,6 @@ export const icons = {
   vehicle: mdiCarOutline, prev: mdiChevronLeft, next: mdiChevronRight, error: mdiAlertCircleOutline,
   ok: mdiCheckCircleOutline, synthetic: mdiFlaskOutline, real: mdiDatabaseOutline, refresh: mdiRefresh,
   search: mdiMagnify, close: mdiClose, map: mdiMapOutline, open: mdiOpenInNew, clock: mdiClockOutline,
-  help: mdiHelpCircleOutline,
+  help: mdiHelpCircleOutline, plans: mdiClipboardCheckOutline,
 }
 export type IconName = keyof typeof icons

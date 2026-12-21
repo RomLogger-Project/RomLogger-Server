@@ -5,7 +5,7 @@ import type { FeatureDef } from '@/app/feature'
 // when the admin API is available (requiresAdmin).
 export default {
   id: 'plans',
-  nav: { to: '/plans', title: '計測計画', icon: 'ok', order: 70 },
+  nav: { to: '/plans', title: '計測計画', icon: 'plans', order: 70 },
   requiresAdmin: true,
   routes: [
     { path: '/plans', component: () => import('./PlansListPage.vue'), meta: { title: '計測計画' } },

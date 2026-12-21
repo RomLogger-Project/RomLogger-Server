@@ -26,6 +26,7 @@ const FLOW = [
   { icon: icons.trips, title: '走行履歴', text: 'GNSS の軌跡と区間を確認' },
   { icon: icons.export, title: 'CSV', text: '必要な範囲を CSV で保存' },
 ]
+const ADMIN_LABEL: Record<string, string> = { disabled: '無効（未設定）', ok: '利用可能', unavailable: '停止中または接続不可' }
 </script>
 
 <template>
@@ -143,18 +144,16 @@ const FLOW = [
         </v-card>
       </v-col>
 
-      <!-- future -->
+      <!-- management -->
       <v-col cols="12">
-        <v-card data-test="info-future">
-          <v-card-title class="text-subtitle-1">今後の管理機能（W3/W4、未実装）</v-card-title>
+        <v-card data-test="info-admin">
+          <v-card-title class="text-subtitle-1">管理機能（車両・端末、計測計画）</v-card-title>
           <v-card-text class="text-body-2">
-            <p class="mb-2">以下は計画のみで、この画面からは<b>利用できません</b>（操作用のボタンもありません）。</p>
-            <ul class="pl-4 help-list">
-              <li>ペアリングコードの発行（端末の登録）</li>
-              <li>端末の失効</li>
-              <li>計測計画の承認</li>
-            </ul>
-            <p class="mt-2 mb-0 text-medium-emphasis">実装する場合は、DBを直接書き換えず、公式の Server 管理APIを経由します。それまで本 Web Console は読み取り専用です。</p>
+            <p class="mb-2">状態：<b data-test="info-admin-state">{{ ADMIN_LABEL[store.status?.admin ?? 'disabled'] }}</b></p>
+            <p class="mb-0 text-medium-emphasis">
+              管理操作（車両の登録、ペアリングコードの発行、端末の失効、計測計画の承認・却下）は、内部の Server 管理APIを経由して行います。
+              Web Console は DB を直接書き換えません。認可・業務ルール・監査は管理API側で行い、管理APIが無効・停止中でも閲覧機能はそのまま使えます。
+            </p>
           </v-card-text>
         </v-card>
       </v-col>
