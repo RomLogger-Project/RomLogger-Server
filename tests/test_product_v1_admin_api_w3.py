@@ -337,3 +337,11 @@ def test_db_unavailable_is_503_without_details(admin, monkeypatch):
         r = admin.get("/admin/v1/vehicles", headers=h())
     assert r.status_code == 503 and r.json()["error"]["code"] == "db_unavailable"
     assert "secretpw" not in r.text and "127.0.0.1" not in r.text
+
+
+def test_refuses_to_start_on_unknown_schema(monkeypatch, tmp_path):
+    env_for(monkeypatch, KEYS.write_jwks(tmp_path / "jwks.json"))
+    monkeypatch.setattr(store, "SCHEMA_VERSION", "9999_future")
+    with pytest.raises(RuntimeError):
+        with TestClient(create_app()):
+            pass

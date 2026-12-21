@@ -6,13 +6,14 @@ Routers register themselves in ROUTERS (one line each). Every router must depend
 from __future__ import annotations
 
 import hmac
+from contextlib import asynccontextmanager
 
 import psycopg
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from .. import enrollment
+from .. import enrollment, store
 from ..principal import Principal
 from .auth import CLIENT_HEADER, AdminSettings, Verifier, require_owner, subject_hint
 from .errors import AdminHTTPError, unauthorized
@@ -29,7 +30,13 @@ def _routers() -> list:
 def create_app(settings: AdminSettings | None = None) -> FastAPI:
     s = settings or AdminSettings.from_env()
     s.validate()                                  # fail closed: refuse to start
-    app = FastAPI(title="RomLogger admin API", docs_url=None, redoc_url=None, openapi_url=None)
+    @asynccontextmanager
+    async def lifespan(_app):
+        store.require_schema()      # refuse to serve against an unknown schema (like api-v1)
+        yield
+
+    app = FastAPI(title="RomLogger admin API", docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
     app.state.admin_settings = s
     app.state.admin_verifier = Verifier(s)
 
