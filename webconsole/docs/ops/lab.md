@@ -39,9 +39,8 @@ sh scripts/acceptance/web_w5_lab.sh            # 終了コード 0 = PASS、結�
 ### CSV 再計測（W2-B）
 
 ```bash
-sh scripts/acceptance/web_w5_lab.sh --keep
-docker compose -p rl-web-w5-lab -f compose.webconsole.lab.yaml --env-file .lab/w5/lab.env run --rm --no-deps \
-  --entrypoint python seed tools/synthdb.py bulk-existing --admin-url "postgresql://romlogger:$(grep ^LAB_OWNER_PASSWORD .lab/w5/lab.env | cut -d= -f2)@db:5432/rlweb_w5lab" --confirm-isolated rlweb_w5lab --hours 1
+rm -f .lab/w5/lab.env      # 新しい乱数で作り直す（任意）
+LAB_BULK_HOURS=1 sh scripts/acceptance/web_w5_lab.sh
 ```
 
-bulk 追加の手順は `webconsole/docs/progress/W2-B-export.md` §3 と同じ条件（1 時間・全項目、非圧縮と gzip を各 3 回、`curl -w '%{time_total} %{time_starttransfer} %{size_download}'`）で、`docker stats --no-stream rl-web-w5-lab-web-1` の最大メモリも記録します。
+上の受入に加えて 1 時間・高頻度の run（ECU 8 Hz×12、IMU 20 Hz×6、GNSS 1 Hz、約 79 万行）を投入し、その run の全項目 CSV を非圧縮・gzip で各 3 回取得して `.lab/w5/csv_bench.txt`（時間・最初のバイト・サイズ）、`csv_estimate.json`、Web コンテナの最大メモリを記録します。条件は `webconsole/docs/progress/W2-B-export.md` §3 と同じです。クラウドセッションの Docker では非圧縮 8.6 秒・261 MB、gzip 8.9〜9.2 秒・19.3 MB、最大 80 MiB でした（2026-12-21、45d4e28 相当）。
