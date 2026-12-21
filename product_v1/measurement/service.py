@@ -353,63 +353,106 @@ _APPLY = {"received": "received", "applying": "applying",
 def _quality(db, command, plan_payload):
     """Server-side observation check, independent of the device's own claim.
 
-    Conservative by design (PR #88 review P1): only observations that can be
-    tied to the applied plan count. An observation counts when it
-      * belongs to the command's vehicle AND device,
-      * carries the observed_profile_revision_id named in the applied report
-        (a profile of this device/vehicle that contains every planned parameter),
-      * was received by the Server after that report, and
-      * was captured (device clock) at or after the report's reported_at, so a
-        late resend of data captured before the apply - same or older profile -
-        never counts. Both timestamps come from the same device clock; data
-        captured between apply and report is ignored (stays awaiting).
+    Conservative by design (PR #88 review P1, #145): only observations that can
+    be tied to the applied plan count. The FIRST applied report fixes both the
+    set of observed profile revisions (legacy single key and/or #145
+    ``observed_profile_revision_ids``, one per sensor_kind) and the time basis.
+      * every planned parameter must sit in exactly one of those profiles
+        (a profile of this device AND vehicle) with the same sensor_kind and
+        unit; otherwise unverifiable,
+      * an observation counts when it belongs to the command's vehicle AND
+        device, carries the profile that holds that parameter, was received by
+        the Server after the report and was captured (device clock) at or after
+        the report's reported_at, so late resends of data captured before the
+        apply - same or older profile - never count,
+      * ``observed`` needs ONE run in which every planned parameter was seen
+        (ECU/GNSS/IMU are separate segments of the same Android run); data from
+        different runs is never combined.
     Anything that cannot be tied to the plan is unverifiable, never observed.
     Synthetic observations are reported as such and never as measured data.
     """
     if command["status"] not in ("applied_unverified", "verified"):
         return {"state": "not_applicable"}
     rep = db.execute("""
-        SELECT payload->>'observed_profile_revision_id' AS profile, received_at, reported_at
+        SELECT payload, received_at, reported_at
         FROM v1_command_reports WHERE command_id=%s
           AND state IN ('applied_unverified','verified')
-        ORDER BY received_at LIMIT 1
+        ORDER BY received_at, report_id LIMIT 1
     """, (command["command_id"],)).fetchone()
-    if not rep or not rep["profile"]:
+    from .delivery import observed_profiles  # local: delivery imports nothing from here
+    names = observed_profiles(rep["payload"]) if rep else []
+    if not names:
         return {"state": "unverifiable", "reason": "no_observed_profile"}
     try:
-        profile_id = UUID(rep["profile"])
+        ids = [UUID(n) for n in names]
     except ValueError:
         return {"state": "unverifiable", "reason": "observed_profile_unknown"}
-    prof = db.execute("""
-        SELECT payload FROM v1_profile_revisions
-        WHERE profile_revision_id=%s AND device_id=%s AND vehicle_id=%s
-    """, (profile_id, command["device_id"], command["vehicle_id"])).fetchone()
-    if not prof:
+    profs = db.execute("""
+        SELECT profile_revision_id, payload FROM v1_profile_revisions
+        WHERE profile_revision_id=ANY(%s) AND device_id=%s AND vehicle_id=%s
+    """, (ids, command["device_id"], command["vehicle_id"])).fetchall()
+    if len(profs) != len(ids):
         return {"state": "unverifiable", "reason": "observed_profile_unknown"}
+    holder, mismatched = {}, []
+    for prof in profs:
+        kind = prof["payload"].get("sensor_kind", "ecu")
+        for item in prof["payload"].get("parameters", []):
+            holder.setdefault(item.get("parameter_id"), []).append(
+                (prof["profile_revision_id"], kind, item.get("unit")))
     planned = [p["parameter_id"] for p in plan_payload["parameters"]]
-    in_profile = {p.get("parameter_id") for p in prof["payload"].get("parameters", [])}
-    not_in_profile = [p for p in planned if p not in in_profile]
+    not_in_profile, where = [], {}
+    for p in plan_payload["parameters"]:
+        found = holder.get(p["parameter_id"], [])
+        if not found:
+            not_in_profile.append(p["parameter_id"])
+        elif len(found) > 1 or found[0][1] != p["sensor_kind"] or found[0][2] != p["unit"]:
+            mismatched.append(p["parameter_id"])
+        else:
+            where[p["parameter_id"]] = found[0][0]
+    base = {"observed_profile_revision_id": names[0],
+            "observed_profile_revision_ids": sorted(names)}
     if not_in_profile:
-        # e.g. GNSS/IMU items that live in another (child) profile: the current
-        # contract cannot tie them to this report, so do not claim success.
+        # e.g. a legacy single-revision report for an ECU+GNSS/IMU plan.
         return {"state": "unverifiable", "reason": "observed_profile_lacks_planned_parameters",
-                "missing_parameter_ids": not_in_profile}
+                "missing_parameter_ids": not_in_profile, **base}
+    if mismatched:
+        return {"state": "unverifiable", "reason": "observed_profile_parameter_mismatch",
+                "mismatched_parameter_ids": mismatched, **base}
     rows = db.execute("""
-        SELECT v.parameter_id, array_agg(DISTINCT r.source_kind) AS kinds
+        SELECT r.run_id, r.profile_revision_id, v.parameter_id,
+               array_agg(DISTINCT r.source_kind) AS kinds
         FROM v1_records r JOIN v1_values v ON v.record_id=r.record_id
         WHERE r.vehicle_id=%s AND r.device_id=%s AND r.kind='observation'
-          AND r.profile_revision_id=%s
+          AND r.profile_revision_id=ANY(%s)
           AND r.received_at>=%s AND r.captured_at>=%s
           AND v.parameter_id = ANY(%s)
-        GROUP BY v.parameter_id
-    """, (command["vehicle_id"], command["device_id"], profile_id,
+        GROUP BY r.run_id, r.profile_revision_id, v.parameter_id
+    """, (command["vehicle_id"], command["device_id"], ids,
           rep["received_at"], rep["reported_at"], planned)).fetchall()
-    seen = {r["parameter_id"] for r in rows}
-    kinds = sorted({k for r in rows for k in r["kinds"]})
+    runs = {}
+    for r in rows:
+        if where.get(r["parameter_id"]) == r["profile_revision_id"]:
+            runs.setdefault(r["run_id"], {})[r["parameter_id"]] = set(r["kinds"])
+    # Choose the run with the most planned parameters (ties: lowest run_id, stable).
+    best = sorted(runs.items(), key=lambda kv: (-len(kv[1]), str(kv[0])))[0] if runs else None
+    seen = best[1] if best else {}
+    kinds = sorted({k for ks in seen.values() for k in ks})
     missing = [p for p in planned if p not in seen]
+    per_sensor = []
+    for prof in sorted(profs, key=lambda x: ("ecu", "gnss", "imu").index(
+            x["payload"].get("sensor_kind", "ecu"))):
+        mine = [p for p in planned if where.get(p) == prof["profile_revision_id"]]
+        if not mine:
+            continue
+        per_sensor.append({
+            "sensor_kind": prof["payload"].get("sensor_kind", "ecu"),
+            "profile_revision_id": str(prof["profile_revision_id"]),
+            "parameter_ids": mine,
+            "observed_parameter_ids": [p for p in mine if p in seen],
+            "source_kinds": sorted({k for p in mine for k in seen.get(p, ())})})
     return {"state": "observed" if not missing else "awaiting_observations",
             "observed_parameter_ids": sorted(seen), "missing_parameter_ids": missing,
-            "observed_profile_revision_id": str(profile_id),
+            **base, "run_id": str(best[0]) if best else None, "per_sensor": per_sensor,
             "source_kinds": kinds, "synthetic": "synthetic" in kinds,
             "time_basis": "device_clock_after_applied_report"}
 

@@ -31,7 +31,7 @@
 | `accepted` | `pending` / `approved` | 人の明示承認（`v1_plan_decisions`） |
 | `delivery` | `pending`（queued）/ `leased` / `delivered` | Server の配送リース |
 | `application` | `not_started` / `received` / `applying` / `applied_unverified` / `verified` / `failed` / `rejected` / `expired` / `cancelled` / `unknown` | 端末 report（端末の主張） |
-| `quality` | `not_applicable` / `unverifiable` / `awaiting_observations` / `observed` | **Server が受信した観測**から独立に判定。数えるのは、(1) 命令と同じ車両・端末、(2) 適用報告の `observed_profile_revision_id`（同端末・同車両に登録済みで計画項目をすべて含む）の観測、(3) 適用報告の受信以降に Server が受信、(4) 端末時計で適用報告の `reported_at` 以降に取得、をすべて満たす観測だけ（PR #88 レビュー P1）。旧profileや適用前取得の後着再送は数えない。報告profileが計画項目を含まない（GNSS/IMU 子profile等）・profile不明は `unverifiable`。結果に `source_kinds`／`synthetic` を付け、合成を実測扱いしない。値そのものは返さない |
+| `quality` | `not_applicable` / `unverifiable` / `awaiting_observations` / `observed` | **Server が受信した観測**から独立に判定。**最初の**適用報告の profile 集合（単数 `observed_profile_revision_id` と M3 #145 の任意 `observed_profile_revision_ids` の和集合、同端末・同車両に登録済み、sensor_kind ごとに1件）と時刻を基準に、(1) 命令と同じ車両・端末、(2) 計画の各項目が集合内のちょうど1つの profile に同じ sensor_kind・unit で含まれ、その profile の観測、(3) 適用報告の受信以降に Server が受信、(4) 端末時計で適用報告の `reported_at` 以降に取得、をすべて満たす観測だけを数え、**同一 run 内で計画の全項目がそろったとき**だけ `observed`（別 run の組合せは不可）。旧profileや適用前取得の後着再送は数えない。項目を含まない profile（単一 revision の旧クライアントで GNSS/IMU を含む計画等）・profile不明は `unverifiable`、kind/単位不一致は `unverifiable`（`observed_profile_parameter_mismatch`）。結果に `observed_profile_revision_ids`・`run_id`・`per_sensor[]`・`source_kinds`／`synthetic` を付け、合成を実測扱いしない。値そのものは返さない |
 
 ## 2. 公開関数（MCP 境界、共有契約 §4）
 
@@ -71,6 +71,8 @@ python -m product_v1.measurement.cli --operator NAME simulated-device --device-i
 - **claim**: `apply_measurement_plan` は次をすべて満たすときだけ候補になる — 既存 `ROMLOGGER_ENABLE_COMMAND_CLAIM=true`、`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true`、端末 `plan_delivery_mode='simulated'`、計画に同一 approval scope・同一 content hash の承認があり revoke されていない、既存の task/scope/期限/最新revision/端末失効条件。適用対象は**新しい**計画なので、他 action と違い `current_plan_revision_id` との一致を求めない（一致していれば適用済みとして配送しない）。
 - lease 応答に任意 `measurement_plan`（`schema`, `plan_revision_id`, `content_hash`, `purpose`, `capability_snapshot_id`, `parameters[{parameter_id,name,unit,sensor_kind,rate_hz}]`）を追加。他 action の応答は不変。
 - **report**: `apply_measurement_plan` の `applied_unverified`/`verified` は `observed_profile_revision_id`（同端末に登録済み）が必須。無ければ 422 `OBSERVED_PROFILE_REQUIRED` / `UNKNOWN_PROFILE_REVISION`。他 action の report は不変。
+- **M3 #146 claim の任意 `applied_plan_revision_id`**: キーなし（旧クライアント）は上記どおり `current_plan_revision_id` で apply の重複を判定。キーあり（`null`＝未適用、UUID＝適用済み計画）のときは apply の重複判定だけをこの値で行い、apply 以外の action は常に `current_plan_revision_id`（承認範囲）と照合する。推奨は `current_plan_revision_id`＝直近 reconcile の `server_expected_plan_revision_id`、`applied_plan_revision_id`＝端末ジャーナルの適用済み計画。これで新しく承認された計画の task の `suspend_ai_changes` が端末の適用前にも配送される。値は重複配送の抑止にだけ使い、適用・品質の証拠にしない。未知の値は「異なる」扱い。
+- **M3 #145 report の任意 `observed_profile_revision_ids`**: 1〜3件・重複なし・同端末かつ同車両に登録済み・sensor_kind ごとに1件まで。単数キーと併用時は単数が配列に含まれること。applied 報告は単数か配列の少なくとも一方が必須。エラー 422 `OBSERVED_PROFILE_REQUIRED`／`UNKNOWN_PROFILE_REVISION`／`OBSERVED_PROFILE_SENSOR_DUPLICATE`／`OBSERVED_PROFILE_MISMATCH`。M3 以降、単数キーも同車両の登録を要求する（従来は同端末のみ）。
 - reconcile は変更なし（未解決 command があれば `action_required`、自動再実行しない）。
 - `DELIVERABLE_ACTIONS` は `("suspend_ai_changes",)` のまま。`SIMULATED_ONLY_ACTIONS=("apply_measurement_plan",)` を別に定義。
 

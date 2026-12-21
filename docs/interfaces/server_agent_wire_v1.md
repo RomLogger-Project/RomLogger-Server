@@ -275,11 +275,13 @@ device_id, vehicle_id, logger_version, definition_fingerprint, ecu_identity（�
 
 **v1.2 後方互換追加（#71、2026-12-20）:** `action=apply_measurement_plan` の要求にのみ任意 `measurement_plan`（人が明示承認した不変の計画本文と `content_hash`）を付ける。Serverは当面この action を `plan_delivery_mode='simulated'` の模擬端末に、既定無効フラグの下でのみ配送する。適用対象は新しい計画なので `current_plan_revision_id` との一致は求めない。詳細は [計測計画 v1](measurement_plan_v1.md)。
 
+**v1.3 後方互換追加（M3 #146、2026-12-21）:** claim に任意 `applied_plan_revision_id`（端末が実際に適用した計測計画、nullable）。キーなし＝従来（apply の重複判定は `current_plan_revision_id`）、`null`＝未適用、UUID＝その計画の apply を再配送しない。apply 以外の action は常に `current_plan_revision_id`（承認範囲）と照合する。値は重複配送の抑止にだけ使い、適用成功の証拠にしない。v1.3 より前の Server は未知キーとして 422 で拒否するため、v1.3 以降の Server にだけ送る。
+
 ### IF-006 結果／再同期
 
 `POST /api/agent/v1/commands/{command_id}/report` と `POST /api/agent/v1/reconcile`
 
-Agentは各操作に `command_id`、`report_id`（UUID・冪等ID）、`state`、`observed_profile_revision_id`（nullable）、`result_reason`（nullable）、`reported_at` を報告。状態候補: `received|rejected|applying|applied_unverified|verified|failed|expired|cancelled|unknown`。`apply_measurement_plan` の `applied_unverified`/`verified` は同端末に登録済みの `observed_profile_revision_id` を必須とする（v1.2、無ければ422）。実行前に期限・版・安全条件・ユーザー介入を再確認し、`verified`のみ計測品質まで確認した成功。
+Agentは各操作に `command_id`、`report_id`（UUID・冪等ID）、`state`、`observed_profile_revision_id`（nullable）、`result_reason`（nullable）、`reported_at` を報告。状態候補: `received|rejected|applying|applied_unverified|verified|failed|expired|cancelled|unknown`。`apply_measurement_plan` の `applied_unverified`/`verified` は同端末に登録済みの `observed_profile_revision_id` を必須とする（v1.2、無ければ422）。v1.3（M3 #145）で任意 `observed_profile_revision_ids`（1〜3件、同端末・同車両に登録済み、sensor_kind ごとに1件まで。単数キーと併用時は単数が配列に含まれること）を追加し、ECU＋GNSS/IMU の計画を sensor_kind 別の revision で照合できる。エラー 422 `OBSERVED_PROFILE_SENSOR_DUPLICATE`／`OBSERVED_PROFILE_MISMATCH`／`UNKNOWN_PROFILE_REVISION`。実行前に期限・版・安全条件・ユーザー介入を再確認し、`verified`のみ計測品質まで確認した成功。
 
 再接続・再起動時のreconcileはローカル操作履歴・適用プロファイル実状態・run_id・最後に確認したcommand_id／計画版を提示し、Serverの期待状態と照合。結果不明のコマンドは**新しい操作として自動再実行せず**、安全側の判定に回す。ローカルユーザー介入と安全停止はServerから復帰を強制できない。
 
@@ -331,6 +333,7 @@ HTTP契約の基本的意味論とURIをv1設計選択として置いたが、**
 | 2026-10-12 | 0.2.0 | 委任を受け、通信の初版設計選択を具体化。HTTP/JSON、原子的バッチACK、UUID、定義先行同期、初版トークン認証、誤ACK防止と結合試験を明文化 |\n| 2026-10-12 | 1.0.0 | OpenAPIおよび詳細設計との整合を確認し設計ベースライン化。機能実装は別工程 |
 | 2026-12-19 | 1.1.0 | #68：§4.5 任意GNSS/IMU観測（profile `sensor_kind`、観測 `source_kind=device_sensor`、固定項目表）を後方互換追加。OpenAPI 1.1.0-draft |
 | 2026-12-20 | 1.2.0 | #71：IF-005 lease の任意 `measurement_plan`、apply 報告の観測profile必須を後方互換追加。配送は模擬端末のみ。OpenAPI 1.2.0-draft |
+| 2026-12-21 | 1.3.0 | M3 #146/#145：claim の任意 `applied_plan_revision_id`、apply 報告の任意 `observed_profile_revision_ids` を後方互換追加。OpenAPI 1.3.0-draft |
 
 ## Agent-local RLC2 integration candidate
 
