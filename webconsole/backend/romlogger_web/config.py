@@ -12,7 +12,8 @@ from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Alembic heads of zawa356/RomRaiderServer whose read contract was verified.
-KNOWN_SCHEMA_VERSIONS = ("0008_device_enrollment", "0009_admin_audit")  # 0009: W3-A admin audit (not readable by web)
+KNOWN_SCHEMA_VERSIONS = ("0008_device_enrollment", "0009_admin_audit",
+                         "0010_command_resolutions")  # 0009: W3-A admin audit, 0010: M3 #144 (neither readable by web)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:

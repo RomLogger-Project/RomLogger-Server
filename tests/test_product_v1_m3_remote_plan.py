@@ -5,6 +5,8 @@ Synthetic PG16 + mock device only (no vehicle, ECU or Android device).
   (apply duplicate check) from ``current_plan_revision_id`` (approved scope).
 - #145: apply report ``observed_profile_revision_ids`` ties an ECU+GNSS/IMU plan
   to one profile revision per sensor kind, observed within ONE run.
+- #144: an operator closes an UNKNOWN command as failed/cancelled (audited,
+  never success, never replayed); only a new explicitly issued command follows.
 """
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -13,6 +15,7 @@ import pytest
 
 from product_v1 import measurement, store
 from product_v1.measurement import approval
+from product_v1.principal import Principal
 
 from test_product_v1_measurement_delivery import (  # noqa: F401  (fixture re-export)
     URL, env, approved_plan, make_device, status)
@@ -287,3 +290,129 @@ def test_unit_mismatch_in_reported_profile_is_unverifiable(env):
     q = quality(env, d)
     assert q["state"] == "unverifiable" and q["reason"] == "observed_profile_parameter_mismatch"
     assert q["mismatched_parameter_ids"] == ["P8"]
+
+
+# ------------------------------------------------------------------ #144
+
+def unknown_apply(env):
+    """Apply leased, device dies mid-apply, lease lapses -> unknown (never replayed)."""
+    dev = env["dev"]
+    d, cmd = approved_plan(env, issue_to=dev)
+    dev.reconcile()
+    claim(dev, current=None, applied=None)
+    cid = cmd["command_id"]
+    assert dev.report(cid, "received").status_code == 200
+    with store.connect() as db:
+        db.execute("UPDATE v1_command_requests SET status='unknown' WHERE command_id=%s", (cid,))
+    return d, cid
+
+
+def resolve(env, cid, as_="failed", **kw):
+    args = {"reason": "checked on device: plan not applied", "device_state_checked": True}
+    args.update(kw)
+    return approval.resolve_unknown_command(env["who"]("approver"), cid, as_,
+                                            args["reason"], args["device_state_checked"])
+
+
+def test_unknown_blocks_until_operator_resolution_then_only_new_command_delivered(env):
+    dev = env["dev"]
+    d, cid = unknown_apply(env)
+    d2, _ = approved_plan(env, params=("P8",))            # newer approved plan, not issued
+    dev.reconcile()
+    assert claim(dev, current=None, applied=None)["status"] == "none"   # unknown blocks
+    out = resolve(env, cid)
+    assert out["status"] == "failed" and out["replayed"] is False
+    st = status(env, d)["commands"][0]
+    assert st["status"] == "failed" and st["stages"]["application"] == "failed"
+    assert st["resolution"]["by"] == "operator" and "reason" not in st["resolution"]
+    with store.connect() as db:
+        row = db.execute("SELECT * FROM v1_command_resolutions WHERE command_id=%s",
+                         (cid,)).fetchone()
+    assert row["previous_status"] == "unknown" and row["resolved_by"].startswith("test|")
+    # The resolved command is never re-delivered; nothing is claimable until a person
+    # explicitly issues a NEW command for the newly approved plan.
+    dev.reconcile(last_command_id=cid)
+    assert claim(dev, current=None, applied=None)["status"] == "none"
+    new = approval.issue_apply_command(env["who"]("approver"), d2["plan_revision_id"],
+                                       dev.device)
+    got = claim(dev, current=None, applied=None)
+    assert got["command"]["command_id"] == new["command_id"] != cid
+
+
+def test_late_device_report_after_resolution_conflicts_and_before_resolution_wins(env):
+    dev = env["dev"]
+    d, cid = unknown_apply(env)
+    resolve(env, cid, "cancelled")
+    r = dev.report(cid, "applying")
+    assert r.status_code == 409 and r.json()["error"]["code"] == "COMMAND_STATE_CONFLICT"
+    assert status(env, d)["commands"][0]["status"] == "cancelled"
+    # Other order: the late report resolves it first; the operator cannot override.
+    d2, cid2 = unknown_apply(env)
+    assert dev.report(cid2, "failed", result_reason="restart").status_code == 200
+    with pytest.raises(measurement.PlanError) as e:
+        resolve(env, cid2)
+    assert e.value.code == "conflict"
+
+
+@pytest.mark.parametrize("as_,kw,code", [
+    ("verified", {}, "invalid_argument"),
+    ("applied_unverified", {}, "invalid_argument"),
+    ("failed", {"device_state_checked": False}, "invalid_argument"),
+    ("failed", {"reason": "   "}, "invalid_argument"),
+    ("failed", {"reason": "x" * 501}, "invalid_argument"),
+])
+def test_resolution_input_rules(env, as_, kw, code):
+    d, cid = unknown_apply(env)
+    with pytest.raises(measurement.PlanError) as e:
+        resolve(env, cid, as_, **kw)
+    assert e.value.code == code
+    assert status(env, d)["commands"][0]["status"] == "unknown"
+
+
+def test_resolution_rejects_non_unknown_other_vehicle_and_roles(env):
+    dev = env["dev"]
+    d, cmd = approved_plan(env, issue_to=dev)
+    with pytest.raises(measurement.PlanError) as e:      # queued, not unknown
+        resolve(env, cmd["command_id"])
+    assert e.value.code == "conflict"
+    d2, cid = unknown_apply(env)
+    other = Principal("test|other", frozenset({"approver"}), frozenset({uuid4()}))
+    with pytest.raises(measurement.PlanError) as e:
+        approval.resolve_unknown_command(other, cid, "failed", "x", True)
+    assert e.value.code == "not_found"
+    reader = env["who"]("reader")
+    with pytest.raises(measurement.PlanError) as e:
+        approval.resolve_unknown_command(reader, cid, "failed", "x", True)
+    assert e.value.code == "forbidden"
+    with pytest.raises(measurement.PlanError) as e:
+        approval.resolve_unknown_command(env["who"]("approver"), uuid4(), "failed", "x", True)
+    assert e.value.code == "not_found"
+
+
+def test_resolution_rows_are_append_only_and_unique(env):
+    d, cid = unknown_apply(env)
+    resolve(env, cid)
+    import psycopg
+    for sql in ("UPDATE v1_command_resolutions SET reason='x' WHERE command_id=%s",
+                "DELETE FROM v1_command_resolutions WHERE command_id=%s"):
+        with pytest.raises(psycopg.Error):
+            with store.connect() as db:
+                db.execute(sql, (cid,))
+    with pytest.raises(psycopg.Error):
+        with store.connect() as db:
+            db.execute("""INSERT INTO v1_command_resolutions(command_id,vehicle_id,device_id,
+                previous_status,resolved_status,reason,device_state_checked,resolved_by)
+                SELECT command_id,vehicle_id,device_id,'unknown','failed','again',true,'t'
+                FROM v1_command_requests WHERE command_id=%s""", (cid,))
+
+
+def test_cli_resolve_unknown(env, capsys):
+    from product_v1.measurement import cli
+    d, cid = unknown_apply(env)
+    base = ["--operator", "op1", "resolve-unknown", "--command-id", cid, "--as", "failed",
+            "--reason", "device checked"]
+    assert cli.main(base) == 2                     # missing --device-state-checked
+    assert "device_state_checked" in capsys.readouterr().err
+    assert cli.main(base + ["--device-state-checked"]) == 0
+    out = capsys.readouterr().out
+    assert '"status": "failed"' in out and '"resolved_by": "cli:op1"' in out

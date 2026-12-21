@@ -99,6 +99,7 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "v1_enrollment_codes":      (R,   (),  I),    # #101; admin issue (COLUMN_SELECT, no code_hmac)
     "v1_enrollment_attempts":   (RI,  (),  D),    # #101; admin prunes old slots in issue_code
     "v1_admin_audit":           ((),  (),  I),    # W3 0009: append-only, INSERT only
+    "v1_command_resolutions":   ((),  R,   R),    # M3 0010: CLI(owner) writes; status read
 }
 # Column-level SELECT per role kind, for tables that hold a secret-derived column the
 # role must never read. Only for tables whose table-level policy has no SELECT.

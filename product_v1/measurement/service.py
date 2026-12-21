@@ -470,13 +470,23 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
                    c.expires_at, c.updated_at,
                    (c.lease_until IS NOT NULL OR EXISTS (
                       SELECT 1 FROM v1_command_reports cr WHERE cr.command_id=c.command_id
-                   )) AS delivered_evidence
-            FROM v1_command_requests c WHERE plan_revision_id=%s
+                   )) AS delivered_evidence,
+                   rs.resolved_status, rs.resolved_at
+            FROM v1_command_requests c
+            LEFT JOIN v1_command_resolutions rs ON rs.command_id=c.command_id
+            WHERE plan_revision_id=%s
               AND action='apply_measurement_plan'
             ORDER BY issued_at, command_id
         """, (pid,)).fetchall()
         commands = []
         for c in cmds:
+            extra = {}
+            if c["resolved_status"]:
+                # M3 #144: operator closed an unknown command; the reason text
+                # stays in the management audit and is not returned here.
+                extra["resolution"] = {"by": "operator", "previous_status": "unknown",
+                                       "resolved_status": c["resolved_status"],
+                                       "resolved_at": c["resolved_at"].isoformat()}
             commands.append({
                 "command_id": str(c["command_id"]), "device_id": str(c["device_id"]),
                 "status": c["status"], "updated_at": c["updated_at"].isoformat(),
@@ -487,6 +497,7 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
                     "application": _APPLY.get(c["status"], "not_started"),
                     "quality": _quality(db, c, row["plan_payload"]),
                 },
+                **extra,
             })
     return {
         "plan_revision_id": str(pid), "task_id": str(row["task_id"]),
