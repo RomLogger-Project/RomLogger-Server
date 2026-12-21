@@ -36,7 +36,7 @@
 ## 2. 公開関数（MCP 境界、共有契約 §4）
 
 `from product_v1.measurement import list_plannable_parameters, create_plan_draft, get_plan_status, PlanError, LIMITS`。
-承認・却下・失効・配送発行は `product_v1.measurement.approval`（`__init__` から再公開しない）で、管理CLIからのみ使う。
+承認・却下・失効・配送発行は `product_v1.measurement.approval`（`__init__` から再公開しない）で、管理CLIと管理API（[admin_api_v1_plans.md](admin_api_v1_plans.md)、Access JWT＋オーナー許可リストで認証。2026-12-21 W4-A 追記）からのみ使う。MCP からは使わない。
 
 - 全関数の先頭で `Principal.may_access(vehicle_id)` と役割を検証。他車両・不存在は同じ `not_found`。
 - `list_plannable_parameters`（reader / planner / approver）: 最新 capability snapshot の ECU 項目（`verified = availability=='verified_readable'`、`unsupported` も表示）＋ #68 固定表の GNSS/IMU（Server に証跡がないため常に `verified=false`, `availability="defined"`）。
