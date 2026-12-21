@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 版 | v0.1（2026-12-21、統括スレッド） |
+| 版 | v0.2（2026-12-21、統括スレッド。v0.2：Web のモジュール構成 `81bd149`、管理 API `/healthz`） |
 | 指示書 | [2026-12-21_WEB_W1-W4_parallel.md](../instructions/2026-12-21_WEB_W1-W4_parallel.md) |
 | 統合ブランチ | `sprint/web-console-w1-w4`（最新 main `d20e085` 起点、PR #127 の `98cc2f0` を merge 済み、`webconsole/` に配置） |
 | 子タスクの branch | `task/web-<id>`（例 `task/web-w3a-admin-api`）。Draft PR の base は `sprint/web-console-w1-w4` |
@@ -15,12 +15,12 @@
 | 範囲 | 所有者 |
 | --- | --- |
 | `webconsole/` の骨格：`frontend/src/app/`（shell・nav・router・機能登録）、`frontend/src/shared/`、`backend/romlogger_web/{app,config,db,contract,access,admin_client}.py`、`webconsole/Dockerfile`、compose、CI、`docs/architecture.md`、台帳 | 統括 |
-| `frontend/src/features/analysis/`、`backend/romlogger_web/routes/analysis.py`、`queries/analysis.py`（新規分） | W2-A |
-| `frontend/src/features/export/`、`backend/romlogger_web/export.py`、`routes/export.py` | W2-B |
+| `frontend/src/features/analysis/`、`backend/romlogger_web/routes/analysis.py`、`backend/romlogger_web/queries/series.py`（と新規の解析用 queries） | W2-A |
+| `frontend/src/features/export/`、`backend/romlogger_web/routes/export.py`、`backend/romlogger_web/queries/export.py` | W2-B |
 | `product_v1/admin_api/` の `audit.py`・`routers/vehicles.py`・`routers/devices.py`・`routers/enrollment.py`、`product_v1/db_roles.py`、migration `0009_*`、`docs/interfaces/admin_api_v1.md`。骨格 `app.py`・`auth.py`・`errors.py`（統括が `898b99e` で作成）は W3-A が引き継いで変更してよい（W4-A は変更しない） | W3-A |
-| `frontend/src/features/vehicles/` | W3-B |
+| `frontend/src/features/vehicles/`（`app/features.ts` への 1 行登録を含む） | W3-B |
 | `product_v1/admin_api/routers/plans.py`、`docs/interfaces/admin_api_v1_plans.md`、migration `0010_*`（必要な場合のみ） | W4-A |
-| `frontend/src/features/plans/` | W4-B |
+| `frontend/src/features/plans/`（`app/features.ts` への 1 行登録を含む） | W4-B |
 | 既存 `product_v1/{enrollment,credentials,measurement/*}.py` | 原則変更しない。業務ルールの共通化で変更が要る場合は担当（W3-A／W4-A）が最小限で行い、PR に理由を書く |
 | `compose.production.yaml`、既存 migration | 変更禁止 |
 
@@ -52,6 +52,7 @@
 ## 4. Web 側の管理クライアント（統括）
 
 - Web backend の `/api/admin/{path}` が管理 API の `/admin/v1/{path}` へ転送する（`admin_client.py`）。転送するのは GET と POST だけ、パスは `^[a-z0-9-]+(/[A-Za-z0-9-]+)*$` に限る。転送するヘッダーは `Cf-Access-Jwt-Assertion`、`Content-Type`、`X-RomLogger-Admin-Client`（Web が付与）だけ。メールアドレス等のヘッダーは転送しない。
+- 実装は `81bd149`（`webconsole/backend/romlogger_web/admin_client.py`、`webconsole/frontend/src/shared/adminClient.ts`、`src/app/features.ts`）。`/api/status.admin` は管理 API の `/healthz`（内部トークンのみ、JWT 不要、利用者情報なし）で判定する。
 - `WEB_ADMIN_API_URL` 未設定なら管理機能は無効（`/api/admin/*` は 404、`/api/status.admin = "disabled"`）。到達不能は 503 `admin_unavailable`（タイムアウト 10 秒）。閲覧機能は管理 API の状態に依存しない。
 - CSRF：Web は `/api/admin/*` の POST に `Origin` がリクエストのホストと一致すること（無い場合は拒否）、`Content-Type: application/json`、`X-RomLogger-CSRF: 1` を要求する。
 - フロント：`src/shared/adminClient.ts`（統括）の `adminGet<T>(path)` / `adminPost<T>(path, body)` を使う。エラーは `AdminError { status, code, message }`。`/api/status` の `admin` で機能の表示・無効化を判断する。
