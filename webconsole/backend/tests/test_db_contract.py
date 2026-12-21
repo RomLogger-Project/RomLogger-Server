@@ -17,6 +17,7 @@ def test_status_ok(client):
     assert r.status_code == 200, r.text
     assert r.json()["contract"] == {"ok": True, "code": "ok", "schema_version": "0009_admin_audit",
                                     "problems": []}
+    assert r.json()["limits"]["analysis"]["max_targets"] == 4
 
 
 @pytest.mark.parametrize("stmt", [

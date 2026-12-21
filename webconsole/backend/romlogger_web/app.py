@@ -24,6 +24,7 @@ from .config import Settings, load
 from .contract import ContractChecker
 from .db import Database, DataError
 from .http import Ctx, csv_safe, local_day_bounds  # noqa: F401  (re-exported for tests)
+from .queries import analysis as q_analysis, pairing as q_pairing
 from .routes import analysis, catalog, export, logs, trips
 
 # Read feature routes, registered in this order.
@@ -102,7 +103,15 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                            "export_max_span_days": s.export_max_span_days,
                            "gnss_break_seconds": s.gnss_break_seconds,
                            "gnss_max_accuracy_m": s.gnss_max_accuracy_m,
-                           "series_break_seconds": s.series_break_seconds},
+                           "series_break_seconds": s.series_break_seconds,
+                           # Fixed safety bounds of the analysis queries (code constants, not
+                           # settings): shown so the UI and operators can see them.
+                           "analysis": {"max_targets": q_analysis.MAX_TARGETS,
+                                        "max_hist_bins": q_analysis.MAX_HIST_BINS,
+                                        "max_raw_per_param": q_pairing.MAX_RAW_PER_PARAM,
+                                        "max_raw_per_request": q_pairing.MAX_RAW_PER_REQUEST,
+                                        "max_scatter_points": q_pairing.MAX_SCATTER_POINTS,
+                                        "max_tolerance_ms": q_pairing.MAX_TOLERANCE_MS}},
                 "map_tiles": {"default": "off", "provider_origin": TILE_ORIGIN},
                 "admin": admin.probe()}
         return JSONResponse(body, status_code=200 if result["ok"] else 503)
