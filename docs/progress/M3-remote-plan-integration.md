@@ -14,14 +14,15 @@
 | 版 | 担当 | branch | PR | 状態 |
 | --- | --- | --- | --- | --- |
 | 契約案 v0.1 | 統括 | `sprint/m3-remote-plan-integration` | — | 2026-12-21 Android #60 に共有（**案**） |
-| R2 #146 | 統括（同スレッド） | `sprint/m3-remote-plan-integration` に直接コミット | 統合 Draft PR | 着手 |
-| R1 #145 | 統括（同スレッド） | 同上 | 同上 | — |
-| R3 #144 | 統括（同スレッド） | 同上 | 同上 | — |
-| R4 統合 | 統括 | `sprint/m3-remote-plan-integration` → main | 未作成 | — |
+| 契約 v1.0（確定） | 統括 | 同上 | #147 | 2026-12-21 確定。§2 の内容で実装（差分は §2.3 の同状態遅延 report の扱いのみ明確化）。契約に関わるコードは `7531e7e` 以降不変 |
+| R2 #146 | 統括（同スレッド） | 統合branchに直接コミット | #147 | 実装・試験済み |
+| R1 #145 | 統括（同スレッド） | 統合branchに直接コミット | #147 | 実装・試験済み |
+| R3 #144 | 統括（同スレッド） | 統合branchに直接コミット | #147 | 実装・試験済み |
+| R4 統合 | 統括 | `sprint/m3-remote-plan-integration` → main | [#147](https://github.com/zawa356/RomRaiderServer/pull/147) Draft | CI・Lab PASS、ChatGPT レビュー待ち |
 
 指示書の更新方針（2026-12-21、ブランチ乱立を避け既存の統合ブランチ/Draft PR に集約）に従い、Issue 単位の子ブランチ・子 PR は作らず、Issue ごとのコミットに分けて統合ブランチへ直接積む。独立レビューは統合 Draft PR に対して行う。共有ファイル（`product_v1/api.py`、`product_v1/commands.py`、OpenAPI、`docs/interfaces/*`、migration）は R2→R1→R3 の順に直列で編集する。
 
-## 2. 契約案 v0.1（**案**。確定は R4 で SHA とともに記録）
+## 2. 契約 v1.0（2026-12-21 確定。v0.1 案から意味の変更なし）
 
 すべて wire v1 の**任意追加**。既存キーの意味・必須性・エラーコードは変えない。旧クライアント（新キーを送らない）は従来と同じ挙動になる。
 注意：Server の要求モデルは未知キーを 422 で拒否するため、新キーは**確定 SHA 以降の Server にだけ**送る（旧 Server には送らない）。
@@ -88,16 +89,27 @@ python -m product_v1.measurement.cli --operator NAME resolve-unknown \
 - resolve-unknown を管理 API／Web から使う場合、admin ロールに `v1_command_resolutions` の INSERT が必要（現状は CLI＝owner 接続のみ、admin は SELECT）。
 - `applying`／`applied_unverified` で端末が沈黙した場合の終結は対象外（unknown のみ）。
 
-## 3. 受入（R4 で記入）
+## 3. 受入
 
 | 項目 | 結果 |
 | --- | --- |
-| R1/R2/R3 単体・結合（ローカル PG16） | NOT RUN |
-| CI | NOT RUN |
-| Ubuntu Lab 隔離 PG16＋合成端末 | NOT RUN |
-| Android 合成 E2E 照合 | NOT RUN |
+| ローカル PG16（クラウド） | PASS @ d9beb1e：product_v1 287、acceptance 56（skip 0）、product_mcp 60、webconsole 235。7531e7e で M3＋wire 43 を再実行して PASS |
+| 独立レビュー（pr-review-toolkit） | P0/P1 なし。P2/P3 は 7531e7e で対応、残りは §2.4 |
+| CI（#147） | 91682de：13 ジョブすべて成功 |
+| Ubuntu Lab 隔離 PG16（使い捨てコンテナ、loopback） | PASS @ 7531e7e：migrate upgrade×2・check（0010）、product_v1 288、acceptance 56（skip 0。初回は pg_dump/age/curl 不足の環境起因で失敗→導入後全件 PASS）、M3 合成端末試験 28。後片付け済み。Lab ホストに python3-venv が無いため python:3.12-slim コンテナ内で実行 |
+| Android 合成 E2E 照合 | Android 側担当（確定 SHA 共有済み） |
+
+### Android との照合表（S4-A3 BLOCKED → M3）
+
+| S4-A3 | Server M3 | Android 側で必要な対応 |
+| --- | --- | --- |
+| BLOCKED-1 混在計画が unverifiable | report の `observed_profile_revision_ids` で sensor_kind 別に照合 | applied_unverified に ECU/GNSS/IMU の全 revision を入れる（登録後）。同一 run で全項目を送る |
+| BLOCKED-2 suspend が適用前に届かない | claim の `applied_plan_revision_id` | current＝reconcile の `server_expected_plan_revision_id`、applied＝ジャーナルの適用済み計画（未適用は null） |
+| BLOCKED-3 unknown を解消できない | CLI `resolve-unknown` | 端末側は利用者確認でローカル解消。終結後の遅延 report の 409 は再送しない |
+| 旧 Server 互換 | 新キーは未知キーとして 422 | 1.3.0（本 PR）以降の Server にだけ新キーを送る |
 
 ## 4. 記録
 
 - 2026-12-21：統合branch作成（main `dc82937`＋指示書）。契約案 v0.1 を作成し Android #60 に共有（cdf60ee）。
+- 2026-12-21：R2/R1/R3 実装、独立レビュー対応、#147 作成、CI・Lab PASS。停車受入の Server 手順 `docs/ops/m3_field_acceptance_remote_plan.md` と `compose.field-acceptance.yaml` を準備（既定無効、本番未実施）。
 - 2026-12-21：指示書更新（`2a75e37`、アジャイル優先・統合ブランチ集約・同一停車受入の準備）を取り込み、子ブランチ方式をやめた。
