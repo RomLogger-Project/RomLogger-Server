@@ -14,6 +14,8 @@ import { SERIES_COLORS, seriesKey, type Layout } from '@/features/analysis/serie
 import StateBlock from '@/shared/components/StateBlock.vue'
 import DataClassChip from '@/shared/components/DataClassChip.vue'
 import SeriesChart from '@/features/analysis/SeriesChart.vue'
+import UserPresetMenu from './UserPresetMenu.vue'
+import { resolveUserPreset, type UserPreset } from './userPresets'
 
 const route = useRoute()
 const router = useRouter()
@@ -131,6 +133,14 @@ function setParams(ids: string[]) {
   patch({ params: ids.slice(0, maxParams.value).join(',') || undefined, preset: undefined })
 }
 function setPreset(key: string | null) { patch({ preset: key ?? undefined }) }
+// Saved (browser) presets: IDs absent for this target are listed as 未取得, never filled.
+const userPresetMissing = ref<string[]>([])
+function applyUserPreset(p: UserPreset) {
+  const r = resolveUserPreset(p, new Set(plottable.value.map((x) => x.parameter_id)))
+  userPresetMissing.value = r.missing
+  tooMany.value = r.found.length > maxParams.value
+  patch({ params: r.found.slice(0, maxParams.value).join(',') || undefined, preset: undefined })
+}
 
 // ---- series ------------------------------------------------------------------------------
 const resp = ref<SeriesResponse | null>(null)
@@ -234,6 +244,10 @@ const partialRun = computed(() => Boolean(q.value.run && (q.value.from || q.valu
             </v-btn>
             <v-btn size="small" data-test="preset-custom" :color="!q.preset ? 'primary' : undefined" :variant="!q.preset ? 'flat' : 'tonal'"
                    @click="setPreset(null)">カスタム</v-btn>
+            <UserPresetMenu :current="{ parameter_ids: q.params }" @apply="applyUserPreset" />
+          </div>
+          <div v-if="userPresetMissing.length" class="text-caption text-medium-emphasis mb-1" data-test="user-preset-missing">
+            保存したプリセットのうち未取得：{{ userPresetMissing.join('、') }}（補完しません）
           </div>
           <v-autocomplete :model-value="q.params" :items="paramItems" :loading="paramsLoading" multiple chips closable-chips
                           label="項目を検索（ID・名称）" density="compact" variant="outlined" :prepend-inner-icon="icons.search"
