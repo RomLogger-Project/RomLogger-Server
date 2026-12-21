@@ -1,7 +1,8 @@
 """Explicit human approval and command issuance for measurement plans.
 
 NOT exported to the product MCP (contract §2/§4): reached only through the
-management CLI ``python -m product_v1.measurement.cli``. Each function requires
+management CLI ``python -m product_v1.measurement.cli`` and the owner-only
+management API (``product_v1.admin_api.routers.plans``, W4-A). Each function requires
 a Principal with the ``approver`` (or ``admin`` for device flags) role, and
 approval requires the operator to restate the plan's content hash prefix so that
 neither natural language nor an AI suggestion alone can approve a plan.
