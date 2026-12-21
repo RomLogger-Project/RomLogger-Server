@@ -2,9 +2,11 @@
 # Synthetic data and TEST keys only. Not for production: it enables HTTP enrollment,
 # command claim and simulated plan delivery, which production keeps off.
 #
-#   scripts/acceptance/web_w5_lab.sh        # keys -> up -> seed -> flow -> admin-off -> down -v
+#   scripts/acceptance/web_w5_lab.sh        # env -> up -> seed -> users -> auth flow (W6)
+#                                           # -> W3/W4 flow -> IdP down -> admin-off -> down -v
 #
-# * Own project name (rl-web-w5-lab), own volume, loopback ports only (28183 / 28191).
+# * Own project name (rl-web-w5-lab), own volumes, loopback ports only (28183 / 28191 / 29400).
+# * Web login (W6): local users created with the auth CLI, mock OIDC provider (idp) for SSO.
 # * The admin API verifies the Web-signed owner assertion (W6-C) with a random Lab key
 #   (LAB_ASSERTION_KEY in .lab/w5/lab.env). No real IdP, Cloudflare or device.
 # * Teardown: docker compose -p rl-web-w5-lab -f compose.webconsole.lab.yaml down -v
@@ -104,10 +106,52 @@ services:
       WEB_ADMIN_API_URL: http://admin-api:8095
       WEB_ADMIN_INTERNAL_TOKEN: ${LAB_INTERNAL_TOKEN}
       WEB_ADMIN_ASSERTION_KEY: ${LAB_ASSERTION_KEY:?}
-    ports: ["127.0.0.1:${LAB_WEB_PORT:-28191}:8080"]
+      <<: &webauth
+        WEB_AUTH_DB_PATH: /data/auth.sqlite3
+        # Isolated loopback Lab over plain HTTP: cookie without Secure, mock IdP over http on
+        # 127.0.0.1 (the idp service shares this container's network namespace). Lab only.
+        WEB_COOKIE_SECURE: "false"
+        WEB_OIDC_ISSUER: http://127.0.0.1:29400
+        WEB_OIDC_CLIENT_ID: lab-web-console
+        WEB_OIDC_CLIENT_SECRET: ${LAB_OIDC_CLIENT_SECRET:?}
+        WEB_OIDC_REDIRECT_URI: http://127.0.0.1:${LAB_WEB_PORT:-28191}/api/auth/oidc/callback
+        WEB_OIDC_LABEL: Lab IdP
+        WEB_OIDC_ALLOW_INSECURE_LOOPBACK: "true"
+    volumes: [w6labauth:/data]
+    # 29400: the mock IdP (same netns) so a browser on the Lab host can reach it too.
+    ports: ["127.0.0.1:${LAB_WEB_PORT:-28191}:8080", "127.0.0.1:29400:29400"]
     depends_on: { web-role-setup: { condition: service_completed_successfully } }
     cap_drop: [ALL]
     <<: *hardening
+
+  # Mock OpenID Provider (Lab only), inside the web container's network namespace.
+  idp:
+    build: ./scripts/acceptance/lab_idp
+    image: romlogger-lab-idp:w6lab
+    network_mode: "service:web"
+    depends_on: { web: { condition: service_started } }
+    <<: *hardening
+
+  # W6 auth acceptance (A1/A2/B1/B2/C1) in the web image: same network namespace as web
+  # (web at 127.0.0.1:8080, IdP at 127.0.0.1:29400) and the auth volume for the recovery CLI.
+  authflow:
+    profiles: ["flow"]
+    image: romlogger-web:w5lab
+    network_mode: "service:web"
+    entrypoint: ["python", "/flow/web_w6_auth_flow.py", "--web-url", "http://127.0.0.1:8080",
+                 "--admin-url", "http://admin-api:8095"]
+    environment:
+      <<: *webauth
+      LAB_OWNER_USER: lab-owner
+      LAB_VIEWER_USER: lab-viewer
+      LAB_WEB_OWNER_PASSWORD: ${LAB_WEB_OWNER_PASSWORD:?}
+      LAB_WEB_VIEWER_PASSWORD: ${LAB_WEB_VIEWER_PASSWORD:?}
+      LAB_INTERNAL_TOKEN: ${LAB_INTERNAL_TOKEN}
+      LAB_ASSERTION_KEY: ${LAB_ASSERTION_KEY}
+    volumes: ["./scripts/acceptance:/flow:ro", "w6labauth:/data"]
+    depends_on: { web: { condition: service_started } }
+    <<: *hardening
+    restart: "no"
 
   # Owner CLI (simulated-device flag etc.), run on demand with --profile ops.
   ops:
@@ -129,16 +173,14 @@ services:
     image: romlogger-server:w5lab
     entrypoint: ["python", "scripts/acceptance/web_w5_flow.py",
                  "--web-url", "http://web:8080", "--agent-url", "http://api-v1:8003",
-                 "--jwt-key", "/keys/jwt.pem", "--kid", "lab-kid",
-                 "--aud", "lab-aud-w5-0123456789",
-                 "--issuer", "https://lab-team.cloudflareaccess.invalid",
-                 "--owner-email", "owner@example.invalid",
                  "--set-simulated-cmd",
                  "python -m product_v1.measurement.cli --operator lab simulated-device --device-id {device_id} --on"]
     environment:
       DATABASE_URL: postgresql://romlogger:${LAB_OWNER_PASSWORD}@db:5432/rlweb_w5lab
-    user: "${LAB_UID:-10001}"          # host uid so the 0600 test key is readable
-    volumes: ["${LAB_KEY_DIR:-./.lab/w5}:/keys:ro"]
+      LAB_OWNER_USER: lab-owner
+      LAB_VIEWER_USER: lab-viewer
+      LAB_WEB_OWNER_PASSWORD: ${LAB_WEB_OWNER_PASSWORD:?}
+      LAB_WEB_VIEWER_PASSWORD: ${LAB_WEB_VIEWER_PASSWORD:?}
     depends_on:
       web: { condition: service_started }
       api-v1: { condition: service_started }
@@ -148,3 +190,4 @@ services:
 
 volumes:
   w5labdb:
+  w6labauth:
