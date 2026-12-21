@@ -21,10 +21,10 @@ from zoneinfo import ZoneInfo
 import psycopg
 import pytest
 import synthdb
-from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 
 from romlogger_web import queries as q
+from authutil import logged_in, make_settings
 from romlogger_web.app import create_app
 from romlogger_web.config import Settings
 from romlogger_web.db import Database
@@ -123,9 +123,9 @@ def edge(pg):
                                              password=os.environ["_RLWEB_TEST_PW"])
     va = info["ids"]["vehicle_a"]
     runs = _insert_edge(owner_url, va, synthdb.uid("device", "A1"))
-    s = Settings(database_url=web_url)
+    s = make_settings(web_url)
     db = Database(s)
-    with TestClient(create_app(s, db)) as c:
+    with logged_in(create_app(s, db), "viewer") as c:
         yield {"client": c, "web_url": web_url, "va": va, "runs": runs}
     db.close()
     synthdb.drop(ADMIN, name)
@@ -260,9 +260,9 @@ def test_estimate(edge):
 
 
 def test_estimate_over_limit(edge):
-    s = Settings(database_url=edge["web_url"], export_max_rows=1000)
+    s = make_settings(edge["web_url"], export_max_rows=1000)
     db = Database(s)
-    with TestClient(create_app(s, db)) as c:
+    with logged_in(create_app(s, db), "viewer") as c:
         p = {"from_date": "2026-12-10", "to_date": "2026-12-21"}
         est = c.get(f"/api/vehicles/{edge['va']}/export/estimate", params=p).json()
         assert est["over_limit"] is True and est["rows"] > 1000

@@ -6,6 +6,7 @@ refuses to serve data if the role can write or can read secrets (fail closed).
 """
 from __future__ import annotations
 
+import ipaddress
 import os
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -64,7 +65,27 @@ class Settings:
     admin_api_url: str = ""
     admin_internal_token: str = ""
     admin_timeout_s: float = 10.0
+    # Web authentication (docs/interfaces/web_auth_v1.md). The auth store is a
+    # Web-only SQLite file; it is created if missing and never re-initialised.
+    auth_db_path: str = "/data/auth.sqlite3"
+    cookie_secure: bool = True              # false = isolated loopback tests only
+    public_origin: str = ""                 # exact Origin for POSTs; empty = same as Host
+    session_max_hours: int = 12
+    session_idle_minutes: int = 120
+    # Generic OIDC SSO (optional). All four of issuer/client_id/redirect_uri set = configured.
+    oidc_issuer: str = ""
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    oidc_redirect_uri: str = ""
+    oidc_scopes: str = "openid profile"
+    oidc_label: str = "SSO"
+    oidc_ca_file: str = ""
+    oidc_allow_insecure_loopback: bool = False
     extra: dict = field(default_factory=dict)
+
+    @property
+    def oidc_configured(self) -> bool:
+        return bool(self.oidc_issuer and self.oidc_client_id and self.oidc_redirect_uri)
 
     @property
     def access_enabled(self) -> bool:
@@ -104,6 +125,7 @@ def load() -> Settings:
         access_aud=aud,
         static_dir=os.environ.get("WEB_STATIC_DIR") or None,
         **_admin_env(),
+        **auth_env(),
     )
 
 
@@ -117,3 +139,74 @@ def _admin_env() -> dict:
     if len(token.encode()) < 32:
         raise ValueError("WEB_ADMIN_INTERNAL_TOKEN (>= 32 bytes) is required with WEB_ADMIN_API_URL")
     return {"admin_api_url": url, "admin_internal_token": token}
+
+
+_LOOPBACK_NAMES = ("localhost",)
+
+
+def is_loopback_host(host: str | None) -> bool:
+    if not host:
+        return False
+    if host.lower() in _LOOPBACK_NAMES:
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
+
+
+def check_oidc(s: "Settings") -> None:
+    """Raise ValueError when the OIDC settings are partial or unsafe (contract §5)."""
+    from urllib.parse import urlsplit
+    parts = (s.oidc_issuer, s.oidc_client_id, s.oidc_redirect_uri)
+    if not any(parts) and not s.oidc_client_secret:
+        return
+    if not all(parts):
+        raise ValueError("WEB_OIDC_ISSUER, WEB_OIDC_CLIENT_ID and WEB_OIDC_REDIRECT_URI must be set together")
+    for name, url, suffix in (("WEB_OIDC_ISSUER", s.oidc_issuer, None),
+                              ("WEB_OIDC_REDIRECT_URI", s.oidc_redirect_uri, "/api/auth/oidc/callback")):
+        u = urlsplit(url)
+        if u.username or u.password or u.query or u.fragment or not u.hostname:
+            raise ValueError(f"{name} must be a plain https URL")
+        if u.scheme != "https":
+            if not (u.scheme == "http" and s.oidc_allow_insecure_loopback and is_loopback_host(u.hostname)):
+                raise ValueError(f"{name} must use https")
+        if suffix and not u.path.endswith(suffix):
+            raise ValueError(f"{name} must end with {suffix}")
+    if "openid" not in s.oidc_scopes.split():
+        raise ValueError("WEB_OIDC_SCOPES must include openid")
+    if not 1 <= len(s.oidc_label) <= 40:
+        raise ValueError("WEB_OIDC_LABEL must be 1-40 characters")
+
+
+def auth_env() -> dict:
+    """Auth settings from the environment (also used by the auth CLI)."""
+    secret = os.environ.get("WEB_OIDC_CLIENT_SECRET", "")
+    secret_file = os.environ.get("WEB_OIDC_CLIENT_SECRET_FILE", "").strip()
+    if secret and secret_file:
+        raise ValueError("set only one of WEB_OIDC_CLIENT_SECRET and WEB_OIDC_CLIENT_SECRET_FILE")
+    if secret_file:
+        with open(secret_file, encoding="utf-8") as f:
+            secret = f.read().strip()
+        if not secret:
+            raise ValueError("WEB_OIDC_CLIENT_SECRET_FILE is empty")
+    origin = os.environ.get("WEB_PUBLIC_ORIGIN", "").strip().rstrip("/")
+    if origin and not origin.startswith(("https://", "http://")):
+        raise ValueError("WEB_PUBLIC_ORIGIN must be an origin like https://web.example")
+    values = dict(
+        auth_db_path=os.environ.get("WEB_AUTH_DB_PATH", "").strip() or "/data/auth.sqlite3",
+        cookie_secure=_bool("WEB_COOKIE_SECURE", True),
+        public_origin=origin,
+        session_max_hours=_int("WEB_SESSION_MAX_HOURS", 12, 1, 720),
+        session_idle_minutes=_int("WEB_SESSION_IDLE_MINUTES", 120, 5, 43200),
+        oidc_issuer=os.environ.get("WEB_OIDC_ISSUER", "").strip().rstrip("/"),
+        oidc_client_id=os.environ.get("WEB_OIDC_CLIENT_ID", "").strip(),
+        oidc_client_secret=secret,
+        oidc_redirect_uri=os.environ.get("WEB_OIDC_REDIRECT_URI", "").strip(),
+        oidc_scopes=" ".join(os.environ.get("WEB_OIDC_SCOPES", "openid profile").split()),
+        oidc_label=os.environ.get("WEB_OIDC_LABEL", "").strip() or "SSO",
+        oidc_ca_file=os.environ.get("WEB_OIDC_CA_FILE", "").strip(),
+        oidc_allow_insecure_loopback=_bool("WEB_OIDC_ALLOW_INSECURE_LOOPBACK", False),
+    )
+    check_oidc(Settings(database_url=None, **values))
+    return values

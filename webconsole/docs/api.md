@@ -2,7 +2,9 @@
 
 > 解析 API（`/api/vehicles/{vid}/analysis/{compare,histogram,pairs,quality}`）は [analysis.md](analysis.md)、管理 API の中継（`/api/admin/*`）は [admin-boundary.md](admin-boundary.md) を参照してください。安全上限は `/api/status` の `limits`（解析は `limits.analysis`）で確認できます。
 
-すべて `GET`。応答は JSON（CSV を除く）。エラーは `{"error": {"code", "message"}}` で、DB の生メッセージ・接続先・SQL は含めません。データ API は DB 読み取り契約の検査に通った場合だけ応答し、通らなければ `503 contract_violation` などを返します（fail closed）。型は `frontend/src/lib/api.ts` と一致させます。
+**認証（W6）**：`/api/health`・`/api/auth/config`・`POST /api/auth/login`・`POST /api/auth/oidc/start`・`GET /api/auth/oidc/callback` 以外の `/api/*` はすべてセッションが必要です（未認証は `401 unauthenticated`）。`/api/status` もセッション必須になり、`auth: {mode, insecure_cookie}` を返します。認証 API は下の「認証 API」を参照。
+
+データ API はすべて `GET`。応答は JSON（CSV を除く）。エラーは `{"error": {"code", "message"}}` で、DB の生メッセージ・接続先・SQL は含めません。データ API は DB 読み取り契約の検査に通った場合だけ応答し、通らなければ `503 contract_violation` などを返します（fail closed）。型は `frontend/src/lib/api.ts` と一致させます。
 
 | パス | 主な引数 | 内容 |
 | --- | --- | --- |
@@ -32,3 +34,32 @@
 ## 入力検証
 
 UUID 形式、日付形式、TZ 名（IANA）、パラメーター ID（`[A-Za-z0-9_.:-]{1,64}`）、件数・期間上限。他車両の run を指定した場合は 404（存在の有無を区別しない）。
+
+## 認証 API（W6、契約 [web_auth_v1.md](../../docs/interfaces/web_auth_v1.md)）
+
+すべて JSON・`Cache-Control: no-store`。エラーは `{"error": {"code", "message"}}`。
+
+| メソッド・パス | 認証 | 内容 |
+| --- | --- | --- |
+| `GET /api/auth/config` | 不要 | `{mode, local_enabled, sso: {available, label}, setup_required}`。issuer・client_id・秘密は返さない。`setup_required` は有効な owner がいないとき true（作成はサーバーの CLI だけ） |
+| `POST /api/auth/login` | 不要（`X-RomLogger-CSRF: 1`） | `{username, password}` → 200 セッション＋Cookie。401 `invalid_credentials`（存在しない・誤り・無効化・パスワード未設定を区別しない）、429 `too_many_attempts`、403 `local_disabled`（sso_only） |
+| `POST /api/auth/logout` | 要 | 204。セッション削除・Cookie 消去 |
+| `GET /api/auth/session` | 要 | `{user: {id, username, role}, method, mode, expires_at, idle_expires_at, csrf_token}`（時刻は UTC の ISO 8601） |
+| `POST /api/auth/password` | 要 | `{current_password, new_password}` → 200 新セッション（本人の他セッションは失効）。403 `invalid_credentials`、422 `weak_password`（12〜256 文字）、409 `no_password`、429 |
+| `GET /api/auth/settings` | owner | `{mode, oidc: {configured, issuer, client_id, redirect_uri, scopes, client_secret_set, label}, users: [...], me: {sso_linked, sso_verified}}` |
+| `POST /api/auth/settings/mode` | owner | `{mode}` → 200 settings。409 `sso_not_configured`／`sso_not_verified`。許可されなくなった方式のセッションを失効（自分のセッションが失効したら Cookie も消去） |
+| `POST /api/auth/settings/unlink` | owner | `{user_id}` → 200 settings。対象の SSO 紐付けと OIDC セッションを削除。404 `not_found`、409 `would_lock_out`（sso_only で SSO 紐付けのある最後の owner） |
+| `POST /api/auth/oidc/start` | `login` は不要（`1`）、`link` は要（セッションの CSRF トークン） | `{purpose: "login"|"link"}` → 200 `{authorization_url}`＋結び付け Cookie `__Host-rl_oidc`（10 分）。503 `sso_unavailable`、403 `sso_disabled`、401 |
+| `GET /api/auth/oidc/callback` | 不要 | IdP からの戻り。成功 302 `/`（link は `/settings/access?linked=1`）、失敗 302 `/login?error=sso_failed|sso_not_registered|sso_disabled|sso_expired` |
+
+- **POST 共通**：`Origin` が同一 origin（`WEB_PUBLIC_ORIGIN` 設定時は完全一致）、`X-RomLogger-CSRF`（ログイン後は `session.csrf_token`、ログイン前の 2 つだけ `1`）、`Content-Type: application/json`。違反は 403 `csrf_rejected`／415。`/api/admin/*` の POST も同じ検査を Web 側で行ってから転送する（owner のみ、viewer は 403 `forbidden`）。
+- **Cookie**：`__Host-rl_session`（`Secure; HttpOnly; SameSite=Lax; Path=/`、Max-Age は絶対期限）。`WEB_COOKIE_SECURE=false`（隔離 loopback 試験専用）のときだけ `rl_session`・Secure なし、`/api/status` の `auth.insecure_cookie` が true。
+- **セッション**：ID は `token_urlsafe(32)`、保存は SHA-256 だけ。絶対期限 `WEB_SESSION_MAX_HOURS`（既定 12）、無操作 `WEB_SESSION_IDLE_MINUTES`（既定 120、最終アクセスの記録は 30 秒単位）。auth store（SQLite）に永続するので再起動後も有効。
+- **試行制限**：ユーザー名ごと 15 分 5 回、クライアントアドレスごと 15 分 30 回で 15 分ロック（SQLite に永続）。クライアントアドレスは直接の接続元（逆プロキシの背後では全員同じアドレスになる）。復旧は時間経過か CLI `unlock`。
+- **設定（環境変数）**：`WEB_AUTH_DB_PATH`（既定 `/data/auth.sqlite3`、書けなければ起動失敗）、`WEB_COOKIE_SECURE`、`WEB_PUBLIC_ORIGIN`、`WEB_SESSION_MAX_HOURS`、`WEB_SESSION_IDLE_MINUTES`、`WEB_OIDC_ISSUER`／`WEB_OIDC_CLIENT_ID`／`WEB_OIDC_REDIRECT_URI`（3 つ揃って有効）、`WEB_OIDC_CLIENT_SECRET` または `WEB_OIDC_CLIENT_SECRET_FILE`（無ければ public client＋PKCE）、`WEB_OIDC_SCOPES`（既定 `openid profile`）、`WEB_OIDC_LABEL`、`WEB_OIDC_CA_FILE`、`WEB_OIDC_ALLOW_INSECURE_LOOPBACK`（隔離試験専用）。
+
+### CLI（サーバー上で実行）
+
+`python -m romlogger_web.auth.cli <command>`（アプリと同じ環境変数を使う）。パスワードは非表示入力 2 回か、group/other が読めないファイル（`--password-file`）。パスワード・ハッシュ・トークンは表示しない。
+
+`create-owner --username U`、`add-user --username U --role owner|viewer [--no-password]`、`set-password --username U`（全セッション失効・ロック解除）、`unlock (--username U | --all)`、`set-mode local|hybrid|sso_only`（復旧は `set-mode local`）、`link-oidc --username U --subject S [--issuer I]`、`unlink-oidc --username U`、`disable-user`／`enable-user --username U`、`revoke-sessions (--username U | --all)`、`status`、`backup --out FILE`（SQLite online backup、0600、上書きしない。復元は停止中にファイルを置き換える）。
