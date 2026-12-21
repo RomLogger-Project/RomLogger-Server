@@ -1,9 +1,12 @@
 import { expect, test } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
+import { login } from './login'
 
 // W2-A: comparison, distribution/scatter, data quality and saved presets on the
 // synthetic DB (tools/synthdb.py). 2026-12-10 (JST) = morning run + start of the midnight run.
 const SHOTS = process.env.E2E_SHOTS_DIR
+
+test.beforeEach(async ({ page }) => { await login(page) })
 
 test('比較・分布・品質・プリセット保存（合成データ）', async ({ page }, info) => {
   const external: string[] = []

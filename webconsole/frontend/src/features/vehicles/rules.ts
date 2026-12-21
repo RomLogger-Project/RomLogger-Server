@@ -61,7 +61,7 @@ export function shortId(id: string): string {
 export function adminErrorMessage(e: unknown): string {
   if (!(e instanceof AdminError)) return '予期しないエラーが発生しました'
   switch (e.code) {
-    case 'unauthorized': return '認証が確認できません。ページを再読み込みしてください（Cloudflare Access の再ログインが必要な場合があります）'
+    case 'unauthorized': return '認証が確認できません。再度ログインしてください'
     case 'forbidden': return 'この操作の権限がありません（オーナーのみ）'
     case 'not_found': return `対象が見つかりません。一覧を更新してください（${e.message}）`
     case 'conflict': return `状態が変わったため操作できません。一覧を更新してください（${e.message}）`

@@ -7,6 +7,8 @@ import exportFeature from '@/features/export'
 import vehicles from '@/features/vehicles'
 import plans from '@/features/plans'
 import info from '@/features/info'
+import access from '@/features/access'
+import auth from '@/features/auth'
 
 // Register feature modules here, one per line (menu order is nav.order, not this order).
 export const FEATURES: FeatureDef[] = [
@@ -18,4 +20,6 @@ export const FEATURES: FeatureDef[] = [
   vehicles,
   plans,
   info,
+  access,
+  auth,
 ]

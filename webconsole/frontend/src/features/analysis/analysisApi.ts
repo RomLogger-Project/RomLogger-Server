@@ -1,6 +1,7 @@
 // Client of the W2-A analysis API (backend routes/analysis.py, docs/analysis.md).
 // Kept inside the feature so the analysis module can grow without touching shared/.
 import { ApiError, type ApiErrorBody, type DataClass } from '@/shared/api'
+import { noteResponse } from '@/shared/auth'
 
 export interface TargetInfo {
   key: string; kind: 'run' | 'day' | 'range'; label: string; run_id: string | null
@@ -76,6 +77,7 @@ async function get<T>(path: string, params: Params): Promise<T> {
   const body = await res.json().catch(() => null)
   if (!res.ok) {
     const e = (body as ApiErrorBody | null)?.error
+    noteResponse(res.status, path, e?.code)
     throw new ApiError(res.status, e?.code ?? 'http_' + res.status, e?.message ?? `エラー (${res.status})`)
   }
   return body as T

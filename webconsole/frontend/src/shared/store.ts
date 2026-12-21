@@ -24,20 +24,47 @@ export const store = reactive({
 watch(() => ({ vehicleId: store.vehicleId, dataClass: store.dataClass, tilesConsent: store.tilesConsent, theme: store.theme, layout: store.layout }),
   (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)) } catch { /* private mode */ } }, { deep: true })
 
+let generation = 0
+
+/**
+ * Load server status and vehicles. Called only once a login session exists (App.vue);
+ * nothing data-bearing is fetched before login. Results of a load that started before a
+ * logout/re-login (resetData) are dropped.
+ */
 export async function bootstrap(): Promise<void> {
+  const gen = ++generation
+  store.loaded = false
   try {
-    store.status = await api.status()
-    store.displayTz = store.status.display_tz
+    const st = await api.status()
+    if (gen !== generation) return
+    store.status = st
+    store.displayTz = st.display_tz
+    store.statusError = null
   } catch (e) {
+    if (gen !== generation) return
     store.statusError = (e as Error).message
   }
   try {
-    store.vehicles = (await api.vehicles()).items
+    const items = (await api.vehicles()).items
+    if (gen !== generation) return
+    store.vehicles = items
+    store.vehiclesError = null
     if (!store.vehicles.some((v) => v.vehicle_id === store.vehicleId)) store.vehicleId = store.vehicles[0]?.vehicle_id ?? null
   } catch (e) {
+    if (gen !== generation) return
     store.vehiclesError = (e as Error).message
   }
   store.loaded = true
+}
+
+/** Forget all server data (logout / expired session / user change). UI choices stay. */
+export function resetData(): void {
+  generation += 1
+  store.status = null
+  store.statusError = null
+  store.vehicles = []
+  store.vehiclesError = null
+  store.loaded = false
 }
 
 export function currentVehicle(): Vehicle | undefined {

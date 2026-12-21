@@ -84,9 +84,9 @@ const ADMIN_LABEL: Record<string, string> = { disabled: '無効（未設定）',
                 <dd><span class="mono">{{ st.contract.schema_version ?? '不明' }}</span>
                   <v-chip size="x-small" label variant="tonal" class="ml-2" :color="schemaVerified ? 'success' : 'warning'">{{ schemaVerified ? '検証済み' : '未検証' }}</v-chip></dd>
                 <dt>検証済みスキーマ版</dt><dd class="mono">{{ st.verified_schema_versions.join(', ') || '—' }}</dd>
-                <dt>Access JWT 検証</dt>
-                <dd><v-chip size="small" label variant="tonal" :color="st.access_jwt_verification ? 'success' : 'warning'">{{ st.access_jwt_verification ? '有効' : '無効' }}</v-chip>
-                  <span v-if="!st.access_jwt_verification" class="text-caption text-medium-emphasis ml-2">開発・検証用の構成です</span></dd>
+                <dt>Cloudflare Access JWT 検証（任意）</dt>
+                <dd><v-chip size="small" label variant="tonal" :color="st.access_jwt_verification ? 'success' : 'default'">{{ st.access_jwt_verification ? '有効' : '未使用' }}</v-chip>
+                  <span class="text-caption text-medium-emphasis ml-2">外側の入口を追加する任意設定です。アプリのログインは常に必要です</span></dd>
               </dl>
               <v-alert v-if="!st.contract.ok" type="error" variant="tonal" density="compact" class="mt-3" data-test="info-contract-problems">
                 <div class="mb-1">契約を満たしていない点:</div>
@@ -144,6 +144,22 @@ const ADMIN_LABEL: Record<string, string> = { disabled: '無効（未設定）',
         </v-card>
       </v-col>
 
+      <!-- login / access -->
+      <v-col cols="12">
+        <v-card data-test="info-auth">
+          <v-card-title class="text-subtitle-1">ログインと外部からのアクセス</v-card-title>
+          <v-card-text class="text-body-2">
+            <ul class="pl-4 help-list">
+              <li><b>Web Console を使うには、常にこのアプリへのログインが必要です。</b>ログインしていない状態では、データ・状態・CSV・管理機能のどれにもアクセスできません（サーバー側で拒否します）。</li>
+              <li>ログイン方法は、ユーザー名とパスワード（ローカル）、または組織の IdP による SSO（OIDC）です。どちらを使えるかはオーナーが「アクセス設定」で選びます。</li>
+              <li>Cloudflare Access／Tunnel などは、外側に HTTPS の入口を追加したい場合に任意で組み合わせられます。必須ではなく、アプリのログインの代わりにもなりません。</li>
+              <li>役割は<b>オーナー</b>（閲覧＋管理機能・アクセス設定）と<b>閲覧者</b>（閲覧のみ）です。</li>
+              <li>MCP（AI 連携）は別のシステムで、接続設定や権限はこの Web Console では管理しません。SSO を使う場合も、IdP には Web Console 用と MCP 用のアプリ登録を別々に作成します。</li>
+            </ul>
+          </v-card-text>
+        </v-card>
+      </v-col>
+
       <!-- management -->
       <v-col cols="12">
         <v-card data-test="info-admin">
@@ -151,7 +167,7 @@ const ADMIN_LABEL: Record<string, string> = { disabled: '無効（未設定）',
           <v-card-text class="text-body-2">
             <p class="mb-2">状態：<b data-test="info-admin-state">{{ ADMIN_LABEL[store.status?.admin ?? 'disabled'] }}</b></p>
             <p class="mb-0 text-medium-emphasis">
-              管理操作（車両の登録、ペアリングコードの発行、端末の失効、計測計画の承認・却下）は、内部の Server 管理APIを経由して行います。
+              管理操作（車両の登録、ペアリングコードの発行、端末の失効、計測計画の承認・却下）はオーナーだけが行え、内部の Server 管理APIを経由して行います。
               Web Console は DB を直接書き換えません。認可・業務ルール・監査は管理API側で行い、管理APIが無効・停止中でも閲覧機能はそのまま使えます。
             </p>
           </v-card-text>

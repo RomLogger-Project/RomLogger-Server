@@ -5,6 +5,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { AdminMock } from '../src/features/vehicles/mock/adminMock'
+import { csrfOf, login } from './login'
 
 const SHOTS = process.env.E2E_SHOTS_DIR
 
@@ -20,7 +21,7 @@ async function setup(page: Page, opts: { admin?: 'ok' | 'disabled' | 'unavailabl
     const req = route.request()
     const url = new URL(req.url())
     seen.urls.push(url.pathname + url.search)
-    if (req.method() === 'POST' && (req.headers()['x-romlogger-csrf'] !== '1' || req.headers()['content-type'] !== 'application/json')) seen.csrfMissing += 1
+    if (req.method() === 'POST' && ((!csrfOf(page) || req.headers()['x-romlogger-csrf'] !== csrfOf(page)) || req.headers()['content-type'] !== 'application/json')) seen.csrfMissing += 1
     const r = mock.handle(req.method(), url.pathname.replace(/^\/api\/admin\//, '') + url.search, req.postData() ? JSON.parse(req.postData()!) : undefined)
     const body = JSON.stringify(r.body)
     if (req.method() === 'GET') seen.responses.push(body)
@@ -30,6 +31,8 @@ async function setup(page: Page, opts: { admin?: 'ok' | 'disabled' | 'unavailabl
   page.on('console', (m) => consoleText.push(m.text()))
   return { mock, seen, consoleText }
 }
+
+test.beforeEach(async ({ page }) => { await login(page) })
 
 async function shot(page: Page, project: string, name: string) {
   if (!SHOTS) return

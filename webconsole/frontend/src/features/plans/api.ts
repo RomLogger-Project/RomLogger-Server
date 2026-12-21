@@ -48,7 +48,7 @@ export function errorText(e: unknown): string {
       invalid_argument: '入力内容が受け付けられませんでした',
       limit_exceeded: '上限を超えています',
       forbidden: 'この操作の権限がありません',
-      unauthorized: '認証を確認できません。ページを再読み込みしてください',
+      unauthorized: '認証を確認できません。再度ログインしてください',
       csrf_rejected: 'リクエスト元を確認できないため拒否されました',
       unavailable: 'サーバーのDBに接続できません',
     }
