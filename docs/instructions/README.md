@@ -29,3 +29,4 @@ Claude Code / Codex 等に渡す実装・研究指示書をこのディレクト
 | [本番MCP：ChatGPT / Claude共通接続](2026-12-20_PROD_mcp_multi_client.md) | #70 / #72 | VPS構築追補・認証設定 |
 | [S6: Server MVP ドキュメント最新化](2026-12-20_S6_documentation_refresh.md) | #119 / #74 / #70 / #72 | 文書整理・MVP引継ぎ |
 | [Web Console: W1レビュー修正・W2〜W4並列開発](2026-12-21_WEB_W1-W4_parallel.md) | #126 / #127 / #129 / #128 | 統合実装・管理UI・Lab受入 |
+| [Web Console: W6 ローカル認証・汎用OIDC SSO](2026-12-21_WEB_W6_auth_portability.md) | #140 / #139 | 認証汎用化・並列開発・Lab受入 |
