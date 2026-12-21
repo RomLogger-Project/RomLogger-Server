@@ -189,7 +189,10 @@
 - 読まない列：`v1_devices.token_sha256`、`v1_enrollment_codes.code_hmac`（列単位 SELECT で除外）。MCP 権限表（`v1_mcp_*`）・`v1_reconciliations`・PoC 表には権限なし。
 - 書く列：`v1_vehicles`（INSERT、UPDATE は `display_name` のみ）、`v1_devices.revoked_at`、`v1_enrollment_codes`（INSERT、UPDATE は `revoked_at` のみ）、`v1_enrollment_attempts`（1 日より古い計数の DELETE のみ。既存の発行処理が掃除する）、`v1_admin_audit`（INSERT のみ。SELECT/UPDATE/DELETE なし）。
 - 計測計画（W4-A）に必要な権限も同じロールに入れる（`admin_api_v1_plans.md`）。
-- ロールは `ROMLOGGER_ADMIN_DB_PASSWORD` を設定して `db_roles apply` したときだけ作られる。未設定の既存本番 Compose（app/mcp のみ）の動作は変わらない。ロールが存在すれば `check` が差分を検査する。
+- ロールは `ROMLOGGER_ADMIN_DB_PASSWORD` を設定して `db_roles apply` したときだけ作られる。未設定の既存本番 Compose（app/mcp のみ）の動作は変わらない。ロールが存在すれば `check` が差分を検査する（出力 `admin_role: checked / absent`）。
+- 導入：`python -m product_v1.migrate upgrade` → `ROMLOGGER_ADMIN_DB_PASSWORD=<24文字以上> python -m product_v1.db_roles apply`（owner の `DATABASE_URL` で実行）。管理 API コンテナの `DATABASE_URL` は `romlogger_admin` の URL にする。
+- 撤去（rollback）：管理 API を停止し、owner で `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM romlogger_admin; DROP OWNED BY romlogger_admin; DROP ROLE romlogger_admin;`。`v1_admin_audit` 表は監査履歴として残す（0009 の downgrade は拒否する）。残しても取り込み・MCP に影響しない。
+- 注意：ロールはクラスター共通。同じクラスターの別 DB で既定名 `romlogger_admin` が存在すると、その DB の `check` でも検査対象になる（試験では一意の名前を `--admin-role` で渡す）。
 
 ## 8. 監査（`v1_admin_audit`、migration 0009）
 
