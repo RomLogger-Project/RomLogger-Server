@@ -275,7 +275,9 @@ def resolve_unknown_command(principal: Principal, command_id, resolved_status: s
     M3 #144. Never marks unknown as success, never re-issues or replays anything.
     Serialized with device reports by the same vehicle row lock, so a late device
     report either lands first (the command is no longer unknown -> conflict here)
-    or after (terminal state -> the report gets COMMAND_STATE_CONFLICT).
+    or after (terminal state -> a report of a DIFFERENT state gets
+    COMMAND_STATE_CONFLICT; one repeating the same terminal state is only kept
+    as an audit report and changes nothing).
     """
     _actor(principal, "approver", None)   # role first: no existence oracle
     cid = _uuid(command_id, "command_id")
@@ -287,8 +289,8 @@ def resolve_unknown_command(principal: Principal, command_id, resolved_status: s
                         "Confirm that the device's actual state was checked",
                         {"field": "device_state_checked"})
     text = " ".join(reason.split()) if isinstance(reason, str) else ""
-    if not 1 <= len(text) <= REASON_MAX:
-        raise PlanError("invalid_argument", "Reason must be 1-500 characters",
+    if not 1 <= len(text) <= REASON_MAX or any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        raise PlanError("invalid_argument", "Reason must be 1-500 printable characters",
                         {"field": "reason"})
     with _connect() as db:
         row = db.execute("SELECT vehicle_id FROM v1_command_requests WHERE command_id=%s",

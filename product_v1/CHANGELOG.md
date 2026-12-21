@@ -11,7 +11,7 @@
 - OpenAPI 1.3.0-draft、wire v1 1.3.0
 
 ### Changed
-- apply report の単数 `observed_profile_revision_id` も同車両の登録を要求（従来は同端末のみ）
+- apply report の単数 `observed_profile_revision_id` も同車両の登録を要求（従来は同端末のみ）。quality は単数キーの ECU 計画でも sensor_kind・unit 一致と同一 run を要求（安全側）
 - `store.SCHEMA_VERSION`、head 期待値（3試験）、Web の `KNOWN_SCHEMA_VERSIONS` を 0010 に更新。DB 0010 と api-v1／product-mcp の新イメージは同じ更新窓で入れ替える（旧イメージは 0010 の DB で起動を拒否）
 
 ## [129] 管理 API：車両・端末・ペアリング（W3-A、2026-12-21、Draft PR／未マージ）

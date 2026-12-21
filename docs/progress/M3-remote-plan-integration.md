@@ -79,9 +79,14 @@ python -m product_v1.measurement.cli --operator NAME resolve-unknown \
 
 - 対象は `status='unknown'` のコマンドだけ（他は `conflict`）。`verified`／`applied_unverified` には変えられない。自動再実行しない。`--device-state-checked`（端末実状態を確認した旨の明示）と理由 1〜500 文字が必須。
 - 終結は追記専用の新表 `v1_command_resolutions`（migration `0010`、down=`0009`）に記録し、同一トランザクションで状態を更新。車両行ロックで端末 report と直列化。
-- 終結後に届いた端末の遅延 report は終端状態からの遷移になるため従来どおり 409 `COMMAND_STATE_CONFLICT`（Android は再送しない）。同じ `report_id` の再送は従来どおり `already_recorded`。
+- 終結後に届いた端末の遅延 report は、異なる状態なら 409 `COMMAND_STATE_CONFLICT`（Android は再送しない）、同じ状態なら状態不変のまま監査 report として 200。同じ `report_id` の再送は従来どおり `already_recorded`。
 - 終結により同端末の claim 停止が解け、**新しく明示承認・発行された**コマンドだけが配送される（終結したコマンドの再配送はない）。`get_plan_status.commands[]` に任意 `resolution{by:"operator", previous_status, resolved_status, resolved_at}` を追加（理由本文は返さない）。
 - Android は終結を知らないため、端末側の unknown は従来どおり利用者確認（`acknowledgeUnknownByUser`）でローカルに解消する。
+
+## 2.4 後続（P2/P3、別 Issue 候補）
+
+- resolve-unknown を管理 API／Web から使う場合、admin ロールに `v1_command_resolutions` の INSERT が必要（現状は CLI＝owner 接続のみ、admin は SELECT）。
+- `applying`／`applied_unverified` で端末が沈黙した場合の終結は対象外（unknown のみ）。
 
 ## 3. 受入（R4 で記入）
 

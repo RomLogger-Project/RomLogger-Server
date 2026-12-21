@@ -66,7 +66,7 @@ python -m product_v1.measurement.cli --operator NAME resolve-unknown --command-i
 - `revoke` は scope を失効し、queued は `cancelled`、leased は次の claim で `unknown`（実行有無を断定しない）。
 - CLI関数は役割を先に検証する（approver 以外には計画の存否を区別させない）。
 - 操作者名は `cli:<operator>` として `approved_by`/`decided_by` に記録。
-- **unknown の終結（M3 #144）**: `resolve-unknown` は `status='unknown'` のコマンドだけを、操作者が端末の実状態を確認したうえで（`--device-state-checked` 必須）理由（1〜500文字。秘密・トークン・位置を書かない）付きで `failed` か `cancelled` にする。成功系（`verified` 等）にはできず、再配送・自動再実行もしない。追記専用の `v1_command_resolutions`（migration `0010`、1コマンド1件、更新・削除禁止）に記録し、状態更新と同一トランザクション。車両行ロックで端末 report と直列化し、先に遅延 report が届いて unknown でなくなっていれば `conflict`、終結後に届いた遅延 report は終端状態からの遷移として 409 `COMMAND_STATE_CONFLICT`。終結で同端末の claim 停止が解け、以後は**新たに明示発行された**コマンドだけが配送される。`get_plan_status.commands[]` に任意 `resolution{by:"operator",previous_status,resolved_status,resolved_at}`（理由本文は返さない）。Web UI・管理 API への接続は後続。
+- **unknown の終結（M3 #144）**: `resolve-unknown` は `status='unknown'` のコマンドだけを、操作者が端末の実状態を確認したうえで（`--device-state-checked` 必須）理由（1〜500文字。秘密・トークン・位置を書かない）付きで `failed` か `cancelled` にする。成功系（`verified` 等）にはできず、再配送・自動再実行もしない。追記専用の `v1_command_resolutions`（migration `0010`、1コマンド1件、更新・削除禁止）に記録し、状態更新と同一トランザクション。車両行ロックで端末 report と直列化し、先に遅延 report が届いて unknown でなくなっていれば `conflict`、終結後に届いた遅延 report は、異なる状態なら終端状態からの遷移として 409 `COMMAND_STATE_CONFLICT`、終結と同じ状態（例：failed）なら状態を変えずに監査用 report として記録（200）。終結で同端末の claim 停止が解け、以後は**新たに明示発行された**コマンドだけが配送される。`get_plan_status.commands[]` に任意 `resolution{by:"operator",previous_status,resolved_status,resolved_at}`（理由本文は返さない）。Web UI・管理 API への接続は後続。
 
 ## 4. 配送の最小拡張（wire v1 後方互換）
 
@@ -74,7 +74,8 @@ python -m product_v1.measurement.cli --operator NAME resolve-unknown --command-i
 - lease 応答に任意 `measurement_plan`（`schema`, `plan_revision_id`, `content_hash`, `purpose`, `capability_snapshot_id`, `parameters[{parameter_id,name,unit,sensor_kind,rate_hz}]`）を追加。他 action の応答は不変。
 - **report**: `apply_measurement_plan` の `applied_unverified`/`verified` は `observed_profile_revision_id`（同端末に登録済み）が必須。無ければ 422 `OBSERVED_PROFILE_REQUIRED` / `UNKNOWN_PROFILE_REVISION`。他 action の report は不変。
 - **M3 #146 claim の任意 `applied_plan_revision_id`**: キーなし（旧クライアント）は上記どおり `current_plan_revision_id` で apply の重複を判定。キーあり（`null`＝未適用、UUID＝適用済み計画）のときは apply の重複判定だけをこの値で行い、apply 以外の action は常に `current_plan_revision_id`（承認範囲）と照合する。推奨は `current_plan_revision_id`＝直近 reconcile の `server_expected_plan_revision_id`、`applied_plan_revision_id`＝端末ジャーナルの適用済み計画。これで新しく承認された計画の task の `suspend_ai_changes` が端末の適用前にも配送される。値は重複配送の抑止にだけ使い、適用・品質の証拠にしない。未知の値は「異なる」扱い。
-- **M3 #145 report の任意 `observed_profile_revision_ids`**: 1〜3件・重複なし・同端末かつ同車両に登録済み・sensor_kind ごとに1件まで。単数キーと併用時は単数が配列に含まれること。applied 報告は単数か配列の少なくとも一方が必須。エラー 422 `OBSERVED_PROFILE_REQUIRED`／`UNKNOWN_PROFILE_REVISION`／`OBSERVED_PROFILE_SENSOR_DUPLICATE`／`OBSERVED_PROFILE_MISMATCH`。M3 以降、単数キーも同車両の登録を要求する（従来は同端末のみ）。
+- **M3 #145 report の任意 `observed_profile_revision_ids`**: 1〜3件・重複なし・同端末かつ同車両に登録済み・sensor_kind ごとに1件まで。単数キーと併用時は単数が配列に含まれること。applied 報告は単数か配列の少なくとも一方が必須。エラー 422 `OBSERVED_PROFILE_REQUIRED`／`UNKNOWN_PROFILE_REVISION`／`OBSERVED_PROFILE_SENSOR_DUPLICATE`／`OBSERVED_PROFILE_MISMATCH`。M3 以降、単数キーも同車両の登録を要求する（従来は同端末のみ）。また単数キーだけの ECU 計画でも、quality は項目の sensor_kind・unit が計画と一致し同一 run 内でそろうことを要求する（安全側の厳格化。capability と profile の単位表記が異なると `unverifiable`）。
+- `applied_plan_revision_id` がその計画と一致して配送されない apply は、期限まで `delivery=pending` のまま表示され、期限で `expired`（not_delivered）になる。
 - reconcile は変更なし（未解決 command があれば `action_required`、自動再実行しない）。
 - `DELIVERABLE_ACTIONS` は `("suspend_ai_changes",)` のまま。`SIMULATED_ONLY_ACTIONS=("apply_measurement_plan",)` を別に定義。
 

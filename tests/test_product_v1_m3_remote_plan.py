@@ -346,6 +346,9 @@ def test_late_device_report_after_resolution_conflicts_and_before_resolution_win
     r = dev.report(cid, "applying")
     assert r.status_code == 409 and r.json()["error"]["code"] == "COMMAND_STATE_CONFLICT"
     assert status(env, d)["commands"][0]["status"] == "cancelled"
+    # Same terminal state: kept as an audit report, state unchanged.
+    assert dev.report(cid, "cancelled", result_reason="late").status_code == 200
+    assert status(env, d)["commands"][0]["status"] == "cancelled"
     # Other order: the late report resolves it first; the operator cannot override.
     d2, cid2 = unknown_apply(env)
     assert dev.report(cid2, "failed", result_reason="restart").status_code == 200
@@ -360,6 +363,7 @@ def test_late_device_report_after_resolution_conflicts_and_before_resolution_win
     ("failed", {"device_state_checked": False}, "invalid_argument"),
     ("failed", {"reason": "   "}, "invalid_argument"),
     ("failed", {"reason": "x" * 501}, "invalid_argument"),
+    ("failed", {"reason": "bad\x00nul"}, "invalid_argument"),
 ])
 def test_resolution_input_rules(env, as_, kw, code):
     d, cid = unknown_apply(env)
