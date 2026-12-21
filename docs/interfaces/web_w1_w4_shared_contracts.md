@@ -17,7 +17,7 @@
 | `webconsole/` の骨格：`frontend/src/app/`（shell・nav・router・機能登録）、`frontend/src/shared/`、`backend/romlogger_web/{app,config,db,contract,access,admin_client}.py`、`webconsole/Dockerfile`、compose、CI、`docs/architecture.md`、台帳 | 統括 |
 | `frontend/src/features/analysis/`、`backend/romlogger_web/routes/analysis.py`、`queries/analysis.py`（新規分） | W2-A |
 | `frontend/src/features/export/`、`backend/romlogger_web/export.py`、`routes/export.py` | W2-B |
-| `product_v1/admin_api/`（`app.py`・`auth.py`・`audit.py`・`errors.py`・`routers/vehicles.py`・`routers/devices.py`・`routers/enrollment.py`）、`product_v1/db_roles.py`、migration `0009_*`、`docs/interfaces/admin_api_v1.md` | W3-A |
+| `product_v1/admin_api/` の `audit.py`・`routers/vehicles.py`・`routers/devices.py`・`routers/enrollment.py`、`product_v1/db_roles.py`、migration `0009_*`、`docs/interfaces/admin_api_v1.md`。骨格 `app.py`・`auth.py`・`errors.py`（統括が `898b99e` で作成）は W3-A が引き継いで変更してよい（W4-A は変更しない） | W3-A |
 | `frontend/src/features/vehicles/` | W3-B |
 | `product_v1/admin_api/routers/plans.py`、`docs/interfaces/admin_api_v1_plans.md`、migration `0010_*`（必要な場合のみ） | W4-A |
 | `frontend/src/features/plans/` | W4-B |
@@ -35,6 +35,7 @@
 
 ## 3. 管理 API（Server 側、`product_v1/admin_api/`）
 
+- 骨格は `898b99e`（`create_app`、`auth.require_owner`、`errors.AdminHTTPError`、`/admin/v1/me`、試験ヘルパー `tests/admin_api_keys.py`）。ルーターは `APIRouter(prefix="/admin/v1", dependencies=[Depends(require_owner)])` で作り、`app._routers()` に登録する（依存が無いルーターは起動時に拒否）。
 - 独立した小さな FastAPI サービス。`uvicorn --factory product_v1.admin_api.app:create_app`。`ROMLOGGER_ADMIN_API_ENABLED=true` でなければ起動を拒否する（既存 API・MCP・ingest は一切変更せず、管理 API を止めても取り込み・MCP は継続）。
 - 待受は内部 network のみ（既定ポート 8095、ホストへ公開しない。Lab の試験だけ loopback に出してよい）。
 - DB は専用ロール `romlogger_admin`（W3-A が `db_roles.py` に追加。app/mcp/owner とは別、必要な表・列だけ）。秘密（DB パスワード、enrollment secret、JWKS 設定）は管理 API コンテナにだけ渡し、Web コンテナには渡さない。
