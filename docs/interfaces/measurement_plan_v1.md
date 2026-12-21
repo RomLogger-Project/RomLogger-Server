@@ -57,6 +57,7 @@ python -m product_v1.measurement.cli --operator NAME approve --plan-revision-id 
 python -m product_v1.measurement.cli --operator NAME issue   --plan-revision-id P --device-id D [--expires-in 900] [--expected-profile-revision-id R]
 python -m product_v1.measurement.cli --operator NAME reject|revoke --plan-revision-id P [--reason ...]
 python -m product_v1.measurement.cli --operator NAME simulated-device --device-id D --on|--off
+python -m product_v1.measurement.cli --operator NAME resolve-unknown --command-id C --as failed|cancelled --reason TEXT --device-state-checked   # M3 #144
 ```
 
 - 承認は内容ハッシュ先頭12桁以上の復唱が必須。自然言語・AI提案のみでは承認されない。承認時に**最新能力で再検証**し、未検証項目は `--accept-unverified` を明示しない限り拒否。
@@ -65,6 +66,7 @@ python -m product_v1.measurement.cli --operator NAME simulated-device --device-i
 - `revoke` は scope を失効し、queued は `cancelled`、leased は次の claim で `unknown`（実行有無を断定しない）。
 - CLI関数は役割を先に検証する（approver 以外には計画の存否を区別させない）。
 - 操作者名は `cli:<operator>` として `approved_by`/`decided_by` に記録。
+- **unknown の終結（M3 #144）**: `resolve-unknown` は `status='unknown'` のコマンドだけを、操作者が端末の実状態を確認したうえで（`--device-state-checked` 必須）理由（1〜500文字。秘密・トークン・位置を書かない）付きで `failed` か `cancelled` にする。成功系（`verified` 等）にはできず、再配送・自動再実行もしない。追記専用の `v1_command_resolutions`（migration `0010`、1コマンド1件、更新・削除禁止）に記録し、状態更新と同一トランザクション。車両行ロックで端末 report と直列化し、先に遅延 report が届いて unknown でなくなっていれば `conflict`、終結後に届いた遅延 report は終端状態からの遷移として 409 `COMMAND_STATE_CONFLICT`。終結で同端末の claim 停止が解け、以後は**新たに明示発行された**コマンドだけが配送される。`get_plan_status.commands[]` に任意 `resolution{by:"operator",previous_status,resolved_status,resolved_at}`（理由本文は返さない）。Web UI・管理 API への接続は後続。
 
 ## 4. 配送の最小拡張（wire v1 後方互換）
 
@@ -88,5 +90,5 @@ python -m product_v1.measurement.cli --operator NAME simulated-device --device-i
 - 参照（S2）との接続は統合後。現状 `quality` は `v1_values` を直接見る診断実装。
 - MCP ツール化は S3-B（`list_plannable_parameters` / `submit_plan_draft` / `get_plan_status` の薄い adapter）。
 - 残課題（P2、統括了承済み）: lease の `content_hash` は Server 側正規化（`store.digest`）の値で、Agent が独自に再計算する前提ではない／CLI `--operator` は自己申告（DB アクセス権＝管理者の信頼境界）／`simulated` は管理者ラベル／reconcile の `server_expected_plan_revision_id` は承認済み計画を示し端末の実適用とは別。
-- 運用注意: 失効・フラグ変更・上書きで `unknown` になった apply lease は、端末の遅延 report が来るまで同端末の以後の claim（suspend 含む）を止める（既存の「自動再実行しない」設計どおり）。
+- 運用注意: 失効・フラグ変更・上書きで `unknown` になった apply lease は、端末の遅延 report が来るまで同端末の以後の claim（suspend 含む）を止める（既存の「自動再実行しない」設計どおり）。M3 以降は、操作者が端末の実状態を確認したうえで `resolve-unknown`（§3）で終結できる。
 - `simulated` は管理者が付けるラベルであり、実端末との区別を技術的に証明するものではない。実端末IDに付けない運用が前提（受入 runbook に記載が必要）。

@@ -2,6 +2,18 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [M3] 遠隔計測計画の契約完成（#146 / #145 / #144、2026-12-21、Draft PR／未マージ）
+
+### Added
+- #146：claim の任意 `applied_plan_revision_id`（キーなし＝従来、null＝未適用、UUID＝同計画の apply を再配送しない）。apply 以外は `current_plan_revision_id` で照合
+- #145：apply report の任意 `observed_profile_revision_ids`（1〜3件、同端末・同車両、sensor_kind ごと1件）。quality は同一 run 内で全項目がそろったときだけ observed、`per_sensor`／`run_id` を追加。新 422 `OBSERVED_PROFILE_SENSOR_DUPLICATE`／`OBSERVED_PROFILE_MISMATCH`
+- #144：CLI `resolve-unknown` と `0010_command_resolutions`（down=0009、追加のみ、追記専用表）。`get_plan_status.commands[].resolution`
+- OpenAPI 1.3.0-draft、wire v1 1.3.0
+
+### Changed
+- apply report の単数 `observed_profile_revision_id` も同車両の登録を要求（従来は同端末のみ）
+- `store.SCHEMA_VERSION`、head 期待値（3試験）、Web の `KNOWN_SCHEMA_VERSIONS` を 0010 に更新。DB 0010 と api-v1／product-mcp の新イメージは同じ更新窓で入れ替える（旧イメージは 0010 の DB で起動を拒否）
+
 ## [129] 管理 API：車両・端末・ペアリング（W3-A、2026-12-21、Draft PR／未マージ）
 
 ### Added
