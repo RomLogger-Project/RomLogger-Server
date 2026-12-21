@@ -1,7 +1,8 @@
 # Web Console only. Connects to an EXISTING PostgreSQL as role romlogger_web.
 # Usage: cp .env.example .env  (fill WEB_DATABASE_URL) ; docker compose up -d --build
-# Binds to loopback only. Production exposure is via Cloudflare Tunnel + Access
-# (docs/ops/cloudflare-access.md) and needs separate owner approval.
+# Binds to loopback only; put any HTTPS entrance in front (nginx, Caddy, Cloudflare Tunnel,
+# ... docs/ops/operations.md). The app always requires its own login (local by default).
+# First owner (once):  docker compose exec web python -m romlogger_web.auth.cli create-owner --username <name>
 name: romlogger-web
 services:
   web:
@@ -10,9 +11,13 @@ services:
     env_file: .env
     ports:
       - "127.0.0.1:${WEB_PORT:-8090}:8080"
+    volumes:
+      - web-auth:/data          # auth store (users, sessions, SSO links); back it up
     read_only: true
     tmpfs: ["/tmp"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
     restart: unless-stopped
+volumes:
+  web-auth:

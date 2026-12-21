@@ -2,6 +2,7 @@
 # Usage (see docs/ops/lab.md):
 #   docker compose -f compose.lab.yaml --env-file lab.env up -d --build
 #   docker compose -f compose.lab.yaml --env-file lab.env run --rm seed
+#   docker compose -f compose.lab.yaml --env-file lab.env exec web python -m romlogger_web.auth.cli create-owner --username lab
 #   docker compose -f compose.lab.yaml --env-file lab.env down -v   # removes ONLY this project
 name: romlogger-web-lab
 services:
@@ -31,6 +32,9 @@ services:
     depends_on: { db: { condition: service_healthy } }
     environment:
       WEB_DATABASE_URL: postgresql://romlogger_web:${LAB_WEB_PASSWORD}@db:5432/rlweb_lab
+      # Isolated loopback lab over plain HTTP only: cookie without Secure. Never in production.
+      WEB_COOKIE_SECURE: "false"
+    volumes: [labauth:/data]
     ports:
       - "127.0.0.1:${LAB_WEB_PORT:-28091}:8080"
     read_only: true
@@ -39,3 +43,4 @@ services:
     security_opt: ["no-new-privileges:true"]
 volumes:
   labdb:
+  labauth:
