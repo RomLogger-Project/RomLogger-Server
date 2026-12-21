@@ -1,0 +1,13 @@
+# M3: ONE owner-approved stationary field-acceptance session only.
+# Never part of the normal stack. Use ONLY together with compose.production.yaml:
+#   docker compose -f compose.production.yaml -f compose.field-acceptance.yaml \
+#     --env-file .env.production up -d api-v1
+# and remove it again at the end of the session (docs/ops/m3_field_acceptance_remote_plan.md).
+# Enabling this file alone delivers nothing: a plan must still be explicitly approved
+# (hash restated), issued to ONE device flagged by the operator, and the Android test
+# build must be switched on by the owner for that session.
+services:
+  api-v1:
+    environment:
+      ROMLOGGER_ENABLE_COMMAND_CLAIM: "true"
+      ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY: "true"
