@@ -1,4 +1,4 @@
-# Web Console 認証 共有契約 v1.1（W6-0, 2026-12-21。v1.1 は独立レビュー P1/P2 の反映）
+# Web Console 認証 共有契約 v1.2（W6-0, 2026-12-21。v1.1 は独立レビュー P1/P2、v1.2 はオーナー最終レビュー P1-1 の反映）
 
 指示書 [2026-12-21_WEB_W6_auth_portability.md](../instructions/2026-12-21_WEB_W6_auth_portability.md)、Issue #140。
 W6-A〜D はこの契約に合わせて実装する。契約の変更は統括（W6-0）だけが行う。
@@ -101,6 +101,7 @@ class WebPrincipal:
 - ライブラリ：Authlib（httpx クライアント）で認可 URL 生成・PKCE S256・トークン交換、PyJWT（PyJWKClient）で ID トークン署名・`iss`・`aud`・`exp`・`iat` 検証、`nonce` 照合、`azp`（複数 aud 時）照合。discovery の `issuer` が設定値と一致しなければ拒否。
 - 識別子は `(iss, sub)`。メールでの自動紐付けなし。未登録の `(iss, sub)` は `sso_not_registered`。
 - 紐付け経路：①ログイン済み利用者が自分で「SSO を紐付け」（purpose=link、IdP で認証した本人を現在の利用者へ）、②サーバー管理者の CLI `link-oidc --username U --subject S`。
+- 再紐付け（v1.2）：①②のどちらでも、同じ issuer で `sub` が変わる場合は、紐付けの置き換えと同じトランザクションで当該利用者の OIDC セッションをすべて失効する（local セッションは残す。同じ `sub` の再紐付けでは失効しない）。SSO ログインの callback は、`(iss, sub)` の照合をセッション作成と同じ直列化トランザクション内で行い、旧 `sub` の callback が再紐付け・解除と競合してもセッションを作らない。
 - モード設定は auth store の `settings.auth_mode`。OIDC 未設定や IdP 障害で local へ自動では戻さない。復旧は CLI `set-mode local` だけ。
 
 ## 6. Web → admin-api（W6-C）

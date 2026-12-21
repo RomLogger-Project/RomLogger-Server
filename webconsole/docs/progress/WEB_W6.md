@@ -31,7 +31,7 @@
 | D3 | admin-api の Access 専用構成（0.1）は互換モードとして残さない。Access は Web の外側の任意の層として残す | 0.1 は未公開。認証経路を 1 本にして検証対象を減らす |
 | D4 | Web→admin-api は HS256 の短寿命 assertion（60 秒、`htm`/`htu` 束縛、`jti` 再利用拒否）＋内部トークン。鍵は内部トークンと別 | 内部トークンだけ・偽装ヘッダーでは管理操作できない。Web 侵害時は管理も可能という残余を脅威モデルに明記 |
 | D5 | 役割は `owner`／`viewer` だけ | 要件に必要な最小。MCP の reader/planner/grants とは分離 |
-| D6 | SSO 紐付けは、その方式で SSO ログインに成功して初めて `sso_verified`。`sso_only` への画面切替は操作者本人の確認済みが条件 | 誤った紐付けのまま local を閉じて締め出されることを防ぐ |
+| D6 | SSO 紐付けは、IdP での検証（link フローのコード交換＋ID トークン検証の完了、または SSO ログイン成功）で `sso_verified`。CLI の紐付けだけでは未検証。`sso_only` への画面切替は操作者本人の確認済みが条件 | 誤った紐付けのまま local を閉じて締め出されることを防ぐ |
 | D7 | 接続元ごとの試行制限はソケットの接続元アドレス。逆プロキシの背後では全員が 1 つの枠を共有する | `X-Forwarded-For` を信用すると偽装できるため。影響は P2 として記録（ロック時は `unlock --all`） |
 | D8 | discovery はキャッシュする。IdP 停止中も起動済みの Web は認可 URL を返しうるが、ログインは完了しない | トークン交換・JWKS で失敗し fail closed。local へ自動では戻さない |
 | D9 | パスワード変更で現在のパスワードが誤りなら 403 `invalid_credentials` | ログイン中のセッションを 401（＝セッション切れ）と誤認させない |
@@ -61,7 +61,7 @@
 | B2 | 設定不備・IdP 障害の fail closed、設定変更の owner/CSRF 検査 | 確認済み（pytest） | PASS（IdP 停止＋再起動で SSO 不可・local へ自動で戻らない、viewer/CSRF なしのモード変更拒否） | PASS |
 | C1 | local/OIDC の owner で管理操作、viewer の変更拒否、admin 停止中も閲覧 | 一部（pytest・予行） | PASS（SSO owner で車両作成、local owner で W3/W4 41 件、viewer 403、admin 停止中も閲覧） | PASS |
 | C2 | Server/MCP/ingest・ペアリング・MCP grant/計画の回帰、既存ロールの秘密列/DML 禁止 | 確認済み（Server pytest 260） | PASS（E1：端末トークン・ingest・MCP subject 維持、MCP 未認証 401） | PASS |
-| D1 | PC/スマホのログイン・SSO・設定と主要画面の E2E | 確認済み（Playwright 62） | PC/モバイル 54/62（8 件は seed データ差、上記） | PASS（D1 は CI 62/62 と合わせて判定） |
+| D1 | PC/スマホのログイン・SSO・設定と主要画面の E2E | 確認済み（Playwright 62） | PC/モバイル 54/62。残り 8 件は seed データ差（synthdb 前提・管理無効構成）で **FAIL のまま扱い、PASS とはしない** | PASS（判定根拠は CI 62/62 とクラウド 62/62。Lab の 8 件はデータ差の既知事項） |
 | D2 | 外部 IdP/Cloudflare なしで local 起動、loopback bind、管理 API 非公開 | 確認済み（CI e2e：コンテナを local のみで起動） | PASS（外部 IdP/Cloudflare なしで local 起動、loopback のみ、admin ポート非公開） | PASS |
 | E1 | 既存 0009 環境の引継ぎ、端末トークン・MCP grant 維持、auth store 永続化・バックアップ、Web だけ rollback、migration なし | — | PASS 37/37 | PASS |
 
@@ -79,6 +79,14 @@
 | P2-5 | admin-api の jti 再送キャッシュはプロセス単位（`--workers` > 1 で弱まる） | 文書化（admin_api_v1.md §1.2）。現構成は 1 プロセス |
 | P2-6 | ユーザー名ごとのロック（5 回/15 分）は、owner のユーザー名を知る第三者が owner を繰り返しロックできる | 後続 Issue 候補（ロック中も短い遅延で正しいパスワードを通す等）。現状は CLI `unlock` と信頼プロキシ設定で緩和 |
 | P3 | HEAD /api/health の allowlist 不整合 → allowlist から削除。link 完了で sso_verified → 契約文言を実装に合わせて更新。CLI `set-mode sso_only` で検証済み owner が無ければ警告。本番 overlay に `WEB_OIDC_CLIENT_SECRET_FILE` を追加 | 修正済み |
+
+## オーナー最終レビュー（PR #142、HEAD `d0b9264`）の対応
+
+| 区分 | 内容 | 扱い |
+| --- | --- | --- |
+| P1-1 | SSO の再紐付け（Web・CLI）で `sub` が変わっても旧 `sub` の OIDC セッションが残る。callback の照合がセッション作成と別トランザクション | 修正済み：置き換えと同じトランザクションで当該利用者の OIDC セッションを失効（local は残す）、callback の照合をセッション作成と同じ BEGIN IMMEDIATE 内へ。回帰試験 3 件（Web 再紐付け・CLI 再紐付け・旧 `sub` の遅延 callback）。契約 v1.2 |
+| P1-2 | ロールバック手順で、ログインの無い旧 Web を外部入口につながったまま戻しうる | 修正済み（文書）：operations.md §6.5/§6.6、cloudflare-access.md。Web 専用 route を先に無効化して外部不達を確認、旧 Web は loopback のみ、再公開は W6 に戻して未ログイン 401 を確認してから。HTTPS 転送・キャッシュ回避は route 追加より前に設定し実経路で確認 |
+| 非ブロッカー | D6・§7.4 の文言を契約に合わせる、実 Entra では `sso_only` 前に hybrid でログアウト→SSO ログイン成功を確認、Lab E2E 54/62 は PASS 扱いにしない | 反映済み |
 
 ## 残るオーナー作業
 

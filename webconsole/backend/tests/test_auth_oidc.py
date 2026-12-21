@@ -452,6 +452,78 @@ def test_link_conflicts_and_unlink(idp):
         assert r.status_code == 404
 
 
+def _assert_relinked(app, old, new_c, local, uid, sub_old, sub_new):
+    """After a relink: the old subject's SSO session is dead, the old subject can no longer
+    log in, the new subject can, and the local session survives."""
+    assert old.get("/api/auth/session").status_code == 401
+    assert old.get("/api/vehicles").status_code == 401
+    assert sso(old, sub_old).headers["location"] == "/login?error=sso_not_registered"
+    assert sso(new_c, sub_new).headers["location"] == "/"
+    assert new_c.get("/api/auth/session").json()["user"]["id"] == uid
+    assert local.get("/api/auth/session").json()["method"] == "local"
+    rows = sqlite(app).execute("SELECT subject FROM oidc_identities WHERE user_id = ?", (uid,)).fetchall()
+    assert [r["subject"] for r in rows] == [sub_new]
+
+
+def test_web_relink_revokes_old_subject_sessions(idp):
+    """P1-1 (#142 review): changing the linked subject from the Web ends the old subject's SSO sessions."""
+    app = create_app(oidc_settings(idp))
+    _, pw = add_user(app, "owner1", "owner")
+    uid = link(app, "owner1", "sub-old", verified=True)
+    set_mode_db(app, "hybrid")
+    with TestClient(app, base_url=BASE) as old, TestClient(app, base_url=BASE) as new_c, \
+            TestClient(app, base_url=BASE) as local:
+        assert sso(old, "sub-old").headers["location"] == "/"
+        assert old.get("/api/auth/session").json()["method"] == "oidc"
+        sl = authenticate(local, "owner1", pw)
+        r = sso(local, "sub-new", purpose="link", csrf=sl["csrf_token"])
+        assert r.headers["location"] == "/settings/access?linked=1"
+        _assert_relinked(app, old, new_c, local, uid, "sub-old", "sub-new")
+        # re-linking the same subject keeps existing SSO sessions
+        r = sso(local, "sub-new", purpose="link", csrf=sl["csrf_token"])
+        assert r.headers["location"] == "/settings/access?linked=1"
+        assert new_c.get("/api/auth/session").status_code == 200
+
+
+def test_cli_relink_revokes_old_subject_sessions(idp, monkeypatch, capsys):
+    """P1-1 (#142 review): the same for link-oidc from the CLI."""
+    s = oidc_settings(idp)
+    app = create_app(s)
+    _, pw = add_user(app, "owner1", "owner")
+    uid = link(app, "owner1", "sub-old", verified=True)
+    set_mode_db(app, "hybrid")
+    with TestClient(app, base_url=BASE) as old, TestClient(app, base_url=BASE) as new_c, \
+            TestClient(app, base_url=BASE) as local:
+        assert sso(old, "sub-old").headers["location"] == "/"
+        authenticate(local, "owner1", pw)
+        _env(monkeypatch, s)
+        assert cli.main(["link-oidc", "--username", "owner1", "--subject", "sub-new"]) == 0
+        assert "1 SSO session(s) of the user revoked" in capsys.readouterr().out
+        _assert_relinked(app, old, new_c, local, uid, "sub-old", "sub-new")
+
+
+def test_login_callback_racing_relink_gets_no_session(idp):
+    """P1-1 (#142 review): a callback for the old subject that completes at the IdP before a
+    relink but reaches the app after it must not create a session. The narrower window (relink
+    committing between identity lookup and session creation) is closed structurally: the lookup
+    now runs inside the same BEGIN IMMEDIATE transaction that creates the session."""
+    app = create_app(oidc_settings(idp))
+    _, pw = add_user(app, "owner1", "owner")
+    uid = link(app, "owner1", "sub-old", verified=True)
+    set_mode_db(app, "hybrid")
+    with TestClient(app, base_url=BASE) as old, TestClient(app, base_url=BASE) as local:
+        cb = idp_login(start(old).json()["authorization_url"], "sub-old")   # IdP done, callback pending
+        sl = authenticate(local, "owner1", pw)
+        assert sso(local, "sub-new", purpose="link", csrf=sl["csrf_token"]).headers["location"] \
+            == "/settings/access?linked=1"
+        r = old.get(cb, follow_redirects=False)
+        assert r.headers["location"] == "/login?error=sso_not_registered"
+        assert old.get("/api/auth/session").status_code == 401
+        n = sqlite(app).execute("SELECT COUNT(*) FROM sessions WHERE user_id = ? AND method = 'oidc'",
+                                (uid,)).fetchone()[0]
+        assert n == 0
+
+
 def test_unlink_last_sso_owner_in_sso_only_refused(idp):
     app = create_app(oidc_settings(idp))
     add_user(app, "owner1", "owner")

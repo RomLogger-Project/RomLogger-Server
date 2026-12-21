@@ -18,7 +18,7 @@ import sys
 
 from ..config import Settings, auth_env
 from . import passwords
-from .service import AuthError, AuthService
+from .service import AuthError, AuthService, replace_identity
 from .store import AuthStoreError
 
 
@@ -134,11 +134,12 @@ def cmd_link_oidc(svc, a):
                           (issuer, a.subject)).fetchone()
         if other is not None and other["user_id"] != row["id"]:
             raise CliError("this identity is linked to another user")
-        c.execute("DELETE FROM oidc_identities WHERE issuer = ? AND user_id = ?", (issuer, row["id"]))
-        c.execute("INSERT INTO oidc_identities(issuer, subject, user_id, created_at, verified_at) "
-                  "VALUES (?, ?, ?, ?, NULL)", (issuer, a.subject, row["id"], svc.store.now()))
-        svc.store.audit("cli_link", "ok", row["id"], conn=c)
+        revoked = replace_identity(c, issuer, row["id"], a.subject, svc.store.now(), None)
+        svc.store.audit("cli_link", "ok", row["id"],
+                        detail=f"relinked;oidc_sessions_revoked={revoked}" if revoked else None, conn=c)
     print("linked (not verified until the first SSO login)")
+    if revoked:
+        print(f"previous SSO identity replaced; {revoked} SSO session(s) of the user revoked")
 
 
 def cmd_unlink_oidc(svc, a):

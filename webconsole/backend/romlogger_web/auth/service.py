@@ -51,6 +51,26 @@ class CallbackResult:
     token: str | None = None          # new session cookie to set
 
 
+def replace_identity(c, issuer: str, user_id: str, subject: str, now: float,
+                     verified_at: float | None) -> int:
+    """Link ``user_id`` to (issuer, subject), replacing any previous identity for that issuer.
+
+    When the subject changes, the user's existing OIDC sessions were created by the old
+    identity and are revoked in the same transaction (local sessions are kept). Returns the
+    number of revoked sessions. ``verified_at``: ``now`` for a Web link (the IdP just
+    verified the subject), ``None`` for a CLI link (verified at the first SSO login).
+    """
+    prev = c.execute("SELECT subject FROM oidc_identities WHERE issuer = ? AND user_id = ?",
+                     (issuer, user_id)).fetchone()
+    revoked = 0
+    if prev is not None and prev["subject"] != subject:
+        revoked = c.execute("DELETE FROM sessions WHERE user_id = ? AND method = 'oidc'", (user_id,)).rowcount
+    c.execute("DELETE FROM oidc_identities WHERE issuer = ? AND user_id = ?", (issuer, user_id))
+    c.execute("INSERT INTO oidc_identities(issuer, subject, user_id, created_at, verified_at) "
+              "VALUES (?, ?, ?, ?, ?)", (issuer, subject, user_id, now, verified_at))
+    return revoked
+
+
 def oidc_fingerprint(s: Settings) -> str:
     if not s.oidc_configured:
         return ""
@@ -309,21 +329,24 @@ class AuthService:
                 if other is not None and other["user_id"] != principal.user_id:
                     self.store.audit("link", "fail", principal.user_id, detail="taken", conn=c)
                     return CallbackResult("/login?error=sso_failed")
-                c.execute("DELETE FROM oidc_identities WHERE issuer = ? AND user_id = ?", (issuer, principal.user_id))
-                c.execute("INSERT INTO oidc_identities(issuer, subject, user_id, created_at, verified_at) "
-                          "VALUES (?, ?, ?, ?, ?)", (issuer, sub, principal.user_id, now, now))
-                self.store.audit("link", "ok", principal.user_id, conn=c)
+                revoked = replace_identity(c, issuer, principal.user_id, sub, now, now)
+                self.store.audit("link", "ok", principal.user_id,
+                                 detail=f"relinked;oidc_sessions_revoked={revoked}" if revoked else None, conn=c)
             return CallbackResult("/settings/access?linked=1")
-        row = self.store.one("SELECT i.user_id, u.disabled FROM oidc_identities i JOIN users u ON u.id = i.user_id "
-                             "WHERE i.issuer = ? AND i.subject = ?", (issuer, sub))
+        with self.store.tx() as c:
+            # Looked up in the same serialised transaction that creates the session, so a
+            # callback for a subject that is being unlinked/relinked cannot slip a session in.
+            row = c.execute("SELECT i.user_id, u.disabled FROM oidc_identities i JOIN users u ON u.id = i.user_id "
+                            "WHERE i.issuer = ? AND i.subject = ?", (issuer, sub)).fetchone()
+            if row is not None and not row["disabled"]:
+                self.sessions.delete_token(c, old_token)
+                c.execute("UPDATE oidc_identities SET verified_at = ? WHERE issuer = ? AND subject = ?",
+                          (now, issuer, sub))
+                c.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now, row["user_id"]))
+                token = self.sessions.create(c, row["user_id"], "oidc")
+                self.store.audit("login", "ok", row["user_id"], detail="oidc", conn=c)
         if row is None:
             return fail("sso_not_registered", "unknown_identity")
         if row["disabled"]:
             return fail("sso_failed", "disabled", row["user_id"])
-        with self.store.tx() as c:
-            self.sessions.delete_token(c, old_token)
-            c.execute("UPDATE oidc_identities SET verified_at = ? WHERE issuer = ? AND subject = ?", (now, issuer, sub))
-            c.execute("UPDATE users SET last_login_at = ? WHERE id = ?", (now, row["user_id"]))
-            token = self.sessions.create(c, row["user_id"], "oidc")
-            self.store.audit("login", "ok", row["user_id"], detail="oidc", conn=c)
         return CallbackResult("/", token=token)

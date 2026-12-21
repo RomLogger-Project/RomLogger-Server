@@ -112,6 +112,7 @@ networks:
 | DB ロールだけ外す | owner で `REVOKE ALL ... FROM romlogger_web; DROP ROLE romlogger_web;`（`romlogger_admin` も同様） | 権限のみ。データ表は変えない |
 | **Server 全体を更新前に戻す** | 0009 の downgrade は不可（監査履歴を消さないため拒否）。旧 SHA のイメージだけを戻しても 0009 の DB では起動しない。戻すには **6.2 のバックアップを新しい空 DB に復元**し（[production_readiness §7.2](../../../docs/ops/production_readiness.md)）、旧 SHA で再 build・切替える | **更新後に受け取ったデータ（取り込み・MCP の付与変更・監査）は失われる**。最終手段として、オーナー判断で行う |
 
+- **W6 以前の Web イメージに戻すときは、先に Web の外部入口を閉じる**（旧 Web にはアプリのログインが無い）。手順は §6.6 のロールバック。
 - どの段階でも既存の DB ボリューム `romlogger-prod_pgdata`、`romlogger-prod_product_mcp_store`、`romlogger-prod_web-auth` を削除しない（`down -v`・`volume rm`・`system prune` をしない）。
 - Lab での予行：`UPG_WORK=<作業ディレクトリ> bash scripts/acceptance/web_upgrade_0008_0009.sh`。旧 main（0008）で既存ボリュームを作ってから、上の 2〜10 と Web だけのロールバックを順に行い、データ・端末トークン・MCP 付与の維持と、旧イメージが 0009 を拒否することを確認します（結果は台帳）。
 
@@ -128,7 +129,13 @@ networks:
 7. **（任意）管理**：§6.4 の 10 の管理手順（`db-setup` で `romlogger_admin`、`--profile admin up -d --no-deps web admin-api`）。owner で車両・端末画面が開き、viewer では管理メニューが出ないこと。
 8. **（任意・別承認）公開**：HTTPS 入口（[cloudflare-access.md](cloudflare-access.md) の例など）を追加し、`WEB_PUBLIC_ORIGIN` を設定して `up -d --no-deps web`。
 
-**ロールバック**：`$C rm -sf web admin-api` のあと、旧 SHA の clone（または旧イメージの tag）で `up -d --no-deps web`。DB は変わっていないので旧 Web はそのまま動く。volume `web-auth` は残す（再度前進したとき、作った owner・設定がそのまま使える）。Lab での予行：`UPG_WORK=<作業ディレクトリ> bash scripts/acceptance/web_w6_upgrade.sh`（既存 0009 環境 → W6 Web、Server 継続、再起動・バックアップ、Web だけのロールバックと再前進）。
+**ロールバック**（W6 以前の Web イメージにはアプリのログインが無いので、**外部から届かない状態にしてから**戻す）：
+
+1. **Web の外部入口を先に閉じる**（8 で公開している場合）：Tunnel の Web 専用 route（`<web host>`）を無効化または削除する（Access だけに頼らない）。API／MCP ホストの route は触らない。`https://<web host>/` に外部から届かない（DNS 不解決・404・530 など、オリジンの画面もデータも返らない）ことを実経路で確認する。nginx など別の入口なら、その Web 用 server/location を止める。
+2. `$C rm -sf web admin-api` のあと、旧 SHA の clone（または旧イメージの tag）で `up -d --no-deps web`。旧 Web は **127.0.0.1:18091 の loopback 閲覧だけ**で使い、この状態では Web 用の入口を作らない・戻さない。DB は変わっていないので旧 Web はそのまま動く。volume `web-auth` は残す（再度前進したとき、作った owner・設定がそのまま使える）。
+3. **再公開は W6（認証あり）の Web に戻してから**：4〜6 をやり直し、loopback で未ログインの `/api/status` が 401 になることを確認してから、[cloudflare-access.md](cloudflare-access.md) B の手順（HTTPS 強制とキャッシュ回避を route より先に設定）で route を戻し、実経路で HTTPS への転送と未ログイン 401 を確かめる。
+
+Lab での予行：`UPG_WORK=<作業ディレクトリ> bash scripts/acceptance/web_w6_upgrade.sh`（既存 0009 環境 → W6 Web、Server 継続、再起動・バックアップ、Web だけのロールバックと再前進）。
 
 ## 7. 認証（W6）
 
@@ -189,7 +196,7 @@ owner がいない間、ログイン画面は「初期設定が必要です」�
    ```
    `ISSUER`・`CLIENT_ID`・`REDIRECT_URI` は 3 つ揃って有効。Web UI からは変更できません（表示のみ、secret は「設定済み」かだけ）。`$C up -d --no-deps web` で反映。
 3. **local → hybrid**：owner でログインし「アクセス設定」でモードを `hybrid`（または `$W set-mode hybrid`）。ログイン画面にパスワードと SSO ボタンの両方が出ます。
-4. **自分の SSO を紐付けて確認**：「アクセス設定」の「SSO を紐付け」→ IdP で認証 → 戻ると紐付け済み。いったんログアウトして SSO ボタンでログインできれば「確認済み（sso_verified）」になります。他の利用者は本人が同じ操作をするか、管理者が `$W link-oidc --username <name> --subject <IdP の sub>`（初回 SSO ログインで確認済みになる）。メールアドレスの一致で自動紐付けはしません。未登録の SSO 利用者はログインできません（`sso_not_registered`）。
+4. **自分の SSO を紐付けて確認**：「アクセス設定」の「SSO を紐付け」→ IdP で認証 → 戻ると紐付け済み。この紐付け（IdP でのコード交換と ID トークン検証の完了）か、SSO ボタンでのログイン成功で「確認済み（sso_verified）」になります（[web_auth_v1](../../../docs/interfaces/web_auth_v1.md)）。CLI の `link-oidc` だけでは未確認です。他の利用者は本人が同じ操作をするか、管理者が `$W link-oidc --username <name> --subject <IdP の sub>`（初回 SSO ログインで確認済みになる）。紐付け先の `sub` を別の値に替えると（画面・CLI とも）、その利用者の既存の SSO セッションは同時に失効します（パスワードでのセッションは残る）。メールアドレスの一致で自動紐付けはしません。未登録の SSO 利用者はログインできません（`sso_not_registered`）。
 5. **hybrid → sso_only**（任意）：操作者本人の SSO が確認済みのときだけ画面で切替可能（未確認は 409 `sso_not_verified`）。切替でローカルのパスワードでのセッションは失効し、ログイン画面からパスワード入力が消え、サーバー側でも local ログインを拒否します（403 `local_disabled`）。
 
 ### 7.5 例：Microsoft Entra ID（実 Entra は NOT RUN。オーナー立会いで確認する）
@@ -199,6 +206,7 @@ owner がいない間、ログイン画面は「初期設定が必要です」�
 - 証明書とシークレット → クライアントシークレットを作成し、**有効期限を運用カレンダーに登録**、値は `WEB_OIDC_CLIENT_SECRET_FILE` のファイル（600）へ。
 - `WEB_OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0`、`WEB_OIDC_CLIENT_ID=<アプリケーション (クライアント) ID>`、scope `openid profile`。
 - 確認する項目：discovery の `issuer` が設定値と一致すること、ID トークンの `aud`＝client ID、紐付けに使う `sub`（アプリごとに異なる値）、secret 期限切れ時に SSO が拒否され `set-mode local` で戻せること。
+- **`sso_only` にする前に**、`hybrid` のまま「SSO を紐付け」→ ログアウト → SSO ボタンでのログイン成功までを実 Entra で確認する（紐付けだけで sso_verified にはなるが、実際のログイン経路と secret・redirect URI の誤りはログインで初めて分かる）。失敗したら `hybrid`／`local` のまま原因を直す。
 - 本スプリントでは模擬 IdP だけで検証しています。実 Entra での動作は未確認です。
 
 ### 7.6 環境変数（認証）
