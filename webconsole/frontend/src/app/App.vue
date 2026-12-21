@@ -8,7 +8,7 @@ import { bootstrap, resetData, store } from '@/shared/store'
 import { auth, isOwner } from '@/shared/auth'
 import { icons } from '@/shared/icons'
 
-const { mdAndUp } = useDisplay()
+const { mdAndUp, smAndUp } = useDisplay()
 const drawer = ref<boolean | null>(null)
 const theme = useTheme()
 watch(() => store.theme, (t) => theme.change(t), { immediate: true })
@@ -46,13 +46,14 @@ watch(() => auth.session?.user.id ?? null, (id, prev) => {
       <v-app-bar-nav-icon v-if="!mdAndUp" aria-label="メニュー" @click="drawer = !drawer" />
       <v-app-bar-title class="text-body-1">{{ $route.meta.title }}</v-app-bar-title>
       <v-select v-model="store.vehicleId" :items="vehicleItems" :prepend-inner-icon="icons.vehicle" label="車両"
-                density="compact" hide-details variant="outlined" class="mx-2" style="max-width: 240px" data-test="vehicle-select" />
+                density="compact" hide-details variant="outlined" class="mx-2" :style="{ maxWidth: smAndUp ? '240px' : '130px' }" data-test="vehicle-select" />
       <v-btn-toggle v-model="store.dataClass" mandatory density="compact" variant="outlined" class="mr-2" data-test="data-class">
         <v-btn value="real" size="small" :prepend-icon="icons.real">実測</v-btn>
         <v-btn value="synthetic" size="small" :prepend-icon="icons.synthetic">合成</v-btn>
       </v-btn-toggle>
-      <v-btn icon variant="text" :title="'テーマ: ' + themeLabel" aria-label="テーマ切替" @click="cycleTheme"><v-icon :icon="icons.theme" /></v-btn>
-      <UserMenu />
+      <v-btn v-if="smAndUp" icon variant="text" :title="'テーマ: ' + themeLabel" aria-label="テーマ切替" @click="cycleTheme"><v-icon :icon="icons.theme" /></v-btn>
+      <!-- on phones the theme switch lives in the account menu to keep the bar from overflowing -->
+      <UserMenu :theme-label="smAndUp ? null : themeLabel" @cycle-theme="cycleTheme" />
     </v-app-bar>
 
     <v-main>

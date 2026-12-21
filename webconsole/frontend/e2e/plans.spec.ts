@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { CONFIRM_A, IDS, installPlansMock } from './plansMock'
+import { csrfOf, login } from './login'
 
 // Measurement plans UI (W4-B) against the real Web Console with the synthetic DB; the admin
 // API is replaced by an in-browser mock of admin_api_v1_plans.md (see plansMock.ts).
@@ -16,6 +17,8 @@ async function shot(page: Page, project: string, name: string) {
   mkdirSync(SHOTS, { recursive: true })
   await page.screenshot({ path: `${SHOTS}/plans-${project}-${name}.png`, fullPage: true })
 }
+
+test.beforeEach(async ({ page }) => { await login(page) })
 
 test('管理APIが無効なら計測計画のメニューも操作もない', async ({ page }) => {
   await page.goto('/')
@@ -69,7 +72,8 @@ test('MCPの計画案を確認し、内容ハッシュを手入力して承認 �
   await expect(page.locator('[data-test="approve-submit"]')).toHaveCount(0)
   const approve = mock.posted.find((p) => p.path.endsWith('/approve'))!
   expect(approve.body).toEqual({ confirm_hash: CONFIRM_A, approval_seconds: 3600, accept_unverified: true, reason: null })
-  expect(approve.headers['x-romlogger-csrf']).toBe('1')
+  expect(approve.headers['x-romlogger-csrf']).toBe(csrfOf(page))
+  expect(approve.headers['x-romlogger-csrf']).not.toBe('1')
 
   // queue to the simulated device: "配送待ち", not delivered / applied
   await expect(page.locator('[data-test="issue-flags-off"]')).toBeVisible()

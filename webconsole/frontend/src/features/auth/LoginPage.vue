@@ -118,7 +118,7 @@ async function sso() {
               </v-form>
 
               <div v-if="view.showForm && (view.showSso || view.ssoUnavailable)" class="d-flex align-center my-4 text-caption text-medium-emphasis">
-                <v-divider /><span class="mx-3">または</span><v-divider />
+                <v-divider /><span class="mx-3 text-no-wrap flex-shrink-0">または</span><v-divider />
               </div>
 
               <v-btn v-if="view.showSso" block size="large" variant="outlined" :loading="ssoBusy" :prepend-icon="icons.access"

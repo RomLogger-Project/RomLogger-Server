@@ -41,7 +41,17 @@ router.beforeEach(async (to) => {
   if (!to.meta.public) await ensureSession()
   return guardTarget(to, { loggedIn: !!auth.session, owner: isOwner.value })
 })
-router.afterEach((to) => { document.title = `${String(to.meta.title ?? '')} | RomLogger Web Console` })
+router.afterEach((to) => {
+  document.title = `${String(to.meta.title ?? '')} | RomLogger Web Console`
+  // The session expired while this navigation was pending (the expiry handler saw the old,
+  // possibly public, route): do not leave the user on a spinner, go to the login page.
+  if (!to.meta.public && auth.checked && !auth.session) void router.replace(expiredLocation(to.fullPath))
+})
+
+function expiredLocation(fullPath: string) {
+  const redirect = safeRedirect(fullPath)
+  return { path: '/login', query: redirect !== '/' ? { expired: '1', redirect } : { expired: '1' } }
+}
 
 /** Leave the app state and show the login page (after logout or a mode switch). */
 export async function toLogin(query: Record<string, string> = {}): Promise<void> {
@@ -55,6 +65,5 @@ onSessionExpired(() => {
   resetData()
   const cur = router.currentRoute.value
   if (cur.meta.public) return
-  const redirect = safeRedirect(cur.fullPath)
-  void router.replace({ path: '/login', query: redirect !== '/' ? { expired: '1', redirect } : { expired: '1' } })
+  void router.replace(expiredLocation(cur.fullPath))
 })

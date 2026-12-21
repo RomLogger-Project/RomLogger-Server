@@ -7,6 +7,8 @@ import { toLogin } from './router'
 import { icons } from '@/shared/icons'
 import PasswordDialog from './PasswordDialog.vue'
 
+defineProps<{ themeLabel?: string | null }>()
+const emit = defineEmits<{ cycleTheme: [] }>()
 const pwOpen = ref(false)
 const changed = ref(false)
 const busy = ref(false)
@@ -39,6 +41,7 @@ async function logout() {
       <v-divider />
       <v-list density="compact">
         <v-list-item v-if="auth.session.method !== 'oidc'" :prepend-icon="icons.key" title="パスワード変更" data-test="menu-password" @click="pwOpen = true" />
+        <v-list-item v-if="themeLabel" :prepend-icon="icons.theme" :title="'テーマ: ' + themeLabel" data-test="menu-theme" @click.stop="emit('cycleTheme')" />
         <v-list-item :prepend-icon="icons.logout" title="ログアウト" :disabled="busy" data-test="menu-logout" @click="logout" />
       </v-list>
     </v-card>

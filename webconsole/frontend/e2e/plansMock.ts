@@ -1,7 +1,9 @@
 // In-browser stand-in for the admin API (docs/interfaces/admin_api_v1_plans.md) used by the
 // plans E2E. It intercepts /api/status (admin: 'ok') and /api/admin/*, keeps plan state in
 // memory and records every POST so the test can assert exactly what the UI sent.
+// POSTs must carry the logged-in session's CSRF token (web_auth_v1 §4.3; see login.ts).
 import type { Page, Request } from '@playwright/test'
+import { csrfOf } from './login'
 
 export interface Posted { path: string; body: Record<string, unknown>; headers: Record<string, string> }
 
@@ -76,7 +78,7 @@ export function installPlansMock(page: Page, vehicle: { id: string; name: string
     const path = url.pathname.replace(/^\/api\/admin\//, '')
     if (req.method() === 'POST') {
       const headers = req.headers()
-      if (headers['x-romlogger-csrf'] !== '1' || !headers['content-type']?.startsWith('application/json')) return route.fulfill(err(403, 'csrf_rejected', 'csrf'))
+      if (!csrfOf(page) || headers['x-romlogger-csrf'] !== csrfOf(page) || !headers['content-type']?.startsWith('application/json')) return route.fulfill(err(403, 'csrf_rejected', 'csrf'))
       posted.push({ path, body: req.postDataJSON(), headers })
     }
     const body = req.method() === 'POST' ? req.postDataJSON() : null
