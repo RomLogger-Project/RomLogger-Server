@@ -25,10 +25,8 @@ from ...measurement.errors import PlanError
 from ...principal import Principal
 from ..auth import require_owner
 
-try:  # W3-A provides audit.record (shared contract §3); absent until W3-A is integrated.
-    from .. import audit as _audit_mod
-except ImportError:  # pragma: no cover - exercised only before integration
-    _audit_mod = None
+from .. import audit as _audit_mod
+from ..audit import TARGET_RE as _TARGET_RE
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/admin/v1", dependencies=[Depends(require_owner)])
@@ -84,10 +82,10 @@ def _audit(principal: Principal, action: str, target_id: str, result: str) -> bo
     is the management API's operation log. Returns False when it could not be
     written so the response can say so instead of hiding it.
     """
-    if _audit_mod is None:
-        return False
+    # A malformed path id (rejected attempt) is still logged, without the raw value.
+    tid = target_id if target_id and _TARGET_RE.fullmatch(str(target_id)) else None
     try:
-        _audit_mod.record_new(principal, action, TARGET, target_id, result)
+        _audit_mod.record_new(principal, action, TARGET, tid, result)
         return True
     except Exception:  # noqa: BLE001 - never mask the committed operation's result
         log.warning("admin audit write failed for %s", action)

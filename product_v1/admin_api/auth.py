@@ -19,6 +19,7 @@ import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import jwt
 from fastapi import Request
@@ -78,6 +79,9 @@ class AdminSettings:
             problems.append("exactly one of ROMLOGGER_ADMIN_ACCESS_JWKS_URL / _JWKS_FILE")
         if self.jwks_url and not self.jwks_url.startswith("https://"):
             problems.append("ROMLOGGER_ADMIN_ACCESS_JWKS_URL must be https://")
+        elif self.jwks_url and urlsplit(self.jwks_url).hostname != urlsplit(self.issuer).hostname:
+            # Cloudflare Access serves keys at <issuer>/cdn-cgi/access/certs.
+            problems.append("ROMLOGGER_ADMIN_ACCESS_JWKS_URL must be on the issuer's host")
         if problems:
             raise ConfigError("admin API disabled: " + ", ".join(problems))
 

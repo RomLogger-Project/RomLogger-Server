@@ -336,3 +336,11 @@ def test_audit_failure_is_reported_not_hidden(env):
     r = post(env, f"/plans/{d['plan_revision_id']}/approve",
              {"confirm_hash": d["content_hash"][:12]})
     assert r.status_code == 200 and r.json()["audit_recorded"] is False
+
+
+def test_rejected_attempt_with_malformed_id_is_audited_without_raw_value(env):
+    r = post(env, "/plans/bad_id.value/approve", {"confirm_hash": "0" * 12})
+    assert r.status_code in (404, 422)
+    rows = [row for row in env["audit"].rows if row[1] == "plan.approve"]
+    assert rows and rows[-1][3] == "None" and rows[-1][4] != "ok"
+    assert all("bad_id" not in str(row) for row in env["audit"].rows)

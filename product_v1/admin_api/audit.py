@@ -10,8 +10,14 @@ Usage (W3-A routers, W4-A plans)::
     audit.record(db, principal, "plan.approve", "plan_revision", pid, "denied:conflict")
 
 ``record_new`` opens its own short transaction (for business functions that manage
-their own connection). A failed audit write raises ``AuditError``; routers turn it into
-500 ``audit_failed`` so a change is never silently left unaudited.
+their own connection). A failed audit write raises ``AuditError``. Two router policies:
+
+* W3 (vehicles, devices, enrollment codes): the change and its audit row share one
+  transaction, or the router answers 500 ``audit_failed`` - never silently unaudited.
+* W4 (plans): the measurement service commits in its own transaction (and records
+  decided_by/approved_by atomically there), so the audit row is written afterwards and
+  the response carries ``audit_recorded: false`` if it could not be written
+  (docs/interfaces/admin_api_v1_plans.md).
 """
 from __future__ import annotations
 

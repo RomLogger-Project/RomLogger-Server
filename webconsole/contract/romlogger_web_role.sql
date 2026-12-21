@@ -1,7 +1,9 @@
 -- RomLogger Web Console: least-privilege read role (PROPOSAL / Lab and test use only).
 --
 -- Target schema: zawa356/RomRaiderServer main d20e08572d8e20893ba53e2a975e875c1d07b07f
---                (alembic head 0008_device_enrollment).
+--                (alembic head 0008_device_enrollment). Also valid at 0009_admin_audit:
+--                0009 only adds v1_admin_audit, which this role deliberately cannot read
+--                (management data goes through the admin API, never this role).
 -- Applying this to the production database is a SEPARATE, owner-approved change.
 -- See docs/db-read-contract.md for the column list, the reasons, and the
 -- privileges this role must NOT have (the app verifies them at runtime and

@@ -86,6 +86,21 @@ def test_jwks_url_must_be_https(monkeypatch, tmp_path):
         AdminSettings.from_env().validate()
 
 
+@pytest.mark.parametrize("url,ok", [
+    ("https://example-team.cloudflareaccess.com/cdn-cgi/access/certs", True),
+    ("https://attacker.example.invalid/cdn-cgi/access/certs", False),
+])
+def test_jwks_url_must_be_on_issuer_host(monkeypatch, tmp_path, url, ok):
+    env_for(monkeypatch, KEYS.write_jwks(tmp_path / "jwks.json"))
+    monkeypatch.delenv("ROMLOGGER_ADMIN_ACCESS_JWKS_FILE")
+    monkeypatch.setenv("ROMLOGGER_ADMIN_ACCESS_JWKS_URL", url)
+    if ok:
+        AdminSettings.from_env().validate()
+    else:
+        with pytest.raises(ConfigError):
+            AdminSettings.from_env().validate()
+
+
 def test_healthz_requires_internal_token_only(client):
     assert client.get("/healthz", headers=headers(None)).json() == {"status": "ok"}
     assert client.get("/healthz", headers=headers(None, internal=None)).status_code == 401
