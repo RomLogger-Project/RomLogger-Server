@@ -5,8 +5,8 @@
 #   scripts/acceptance/web_w5_lab.sh        # keys -> up -> seed -> flow -> admin-off -> down -v
 #
 # * Own project name (rl-web-w5-lab), own volume, loopback ports only (28183 / 28191).
-# * The admin API verifies JWTs against a TEST JWKS file (.lab/w5/jwks.json) instead of
-#   Cloudflare; issuer/audience are .invalid lab values. No real IdP, Cloudflare or device.
+# * The admin API verifies the Web-signed owner assertion (W6-C) with a random Lab key
+#   (LAB_ASSERTION_KEY in .lab/w5/lab.env). No real IdP, Cloudflare or device.
 # * Teardown: docker compose -p rl-web-w5-lab -f compose.webconsole.lab.yaml down -v
 #   (removes ONLY this project's containers, network and volume).
 name: rl-web-w5-lab
@@ -87,15 +87,11 @@ services:
     environment:
       DATABASE_URL: postgresql://romlogger_admin:${LAB_ADMIN_PASSWORD}@db:5432/rlweb_w5lab
       ROMLOGGER_ADMIN_API_ENABLED: "true"
-      ROMLOGGER_ADMIN_ACCESS_AUD: lab-aud-w5-0123456789
-      ROMLOGGER_ADMIN_ACCESS_ISSUER: https://lab-team.cloudflareaccess.invalid
-      ROMLOGGER_ADMIN_ACCESS_JWKS_FILE: /keys/jwks.json
-      ROMLOGGER_ADMIN_OWNER_EMAILS: owner@example.invalid
       ROMLOGGER_ADMIN_INTERNAL_TOKEN: ${LAB_INTERNAL_TOKEN:?}
+      ROMLOGGER_ADMIN_WEB_ASSERTION_KEY: ${LAB_ASSERTION_KEY:?set LAB_ASSERTION_KEY}
       ROMLOGGER_ENROLLMENT_SECRET: ${LAB_ENROLLMENT_SECRET}
       ROMLOGGER_ENABLE_COMMAND_CLAIM: "true"
       ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY: "true"
-    volumes: ["${LAB_KEY_DIR:-./.lab/w5}/jwks.json:/keys/jwks.json:ro"]
     depends_on: { db-setup: { condition: service_completed_successfully } }
     <<: *hardening
     # no ports: reachable only from "web" on the project network
@@ -107,6 +103,7 @@ services:
       WEB_DATABASE_URL: postgresql://romlogger_web:${LAB_WEB_PASSWORD}@db:5432/rlweb_w5lab
       WEB_ADMIN_API_URL: http://admin-api:8095
       WEB_ADMIN_INTERNAL_TOKEN: ${LAB_INTERNAL_TOKEN}
+      WEB_ADMIN_ASSERTION_KEY: ${LAB_ASSERTION_KEY:?}
     ports: ["127.0.0.1:${LAB_WEB_PORT:-28191}:8080"]
     depends_on: { web-role-setup: { condition: service_completed_successfully } }
     cap_drop: [ALL]

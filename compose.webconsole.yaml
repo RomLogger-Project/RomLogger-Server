@@ -43,6 +43,8 @@ services:
       # Empty = management UI off. Set to http://admin-api:8095 when admin-api runs.
       WEB_ADMIN_API_URL: ${WEB_ADMIN_API_URL:-}
       WEB_ADMIN_INTERNAL_TOKEN: ${ROMLOGGER_ADMIN_INTERNAL_TOKEN:-}
+      # W6-C: key for the short-lived owner assertion sent to admin-api (same value both sides).
+      WEB_ADMIN_ASSERTION_KEY: ${ROMLOGGER_ADMIN_WEB_ASSERTION_KEY:-}
     ports:
       - "127.0.0.1:18091:8080"
     depends_on:
@@ -66,11 +68,8 @@ services:
     environment:
       DATABASE_URL: postgresql://romlogger_admin:${ROMLOGGER_ADMIN_DB_PASSWORD:-}@db:5432/romlogger
       ROMLOGGER_ADMIN_API_ENABLED: "true"
-      ROMLOGGER_ADMIN_ACCESS_AUD: ${ROMLOGGER_ADMIN_ACCESS_AUD:-}
-      ROMLOGGER_ADMIN_ACCESS_ISSUER: ${ROMLOGGER_ADMIN_ACCESS_ISSUER:-}
-      ROMLOGGER_ADMIN_ACCESS_JWKS_URL: ${ROMLOGGER_ADMIN_ACCESS_JWKS_URL:-}
-      ROMLOGGER_ADMIN_OWNER_EMAILS: ${ROMLOGGER_ADMIN_OWNER_EMAILS:-}
       ROMLOGGER_ADMIN_INTERNAL_TOKEN: ${ROMLOGGER_ADMIN_INTERNAL_TOKEN:-}
+      ROMLOGGER_ADMIN_WEB_ASSERTION_KEY: ${ROMLOGGER_ADMIN_WEB_ASSERTION_KEY:-}
       ROMLOGGER_ENROLLMENT_SECRET: ${ROMLOGGER_ENROLLMENT_SECRET:-}
     depends_on:
       db-setup:

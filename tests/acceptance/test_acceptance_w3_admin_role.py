@@ -95,19 +95,18 @@ def test_admin_role_policy_lifecycle(roles3):
 
 
 def test_admin_api_as_admin_role_pairing_ingest_revoke(roles3, monkeypatch, tmp_path):
-    from admin_api_keys import Keys, env_for, headers
+    from admin_api_keys import env_for, install_signer, signed
     from product_v1 import enrollment
     from product_v1.admin_api.app import create_app
     from product_v1.api import app as agent_app
 
-    keys = Keys()
-    env_for(monkeypatch, keys.write_jwks(tmp_path / "jwks.json"))
+    env_for(monkeypatch)
     monkeypatch.setenv(enrollment.SECRET_ENV, ENROLL_SECRET)
     monkeypatch.delenv("ROMLOGGER_ENROLLMENT_ALLOW_HTTP", raising=False)
-    h = lambda: headers(keys.token())  # noqa: E731
+    h = signed  # per-request Web assertion (W6-C)
 
     monkeypatch.setenv("DATABASE_URL", roles3["admin_url"])
-    with TestClient(create_app()) as admin:
+    with install_signer(TestClient(create_app())) as admin:
         v = admin.post("/admin/v1/vehicles", json={"display_name": "W3 受入 合成車両"}, headers=h())
         assert v.status_code == 201, v.text
         vid = v.json()["vehicle_id"]
@@ -127,7 +126,7 @@ def test_admin_api_as_admin_role_pairing_ingest_revoke(roles3, monkeypatch, tmp_
         assert run_scenario(agent, batches=1, per_batch=2)["ok"]
 
     monkeypatch.setenv("DATABASE_URL", roles3["admin_url"])
-    with TestClient(create_app()) as admin:
+    with install_signer(TestClient(create_app())) as admin:
         listed = admin.get(f"/admin/v1/devices?vehicle_id={vid}", headers=h())
         assert listed.status_code == 200, listed.text
         assert [d["device_id"] for d in listed.json()["devices"]] == [body["device_id"]]
@@ -171,7 +170,7 @@ def test_admin_role_runs_plan_approval_path(roles3, monkeypatch):
         assert run_scenario(agent, batches=1, per_batch=2)["ok"]
     # Mock-device flag stays an owner CLI operation (no admin UPDATE on plan_delivery_mode).
     monkeypatch.setenv("DATABASE_URL", roles3["owner"])
-    owner = Principal(subject="access:acceptance", roles=frozenset({"reader", "planner", "approver", "admin"}),
+    owner = Principal(subject="web:acceptance", roles=frozenset({"reader", "planner", "approver", "admin"}),
                       vehicle_ids=frozenset({UUID(a["vehicle_id"])}))
     approval.set_device_delivery_mode(owner, a["device_id"], True)
 
