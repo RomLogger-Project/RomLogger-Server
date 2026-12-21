@@ -90,17 +90,18 @@ def value_stats(conn, vid: UUID, t: Target, prids: list, pid: str, data: str) ->
     (observations of a revision declaring pid that carry no value for it)."""
     sc = scope_sql(data)
     p = _params(vid, t, prids, pid)
+    # one scan: LEFT JOIN keeps observations without a value (v1_values PK is
+    # (record_id, parameter_id), so at most one value per observation)
     st = conn.execute(
-        f"""SELECT count(*) AS n, min(v.value) AS lo, max(v.value) AS hi, avg(v.value) AS mean,
+        f"""SELECT count(v.value) AS n, count(*) - count(v.value) AS missing,
+               min(v.value) AS lo, max(v.value) AS hi, avg(v.value) AS mean,
                stddev_samp(v.value) AS sd,
                percentile_cont(%(pct)s::float8[]) WITHIN GROUP (ORDER BY v.value) AS q,
-               min(r.captured_at) AS first, max(r.captured_at) AS last
-            FROM v1_records r JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id=%(pid)s
+               min(r.captured_at) FILTER (WHERE v.value IS NOT NULL) AS first,
+               max(r.captured_at) FILTER (WHERE v.value IS NOT NULL) AS last
+            FROM v1_records r LEFT JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id=%(pid)s
             WHERE {sc}""", {**p, "pct": list(PERCENTILES)}).fetchone()
-    missing = conn.execute(
-        f"""SELECT count(*) AS n FROM v1_records r WHERE {sc} AND NOT EXISTS (
-              SELECT 1 FROM v1_values v WHERE v.record_id=r.record_id AND v.parameter_id=%(pid)s)""",
-        p).fetchone()["n"]
+    missing = st["missing"]
     q = st["q"] or [None] * len(PERCENTILES)
     return {"count": st["n"], "missing_count": missing,
             "missing_ratio": None if st["n"] + missing == 0 else missing / (st["n"] + missing),
@@ -142,7 +143,8 @@ def compare(conn, vid: UUID, pids: list[str], targets: list[Target], data: str) 
         if not rows:
             out.append({"parameter_id": pid, "name": None, "unit": None, "sensor_kind": None,
                         "missing_reason": "not_defined",
-                        "by_target": [{"target": t.key, "stats": None, "missing_reason": "not_defined"}
+                        "by_target": [{"target": t.key, "stats": None,
+                                       "missing_reason": "empty_target" if t.empty else "not_defined"}
                                       for t in targets]})
             continue
         if len(rows) > 1:
@@ -174,6 +176,12 @@ def bin_edges(lo: float, hi: float, bins: int) -> list[float]:
     return [lo + i * w for i in range(bins)] + [hi]
 
 
+def _cell_reason(t: Target, stats: dict) -> str:
+    if t.empty:
+        return "empty_target"
+    return "not_defined" if t.key not in stats else "no_values_in_range"
+
+
 def histogram(conn, vid: UUID, pid: str, targets: list[Target], data: str, bins: int) -> dict:
     """Distribution of one parameter per target, with the SAME bin edges for every
     target of a unit so that the bars are comparable. Counts only raw values."""
@@ -190,8 +198,7 @@ def histogram(conn, vid: UUID, pid: str, targets: list[Target], data: str, bins:
         if not have:
             groups.append({"unit": unit, "name": r["name"], "sensor_kind": r["sensor_kind"], "edges": [],
                            "by_target": [{"target": t.key, "counts": [], "stats": stats.get(t.key),
-                                          "missing_reason": "not_defined" if t.key not in stats
-                                          else "no_values_in_range"} for t in targets]})
+                                          "missing_reason": _cell_reason(t, stats)} for t in targets]})
             continue
         lo = min(s["min"] for s in have)
         hi = max(s["max"] for s in have)
@@ -201,8 +208,7 @@ def histogram(conn, vid: UUID, pid: str, targets: list[Target], data: str, bins:
         for t in targets:
             st = stats.get(t.key)
             if not st or not st["count"]:
-                cells.append({"target": t.key, "counts": [], "stats": st,
-                              "missing_reason": "not_defined" if st is None else "no_values_in_range"})
+                cells.append({"target": t.key, "counts": [], "stats": st, "missing_reason": _cell_reason(t, stats)})
                 continue
             p = _params(vid, t, r["prids"][t.key], pid)
             # width_bucket: values == hi fall in bucket nb+1 -> clamp into the last bin

@@ -82,8 +82,10 @@ const overlaySeries = ref<Record<string, Series[]>>({})
 const overlayLoading = ref(false)
 const overlayError = ref<string | null>(null)
 const OVERLAY_ROWS = 4
+let oseq = 0
 async function loadOverlay() {
-  overlaySeries.value = {}; overlayError.value = null
+  const my = ++oseq
+  overlaySeries.value = {}; overlayError.value = null; overlayLoading.value = false
   const vid = store.vehicleId
   if (!overlay.value || !vid || !resp.value) return
   const ids = [...new Set(resp.value.rows.filter((r) => r.unit !== null || r.name !== null).map((r) => r.parameter_id))].slice(0, OVERLAY_ROWS)
@@ -94,13 +96,13 @@ async function loadOverlay() {
     await Promise.all(resp.value.targets.map(async (t) => {
       if (!t.window) return
       const r = await api.series(vid, {
-        parameter_ids: ids, data: store.dataClass, max_points: 1500,
+        parameter_ids: ids, data: resp.value!.data, max_points: 1500,
         ...(t.run_id ? { run_id: t.run_id } : { from: t.window.from, to: t.window.to }),
       })
       out[t.key] = r.series
     }))
-    overlaySeries.value = out
-  } catch (e) { overlayError.value = (e as Error).message } finally { overlayLoading.value = false }
+    if (my === oseq) overlaySeries.value = out
+  } catch (e) { if (my === oseq) overlayError.value = (e as Error).message } finally { if (my === oseq) overlayLoading.value = false }
 }
 watch([resp, overlay], loadOverlay)
 const overlayCharts = computed(() => {

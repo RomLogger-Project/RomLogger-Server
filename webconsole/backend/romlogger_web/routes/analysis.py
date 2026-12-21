@@ -48,6 +48,9 @@ def parse_targets(conn, c: Ctx, vid: UUID, raw: str, tz: str) -> list[qa.Target]
                 raise DataError(404, "not_found", "run が見つかりません")
             span = q.run_span(conn, vid, run_id)
             lo, hi = (span[0], span[1] + timedelta(microseconds=1)) if span else (None, None)
+            if lo is not None and hi - lo > timedelta(hours=c.s.series_max_span_hours):
+                raise bad(f"run の長さが {c.s.series_max_span_hours} 時間を超えるため比較できません。"
+                          "range: で区間を指定してください", "range_too_large")
             out.append(qa.Target(tok, "run", lo, hi, run_id, label=f"run {val[:8]}"))
         elif kind == "day":
             d = _parse_date(val, "day")

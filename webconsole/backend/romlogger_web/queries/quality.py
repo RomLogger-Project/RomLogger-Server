@@ -33,8 +33,17 @@ def _f(x):
     return None if x is None else float(x)
 
 
-def _streams(conn, vid, t: Target, data: str) -> list[dict]:
-    rows = conn.execute(
+def _streams(conn, vid, t: Target, data: str, kinds: list[str]) -> list[dict]:
+    # One statement per sensor kind keeps each statement well inside the 5 s timeout
+    # on long, high-rate windows (the sorts are per stream).
+    rows = []
+    for sk in kinds:
+        rows.extend(_stream_rows(conn, vid, t, data, sk))
+    return _shape(rows, t)
+
+
+def _stream_rows(conn, vid, t: Target, data: str, sk: str) -> list:
+    return conn.execute(
         f"""WITH o AS (
               SELECT COALESCE(r.sensor_kind, 'ecu') AS sk, r.run_id, r.segment_id, r.captured_at,
                 extract(epoch FROM r.captured_at - lag(r.captured_at) OVER (
@@ -42,6 +51,7 @@ def _streams(conn, vid, t: Target, data: str) -> list[dict]:
                 extract(epoch FROM r.received_at - r.captured_at)::float8 AS lat
               FROM v1_records r
               WHERE r.vehicle_id=%(v)s AND r.kind='observation' AND {_cls(data)}
+                AND COALESCE(r.sensor_kind, 'ecu') = %(sk)s
                 AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
                 AND (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid)),
             m AS (SELECT sk, percentile_cont(0.5) WITHIN GROUP (ORDER BY dt) AS p50 FROM o
@@ -59,7 +69,10 @@ def _streams(conn, vid, t: Target, data: str) -> list[dict]:
               percentile_cont(0.95) WITHIN GROUP (ORDER BY lat) AS lat_p95,
               max(lat) AS lat_max, min(lat) AS lat_min, count(*) FILTER (WHERE lat < 0) AS lat_neg
             FROM g GROUP BY sk ORDER BY sk""",
-        {"v": vid, "lo": t.lo, "hi": t.hi, "run": t.run_id, "gf": GAP_FACTOR, "gmin": GAP_MIN_S}).fetchall()
+        {"v": vid, "lo": t.lo, "hi": t.hi, "run": t.run_id, "gf": GAP_FACTOR, "gmin": GAP_MIN_S, "sk": sk}).fetchall()
+
+
+def _shape(rows, t: Target) -> list[dict]:
     window_s = (t.hi - t.lo).total_seconds()
     out = []
     for r in rows:
@@ -131,9 +144,11 @@ def quality(conn, vid: UUID, targets: list[Target], data: str) -> dict:
             e = mk.setdefault(key, {"kind": m["kind"], "event_type": m["event_type"], "count": 0, "unknown_class": 0})
             e["count"] += 1
             e["unknown_class"] += m["data"] == "unknown"
-        streams = _streams(conn, vid, t, data)
+        profs = profs_of(t)
+        kinds = sorted({p["sensor_kind"] for p in profs.values()} | {"ecu"})
+        streams = _streams(conn, vid, t, data, kinds)
         out.append({"target": t.key, "streams": streams,
-                    "parameters": _missing(conn, vid, t, data, profs_of(t)),
+                    "parameters": _missing(conn, vid, t, data, profs),
                     "markers": sorted(mk.values(), key=lambda e: (e["kind"], e["event_type"] or "")),
                     "markers_truncated": truncated, "window_s": (t.hi - t.lo).total_seconds(),
                     "missing_reason": None if streams else "no_observations"})

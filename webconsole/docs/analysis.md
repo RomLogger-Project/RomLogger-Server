@@ -80,3 +80,18 @@
 - 散布図の対象は run 内の組だけ（run をまたぐ組は作らない）。
 - 単位換算・回帰直線・相関係数は未実装（換算は意図的に行わない）。
 - 解析の上限値（targets 4、ペア 200,000 件、散布図 5,000 点）は `queries/` の定数。設定化が必要なら統括の `config.py` へ移す。
+
+## 7. 性能測定（2026-12-21、W2-A、クラウドセッションのローカル PG16）
+
+条件：`tools/synthdb.py create --bulk-hours 6`（合成 6 時間 run：ECU 8 Hz×12 項目、IMU 20 Hz×6、GNSS 1 Hz×6。観測 626,400 件・値 約 516 万件）、`romlogger_web` ロール（statement_timeout 5 s）、`TestClient` から 1 要求ずつ。単一環境・1 回測定の目安です（Lab 未測定）。
+
+| 要求（target = その 6 時間 run） | 時間 |
+| --- | --- |
+| compare 3 項目 / 8 項目 | 1.1 s / 2.9 s |
+| histogram P8（40 区間） | 1.6 s |
+| pairs P8×P25（同一記録）/ P8×gnss.speed | 1.9 s / 1.3 s |
+| pairs imu.accel_x×P8（合計 40 万件超） | 422 `range_too_large`（1.1 s で拒否） |
+| quality（run / 暦日） | 2.5 s / 2.1 s |
+
+- 1 文の最長は quality の IMU 系列（約 0.9 s）。24 時間の同密度データでは約 4 倍の見込みで、5 秒に近づきます。超えた場合は既存の 504 `db_timeout`（固定文言）になります。run 単位の対象を推奨。
+- 独立レビュー（2026-12-21）を受けて：run 対象にも `series_max_span_hours` を適用、統計の欠測数を 1 回の走査（LEFT JOIN）に統合、品質の周期計算を系列ごとの文に分割、ペアの取得を `LIMIT 上限+1` の 1 回にし要求全体で 40 万件の上限、重ね表示を応答の区分で取得し古い応答を捨てる、空の run を `empty_target` と表示。

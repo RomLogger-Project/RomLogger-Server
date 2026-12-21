@@ -17,6 +17,7 @@ from ..db import DataError
 from .analysis import Target, _profs_cache, scope_sql, unit_groups
 
 MAX_RAW_PER_PARAM = 200_000     # raw samples fetched per parameter and target
+MAX_RAW_PER_REQUEST = 400_000   # all fetches of one request together (memory/time bound)
 MAX_SCATTER_POINTS = 5_000      # points returned per target (deterministic stride)
 MAX_TOLERANCE_MS = 5_000
 PAIRING_RULE = "nearest_within_tolerance_same_run"
@@ -64,19 +65,17 @@ def stride_sample(items: list, limit: int) -> tuple[list, int]:
     return items[::k], k
 
 
-def _fetch(conn, vid, t: Target, prids, pid, data) -> list:
-    p = {"v": vid, "lo": t.lo, "hi": t.hi, "run": t.run_id, "prids": prids, "pid": pid}
-    sc = scope_sql(data)
-    n = conn.execute(
-        f"""SELECT count(*) AS n FROM v1_records r JOIN v1_values v
-              ON v.record_id=r.record_id AND v.parameter_id=%(pid)s WHERE {sc}""", p).fetchone()["n"]
-    if n > MAX_RAW_PER_PARAM:
-        raise DataError(422, "range_too_large",
-                        f"{pid} の値が {MAX_RAW_PER_PARAM:,} 件を超えます。run や時間範囲を絞ってください")
+def _fetch(conn, vid, t: Target, prids, pid, data, limit: int) -> list:
+    """Raw samples, failing (not truncating) when more than ``limit`` exist."""
+    p = {"v": vid, "lo": t.lo, "hi": t.hi, "run": t.run_id, "prids": prids, "pid": pid, "lim": limit + 1}
     rows = conn.execute(
         f"""SELECT extract(epoch FROM r.captured_at)::float8 * 1000 AS t, v.value, r.run_id
             FROM v1_records r JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id=%(pid)s
-            WHERE {sc} ORDER BY r.captured_at, r.record_id""", p).fetchall()
+            WHERE {scope_sql(data)} ORDER BY r.captured_at, r.record_id LIMIT %(lim)s""", p).fetchall()
+    if len(rows) > limit:
+        raise DataError(422, "range_too_large",
+                        f"{pid} の値が多すぎます（1 回の要求で合計 {MAX_RAW_PER_REQUEST:,} 件まで）。"
+                        "対象の数を減らすか、run や時間範囲を絞ってください")
     return [(r["t"], r["value"], r["run_id"]) for r in rows]
 
 
@@ -90,6 +89,7 @@ def _axis(pid, groups):
 def pairs(conn, vid: UUID, x: str, y: str, targets: list[Target], data: str, tol_ms: int) -> dict:
     profs_of = _profs_cache(conn, vid)
     out, x_axis, y_axis = [], None, None
+    budget = MAX_RAW_PER_REQUEST
     for t in targets:
         cell = {"target": t.key, "points": [], "sampled": False, "stride": 1, "missing_reason": None,
                 "x_count": 0, "y_count": 0, "paired": 0, "unpaired_x": 0, "y_used": 0, "y_reused": 0,
@@ -112,8 +112,10 @@ def pairs(conn, vid: UUID, x: str, y: str, targets: list[Target], data: str, tol
         if (x_axis and x_axis["unit"] != ux) or (y_axis and y_axis["unit"] != uy):
             out.append({**cell, "missing_reason": "unit_conflict"})
             continue
-        xs = _fetch(conn, vid, t, gxx["prids"], x, data)
-        ys = _fetch(conn, vid, t, gyy["prids"], y, data)
+        xs = _fetch(conn, vid, t, gxx["prids"], x, data, min(MAX_RAW_PER_PARAM, budget))
+        budget -= len(xs)
+        ys = _fetch(conn, vid, t, gyy["prids"], y, data, min(MAX_RAW_PER_PARAM, budget))
+        budget -= len(ys)
         res = pair_nearest(xs, ys, tol_ms)
         pts, k = stride_sample(res.pop("pairs"), MAX_SCATTER_POINTS)
         cell.update(res)

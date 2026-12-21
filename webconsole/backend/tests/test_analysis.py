@@ -194,3 +194,28 @@ def test_quality_unknown_class_markers_counted(client, va, runs):
 def test_quality_empty_class(client, va, runs):
     t = get(client, va, "quality", targets=f"run:{runs['synthetic']}", data="real")["by_target"][0]
     assert t["streams"] == [] and t["missing_reason"] == "no_observations"
+
+
+# ------------------------------------------------------------------ limits (review fixes)
+
+def test_run_target_longer_than_span_limit_is_rejected(pg, va, runs):
+    import uuid
+    import psycopg
+    from psycopg.rows import dict_row
+    from romlogger_web.config import Settings
+    from romlogger_web.db import DataError
+    from romlogger_web.http import Ctx
+    from romlogger_web.routes.analysis import parse_targets
+    c = Ctx(Settings(database_url=None, series_max_span_hours=0), None, None)
+    with psycopg.connect(pg["web_url"], row_factory=dict_row) as conn:
+        with pytest.raises(DataError) as e:
+            parse_targets(conn, c, uuid.UUID(va), f"run:{runs['gap']}", "Asia/Tokyo")
+    assert e.value.code == "range_too_large"
+
+
+def test_pairs_fail_instead_of_truncating(client, va, runs, monkeypatch):
+    from romlogger_web.queries import pairing
+    monkeypatch.setattr(pairing, "MAX_RAW_PER_PARAM", 1000)
+    r = client.get(f"/api/vehicles/{va}/analysis/pairs",
+                   params={"targets": f"run:{runs['gap']}", "x": "P8", "y": "P25"})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "range_too_large"
