@@ -20,7 +20,7 @@
 | W6-A/B | local 認証・セッション・試行制限・owner CLI、汎用 OIDC（Authlib＋PyJWT）・3 モード・復旧 CLI・模擬 IdP | `task/w6ab` `e71615b` | 統合ブランチへ `--no-ff` merge |
 | W6-C | admin-api の認証を Web 署名 assertion へ、Web 側 `admin_client.py`、admin-api 試験 | `task/w6c` `d5c29b1` | 統合ブランチへ `--no-ff` merge |
 | W6-D | ログイン画面、ユーザーメニュー・パスワード変更、route guard、アクセス設定画面、フロント試験・E2E | `task/w6d` `f2f16cf` | 統合ブランチへ `--no-ff` merge |
-| W6-E | 独立レビュー、Docker/CI/Ubuntu Lab 統合（`web_w5_lab.sh`・`web_w6_auth_flow.py`・`web_w6_upgrade.sh`）、文書・受入 | 統合ブランチ | 実施中 |
+| W6-E | 独立レビュー、Docker/CI/Ubuntu Lab 統合（`web_w5_lab.sh`・`web_w6_auth_flow.py`・`web_w6_upgrade.sh`）、文書・受入 | 統合ブランチ | 完了（レビュー修正 `ba3f289`、Lab 指摘修正 `cd4783f`） |
 
 ## 判断
 
@@ -40,29 +40,30 @@
 
 | 種類 | 環境・HEAD | 結果 |
 | --- | --- | --- |
-| Web backend pytest | クラウド（PG16） | 226 passed |
+| Web backend pytest | クラウド（PG16）、`ba3f289` | 232 passed（レビュー修正の試験を含む） |
 | Server `tests/test_product_v1*`（admin-api を含む） | クラウド（PG16） | 260 passed |
 | フロント vitest | クラウド | 115 passed |
 | Playwright（実 backend） | クラウド（ローカル uvicorn＋PG16） | 62 passed |
 | 認証フロー予行（`web_w6_auth_flow.py`） | クラウド（ローカルプロセス、主要フェーズ） | 68/68 PASS |
-| GitHub Actions（Server CI・Web Console CI） | （統括が記入） | （統括が記入） |
-| Ubuntu Lab `web_w5_lab.sh`（W5/W6 受入） | 実施中 | （統括が記入） |
-| Ubuntu Lab `web_w6_upgrade.sh`（E1） | 実施中 | （統括が記入） |
+| GitHub Actions（Server CI・Web Console CI） | `ba3f289` | 13/13 success（`9004b49` の 1 件失敗は runner の apt リポジトリ 403 で、後続 HEAD では成功） |
+| Ubuntu Lab `web_w5_lab.sh`（W5/W6 受入） | Ubuntu 24.04.5・Docker 29.10.2・Compose 5.8.1・4 vCPU/15 GiB、`cd4783f` | PASS：判定 28/28、authflow 68/68、IdP 停止 5/5、永続化 4/4、W3/W4 フロー 41/41、ログ・結果に秘密なし（`b53cb79` でも同数 PASS） |
+| Ubuntu Lab `web_w6_upgrade.sh`（E1） | 同上、`cd4783f` | 37/37 PASS（`b53cb79` ではスクリプト不備で 3 FAIL：`WEB_ADMIN_API_URL` 未設定、`pipefail`＋`grep -q`。`cd4783f` で修正） |
+| Ubuntu Lab Playwright（PC・モバイル） | 同上、`b53cb79`、W5 Lab スタック（seed-existing） | 54 passed / 8 failed：4 spec×2 が synthdb create 前提のデータ差（車両名・値・日付）と管理API無効前提。ログイン起因の失敗なし。synthdb 前提の CI では 62/62 |
 | 実 Entra／外部 DNS／Tunnel／本番 VPS／実ユーザー | — | NOT RUN（範囲外） |
 
 ## 受入
 
 | ID | 内容 | クラウド | Ubuntu Lab | 判定 |
 | --- | --- | --- | --- | --- |
-| A1 | owner 作成→local ログイン→閲覧→logout／期限／失効、未認証の拒否 | 確認済み（pytest・Playwright・予行） | （統括が記入） | （統括が記入） |
-| A2 | 誤パスワード・試行制限・CSRF/Origin・固定化・改ざん・ロール不足・assertion 欠落/偽造/期限切れの拒否 | 確認済み（pytest・予行） | （統括が記入） | （統括が記入） |
-| B1 | 模擬 IdP で OIDC、hybrid、sso_only、CLI 復旧、主要異常 | 確認済み（pytest・予行） | （統括が記入） | （統括が記入） |
-| B2 | 設定不備・IdP 障害の fail closed、設定変更の owner/CSRF 検査 | 確認済み（pytest） | （統括が記入） | （統括が記入） |
-| C1 | local/OIDC の owner で管理操作、viewer の変更拒否、admin 停止中も閲覧 | 一部（pytest・予行） | （統括が記入） | （統括が記入） |
-| C2 | Server/MCP/ingest・ペアリング・MCP grant/計画の回帰、既存ロールの秘密列/DML 禁止 | 確認済み（Server pytest 260） | （統括が記入） | （統括が記入） |
-| D1 | PC/スマホのログイン・SSO・設定と主要画面の E2E | 確認済み（Playwright 62） | （統括が記入） | （統括が記入） |
-| D2 | 外部 IdP/Cloudflare なしで local 起動、loopback bind、管理 API 非公開 | — | （統括が記入） | （統括が記入） |
-| E1 | 既存 0009 環境の引継ぎ、端末トークン・MCP grant 維持、auth store 永続化・バックアップ、Web だけ rollback、migration なし | — | （統括が記入） | （統括が記入） |
+| A1 | owner 作成→local ログイン→閲覧→logout／期限／失効、未認証の拒否 | 確認済み（pytest・Playwright・予行） | PASS（authflow・W3/W4 フロー） | PASS |
+| A2 | 誤パスワード・試行制限・CSRF/Origin・固定化・改ざん・ロール不足・assertion 欠落/偽造/期限切れの拒否 | 確認済み（pytest・予行） | PASS（authflow：ロック・CSRF・固定化・改ざん・assertion 偽造/期限切れ/再送/役割） | PASS |
+| B1 | 模擬 IdP で OIDC、hybrid、sso_only、CLI 復旧、主要異常 | 確認済み（pytest・予行） | PASS（authflow：hybrid・link・SSO・sso_only・未登録・state 改ざん・再送・CLI 復旧） | PASS |
+| B2 | 設定不備・IdP 障害の fail closed、設定変更の owner/CSRF 検査 | 確認済み（pytest） | PASS（IdP 停止＋再起動で SSO 不可・local へ自動で戻らない、viewer/CSRF なしのモード変更拒否） | PASS |
+| C1 | local/OIDC の owner で管理操作、viewer の変更拒否、admin 停止中も閲覧 | 一部（pytest・予行） | PASS（SSO owner で車両作成、local owner で W3/W4 41 件、viewer 403、admin 停止中も閲覧） | PASS |
+| C2 | Server/MCP/ingest・ペアリング・MCP grant/計画の回帰、既存ロールの秘密列/DML 禁止 | 確認済み（Server pytest 260） | PASS（E1：端末トークン・ingest・MCP subject 維持、MCP 未認証 401） | PASS |
+| D1 | PC/スマホのログイン・SSO・設定と主要画面の E2E | 確認済み（Playwright 62） | PC/モバイル 54/62（8 件は seed データ差、上記） | PASS（D1 は CI 62/62 と合わせて判定） |
+| D2 | 外部 IdP/Cloudflare なしで local 起動、loopback bind、管理 API 非公開 | 確認済み（CI e2e：コンテナを local のみで起動） | PASS（外部 IdP/Cloudflare なしで local 起動、loopback のみ、admin ポート非公開） | PASS |
+| E1 | 既存 0009 環境の引継ぎ、端末トークン・MCP grant 維持、auth store 永続化・バックアップ、Web だけ rollback、migration なし | — | PASS 37/37 | PASS |
 
 ## 残件（P0〜P3）
 
