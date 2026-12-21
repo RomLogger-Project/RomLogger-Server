@@ -1,6 +1,6 @@
 # 運用・設定・停止
 
-> 本書は手順の例です。本番 DB へのロール作成、本番ホストでの起動、Cloudflare の設定・公開は、いずれもオーナーの別承認が必要です。
+> 本書は手順の例です。本番 DB へのロール作成、本番ホストでの起動、HTTPS 入口（Cloudflare Tunnel／nginx 等）の設定・公開、外部 IdP の登録は、いずれもオーナーの別承認が必要です。
 
 ## 1. 前提
 
@@ -12,9 +12,12 @@
 ```bash
 cp .env.example .env              # WEB_DATABASE_URL を設定（.env はコミットしない）
 docker compose up -d --build      # 127.0.0.1:${WEB_PORT:-8090} だけで待ち受け
+docker compose exec web python -m romlogger_web.auth.cli create-owner --username <name>   # 初回だけ（§7.1）
 docker compose logs -f web        # アクセスログは無効、エラーのみ
-docker compose down               # 停止（DB には何も残らない。Web 側に永続データはない）
+docker compose down               # 停止（製品 DB には何も残らない。auth store の volume web-auth は残る）
 ```
+
+`down -v` は auth store（利用者・セッション・SSO 紐付け）も消すので使いません（消した場合は §7.1 から作り直し）。
 
 DB が Server の Compose ネットワーク内にある場合は、`compose.yaml` に外部ネットワークを追加して接続します（例。Server 側の変更は不要）:
 
@@ -35,7 +38,7 @@ networks:
 | `WEB_DATABASE_URL` | （必須） | `romlogger_web` ロールの接続 URL |
 | `WEB_DISPLAY_TZ` | `Asia/Tokyo` | 表示タイムゾーン（IANA 名） |
 | `WEB_SCHEMA_VERSIONS` | `0008_device_enrollment,0009_admin_audit` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
-| `WEB_ACCESS_TEAM_DOMAIN` / `WEB_ACCESS_AUD` | 空 | 両方設定すると Cloudflare Access JWT を全リクエストで再検証 |
+| `WEB_ACCESS_TEAM_DOMAIN` / `WEB_ACCESS_AUD` | 空 | 任意の外側の層。両方設定すると Cloudflare Access JWT を全リクエスト（`/api/health` を含む）で再検証。アプリのログインの代わりにはならない |
 | `WEB_STATEMENT_TIMEOUT_MS` | 5000 | 1 問い合わせの上限 |
 | `WEB_DB_POOL_MAX` | 4 | 接続数上限（ロール側 CONNECTION LIMIT 5） |
 | `WEB_SERIES_MAX_PARAMS` / `WEB_SERIES_MAX_SPAN_HOURS` / `WEB_SERIES_MAX_POINTS` | 8 / 24 / 4000 | 解析グラフの上限 |
@@ -45,13 +48,15 @@ networks:
 | `WEB_GNSS_BREAK_SECONDS` / `WEB_GNSS_MAX_ACCURACY_M` | 10 / 50 | GNSS 区間の切れ目・除外する精度 |
 | `WEB_ADMIN_API_URL` | 空 | 管理 API の内部 URL（例 `http://admin-api:8095`）。空なら管理機能は無効（メニュー非表示、`/api/admin/*` は 404 相当） |
 | `WEB_ADMIN_INTERNAL_TOKEN` | 空 | 管理 API へ付ける内部トークン（32 バイト以上、管理 API の `ROMLOGGER_ADMIN_INTERNAL_TOKEN` と同じ値） |
+| `WEB_ADMIN_ASSERTION_KEY` | 空 | owner assertion の署名鍵（HS256、32 バイト以上、内部トークンと別の値。管理 API の `ROMLOGGER_ADMIN_WEB_ASSERTION_KEY` と同じ値）。`WEB_ADMIN_API_URL` 設定時は必須 |
+| 認証（`WEB_AUTH_DB_PATH`、`WEB_PUBLIC_ORIGIN`、`WEB_SESSION_*`、`WEB_COOKIE_SECURE`、`WEB_OIDC_*`） | — | §7.6 |
 
 解析の安全上限（比較対象 4 件、ペア 20 万件/項目・40 万件/要求、散布図 5,000 点など）は設定ではなくコード定数です。`/api/status` の `limits.analysis` で確認できます。
 
 ## 4. 状態確認と障害時
 
-- `GET /api/health`：プロセスの生存のみ。
-- `GET /api/status`：DB 接続と読み取り契約。`contract.problems` に理由が出ます（例：`write privilege present: INSERT on v1_values`、`schema version 0009_x is not in the verified list`）。
+- `GET /api/health`：プロセスの生存のみ（DB に触れない、認証不要）。`WEB_ACCESS_*` を設定したときだけ Access JWT が必要になり、無ければ 403。
+- `GET /api/status`：ログインが必要（未ログインは 401）。DB 接続と読み取り契約、`auth.mode`、`admin`。`contract.problems` に理由が出ます（例：`write privilege present: INSERT on v1_values`、`schema version 0009_x is not in the verified list`）。
 - Server が新しい migration を入れると Web は「未検証の schema 版」で停止します。新 schema で契約（列）が変わらないことを確認し、`WEB_SCHEMA_VERSIONS` に追加するか、新版の Web を配備します。
 - DB 停止時は各画面に「データベースに接続できません」と出ます。Web 側で復旧操作は不要です（プールが再接続）。
 
@@ -66,8 +71,8 @@ networks:
 
 | サービス | 役割 | DB ロール | 公開 |
 | --- | --- | --- | --- |
-| `web` | 閲覧（＋管理画面の中継） | `romlogger_web`（列単位 SELECT のみ） | 127.0.0.1:18091（cloudflared から専用ホストだけ、[cloudflare-access.md](cloudflare-access.md) §B） |
-| `admin-api`（profile `admin`） | 車両・端末・ペアリング・計測計画の管理 | `romlogger_admin`（POLICY 表で最小権限） | なし（内部ネットワークのみ） |
+| `web` | 閲覧（＋管理画面の中継）、アプリのログイン。auth store は volume `web-auth`（`romlogger-prod_web-auth`） | `romlogger_web`（列単位 SELECT のみ） | 127.0.0.1:18091（任意の HTTPS 入口から専用ホストだけ。例 [cloudflare-access.md](cloudflare-access.md) §B） |
+| `admin-api`（profile `admin`） | 車両・端末・ペアリング・計測計画の管理。Web 署名の owner assertion で認証 | `romlogger_admin`（POLICY 表で最小権限） | なし（内部ネットワークのみ） |
 | `web-role-setup`（profile `ops`） | `romlogger_web` の作成・権限・パスワード設定（owner の一回実行） | owner | なし |
 
 ### 6.1 なぜ api-v1 と product-mcp も同時に更新するか
@@ -81,7 +86,7 @@ networks:
 1. **現行の記録**：現行の SHA（`git rev-parse HEAD`）、`.env.production` の複製（権限 600、VM 外にも暗号化して保管）、`docker compose ... images` の出力を控える。
 2. **バックアップ**：`scripts/ops/romlogger_backup.sh`（age 暗号化必須）で DB の世代を作り、`pg_restore --list` が通ることを確認。MCP の永続ストア（ボリューム `romlogger-prod_product_mcp_store`）も退避する：
    `docker run --rm -v romlogger-prod_product_mcp_store:/d:ro -v <退避先>:/o alpine tar czf /o/mcp_store_<UTC>.tgz -C /d .`（OAuth クライアント登録・付与を含む。共有しない）
-3. **コードの更新**：配備用 clone を新 SHA に更新（`umask 022`）。`.env.webconsole.example` の内容を `.env.production` に追記して値を設定する。管理を使わない間は `WEB_ADMIN_API_URL` と `ROMLOGGER_ADMIN_DB_PASSWORD` を空のまま（`romlogger_admin` は作られない）。
+3. **コードの更新**：配備用 clone を新 SHA に更新（`umask 022`）。`.env.webconsole.example` の内容を `.env.production` に追記して値を設定する。管理を使わない間は `WEB_ADMIN_API_URL` と `ROMLOGGER_ADMIN_DB_PASSWORD` を空のまま（`romlogger_admin` は作られない）。管理を使うなら `ROMLOGGER_ADMIN_INTERNAL_TOKEN` と `ROMLOGGER_ADMIN_WEB_ASSERTION_KEY`（別々の乱数、各 32 バイト以上）を設定する。旧 `ROMLOGGER_ADMIN_ACCESS_*`・`ROMLOGGER_ADMIN_OWNER_EMAILS` は読まれないので削除する。
 4. **新イメージの事前 build**（稼働中のコンテナには影響しない）：`$C --profile ops --profile admin build`。失敗したらここで中止（何も変わっていない）。
 
 ### 6.3 更新窓（数分、取り込みと MCP が止まる）
@@ -95,17 +100,150 @@ networks:
 ### 6.4 Web と管理 API の起動（Server 確認後、いつでも）
 
 9. `$C --profile ops run --rm web-role-setup`（`romlogger_web` の作成・列単位権限・パスワード）。
-10. 閲覧のみ：`$C up -d --no-deps web`。管理も使う：`.env.production` に管理の値を入れて `$C run --rm --no-deps db-setup`（`romlogger_admin` を作る）→ `$C --profile admin up -d --no-deps web admin-api`。管理 API は設定が 1 つでも欠けると起動しない。
-11. 確認：Access 再検証（`WEB_ACCESS_TEAM_DOMAIN`／`WEB_ACCESS_AUD`）を設定していない間は、オリジンで `curl -s http://127.0.0.1:18091/api/health` が 200。設定後は JWT の検証が全リクエストに掛かるため、オリジンへの `/api/health`・`/api/status` は JWT がないと **どちらも 403 が正常**です（認証を弱めない）。契約・管理の状態は、Access で認証したブラウザから `https://<console-host>/api/status`（`contract.code=ok`、管理を使うなら `admin=ok`）で確認します（[cloudflare-access.md](cloudflare-access.md) §B-6）。
+10. 閲覧のみ：`$C up -d --no-deps web`（volume `web-auth` が作られる）。続けて最初の owner を作る：`$C exec web python -m romlogger_web.auth.cli create-owner --username <name>`（§7.1）。管理も使う：`.env.production` に管理の値を入れて `$C run --rm --no-deps db-setup`（`romlogger_admin` を作る）→ `$C --profile admin up -d --no-deps web admin-api`。管理 API は設定（内部トークン・assertion 鍵など）が 1 つでも欠けると起動しない。
+11. 確認（オリジン、loopback）：`curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/api/health` が 200、`/api/status` は未ログインなので **401 が正常**。`WEB_ACCESS_*` を設定した場合は JWT が全リクエストに掛かるため `/api/health` も 403 が正常（認証を弱めない）。画面・契約・管理の状態は、SSH トンネル（`ssh -L 18091:127.0.0.1:18091 <vps>`）か HTTPS 入口経由のブラウザで owner としてログインし、`/api/status`（`contract.code=ok`、`auth.mode`、管理を使うなら `admin=ok`）で確認します。
 
 ### 6.5 ロールバック（Web だけ戻す／Server 全体を戻す）
 
 | 戻したいもの | 操作 | 影響 |
 | --- | --- | --- |
 | 管理機能だけ止める | `$C rm -sf admin-api`（または `WEB_ADMIN_API_URL` を空にして `up -d --no-deps web`） | 閲覧・取り込み・MCP は継続。管理メニューが消える |
-| Web を止める | `$C rm -sf web admin-api` | api-v1・MCP は継続（0009 のまま）。DB・ボリュームは変えない |
+| Web を止める | `$C rm -sf web admin-api` | api-v1・MCP は継続（0009 のまま）。DB・ボリューム（`web-auth` を含む）は変えない |
 | DB ロールだけ外す | owner で `REVOKE ALL ... FROM romlogger_web; DROP ROLE romlogger_web;`（`romlogger_admin` も同様） | 権限のみ。データ表は変えない |
 | **Server 全体を更新前に戻す** | 0009 の downgrade は不可（監査履歴を消さないため拒否）。旧 SHA のイメージだけを戻しても 0009 の DB では起動しない。戻すには **6.2 のバックアップを新しい空 DB に復元**し（[production_readiness §7.2](../../../docs/ops/production_readiness.md)）、旧 SHA で再 build・切替える | **更新後に受け取ったデータ（取り込み・MCP の付与変更・監査）は失われる**。最終手段として、オーナー判断で行う |
 
-- どの段階でも既存の DB ボリューム `romlogger-prod_pgdata` と `romlogger-prod_product_mcp_store` を削除しない（`down -v`・`volume rm`・`system prune` をしない）。
+- どの段階でも既存の DB ボリューム `romlogger-prod_pgdata`、`romlogger-prod_product_mcp_store`、`romlogger-prod_web-auth` を削除しない（`down -v`・`volume rm`・`system prune` をしない）。
 - Lab での予行：`UPG_WORK=<作業ディレクトリ> bash scripts/acceptance/web_upgrade_0008_0009.sh`。旧 main（0008）で既存ボリュームを作ってから、上の 2〜10 と Web だけのロールバックを順に行い、データ・端末トークン・MCP 付与の維持と、旧イメージが 0009 を拒否することを確認します（結果は台帳）。
+
+### 6.6 #139 の構成（0009 稼働中・Web は loopback の閲覧のみ）からの移行（W6、別承認）
+
+#139 時点の本番は DB `0009_admin_audit`、api-v1／product-mcp は 0009 用イメージ、Web は W6 以前（アプリのログインなし）の閲覧だけを 127.0.0.1:18091 で起動、管理 API と外部公開は未設定です。W6 は **migration を追加しない**ので、DB・api-v1・product-mcp は触らず、Web（と任意で admin-api）だけを入れ替えます。取り込み・MCP は止まりません。
+
+1. **記録とバックアップ**：現行 SHA、`docker compose ... images`、`.env.production` の複製（600）。DB の暗号化バックアップ（`scripts/ops/romlogger_backup.sh`）は念のため取る（W6 は DB を変えない）。
+2. **コード更新と事前 build**：配備用 clone を新 SHA に更新し `$C build web`（管理も使うなら `$C --profile admin build web admin-api`）。稼働中のコンテナには影響しない。
+3. **設定**：`.env.webconsole.example` を見て `.env.production` に追記。管理を使うなら `ROMLOGGER_ADMIN_WEB_ASSERTION_KEY`（内部トークンと別の乱数）。HTTPS 入口を作るなら `WEB_PUBLIC_ORIGIN=https://<web host>`、SSO を使うなら `WEB_OIDC_*`（§7.4。最初は local のままでよい）。旧 `ROMLOGGER_ADMIN_ACCESS_*`・`ROMLOGGER_ADMIN_OWNER_EMAILS` は削除。
+4. **Web だけ再作成**：`$C up -d --no-deps web`（volume `web-auth` が新規作成される。api-v1／product-mcp は再作成しない）。
+5. **最初の owner**：`$C exec web python -m romlogger_web.auth.cli create-owner --username <name>`。
+6. **確認（loopback）**：`/api/health` 200、未ログインの `/api/status` 401。SSH トンネル経由のブラウザ（`http://127.0.0.1:18091/`）で owner ログイン → 既存データの表示、`contract.code=ok`。平文 HTTP の loopback でも、主要ブラウザは `localhost`／`127.0.0.1` を安全な origin として扱うので Secure Cookie でログインできる（できない場合も `WEB_COOKIE_SECURE=false` にせず、HTTPS 入口で確認する）。
+7. **（任意）管理**：§6.4 の 10 の管理手順（`db-setup` で `romlogger_admin`、`--profile admin up -d --no-deps web admin-api`）。owner で車両・端末画面が開き、viewer では管理メニューが出ないこと。
+8. **（任意・別承認）公開**：HTTPS 入口（[cloudflare-access.md](cloudflare-access.md) の例など）を追加し、`WEB_PUBLIC_ORIGIN` を設定して `up -d --no-deps web`。
+
+**ロールバック**：`$C rm -sf web admin-api` のあと、旧 SHA の clone（または旧イメージの tag）で `up -d --no-deps web`。DB は変わっていないので旧 Web はそのまま動く。volume `web-auth` は残す（再度前進したとき、作った owner・設定がそのまま使える）。Lab での予行：`UPG_WORK=<作業ディレクトリ> bash scripts/acceptance/web_w6_upgrade.sh`（既存 0009 環境 → W6 Web、Server 継続、再起動・バックアップ、Web だけのロールバックと再前進）。
+
+## 7. 認証（W6）
+
+契約は [web_auth_v1](../../../docs/interfaces/web_auth_v1.md)、API は [../api.md](../api.md)「認証 API」。CLI はすべてサーバー上で、Web と同じ環境変数で実行します：
+
+```bash
+W="docker compose exec web python -m romlogger_web.auth.cli"      # 単独 Compose（§2）
+# 本番 overlay：W="$C exec web python -m romlogger_web.auth.cli"
+```
+
+パスワードは非表示入力（2 回）か、group/other が読めないファイル（`--password-file`、`chmod 600`）。12〜256 文字。CLI はパスワード・ハッシュ・トークンを表示しません。CLI が使えるのはサーバーにログインできる管理者だけで、Web には初期設定画面・既定の資格情報・認証の迂回経路はありません。
+
+### 7.1 最初の owner
+
+```bash
+$W create-owner --username <name>
+$W status          # mode・利用者・SSO 紐付け・有効セッション数・ロック数（秘密なし）
+```
+
+owner がいない間、ログイン画面は「初期設定が必要です」と出るだけで、データ API はすべて 401 です。既存の auth store があれば再初期化しません。
+
+### 7.2 日常の運用
+
+| 作業 | コマンド | 備考 |
+| --- | --- | --- |
+| 閲覧者を追加 | `$W add-user --username <name> --role viewer` | `--role owner` で owner も追加できる。`--no-password` は SSO 専用（紐付けが必要） |
+| パスワード再設定 | `$W set-password --username <name>` | 本人の全セッション失効・ロック解除。本人は画面右上のメニューからも変更できる（現在のパスワードが必要） |
+| ロック解除 | `$W unlock --username <name>`（全員は `--all`） | 15 分で 5 回（ユーザー名）／30 回（接続元）失敗で 15 分ロック。時間経過でも解除 |
+| 無効化・再有効化 | `$W disable-user --username <name>`／`enable-user` | 無効化で全セッション失効 |
+| セッションを切る | `$W revoke-sessions --username <name>`（全員は `--all`） | |
+
+逆プロキシの背後では接続元が全員同じアドレスに見えるため、接続元ごとの制限は全利用者で共有されます（台帳 P2）。ロックされたら `unlock --all`。
+
+### 7.3 セッション・origin
+
+- `WEB_SESSION_MAX_HOURS`（既定 12、絶対期限）、`WEB_SESSION_IDLE_MINUTES`（既定 120、無操作期限）。
+- セッションは auth store に保存されるので、Web の再起動・再作成・イメージ更新の後も有効です（volume を消さない限り）。失効するのはログアウト、期限、パスワード変更、無効化、モード変更（許可されなくなった方式）、OIDC の issuer／client_id の変更（OIDC セッション）、`revoke-sessions`。ログイン試行の記録・ロック、モード、SSO 紐付けも再起動後に残ります。
+- `WEB_PUBLIC_ORIGIN=https://<web host>`：HTTPS 入口の origin。設定すると POST の `Origin` がこの値と完全一致しなければ 403。入口を置くときは設定してください（未設定時は `Host` と比較）。
+- Cookie は `__Host-rl_session`（Secure・HttpOnly・SameSite=Lax）。`WEB_COOKIE_SECURE=false` は隔離 loopback の試験専用で、本番では設定しません（`/api/status` の `auth.insecure_cookie` が true になる）。
+
+### 7.4 汎用 OIDC SSO の設定
+
+1. **IdP に Web 専用のアプリを登録**（MCP 用のアプリ登録とは別。同じ tenant でもよいが、MCP の client・secret・role は流用しない）。
+   - 種類：Web（confidential client、client secret あり）。secret なしの public client＋PKCE も可。
+   - redirect URI：**`https://<web host>/api/auth/oidc/callback`**（完全一致。末尾 `/` なし）。
+   - scope：`openid profile`（メールは使わない。識別子は `(issuer, sub)`）。
+   - client secret は有効期限を控え、期限前に更新する（期限切れでは SSO ログインができなくなる。§7.5）。
+2. **環境変数**（`.env.production`、Git 管理外）：
+   ```
+   WEB_PUBLIC_ORIGIN=https://web.example.invalid
+   WEB_OIDC_ISSUER=https://idp.example.invalid/<tenant>/v2.0       # https 必須。discovery の issuer と一致すること
+   WEB_OIDC_CLIENT_ID=<client id>
+   WEB_OIDC_CLIENT_SECRET_FILE=/run/secrets/web_oidc_client_secret  # または WEB_OIDC_CLIENT_SECRET（どちらか一方）
+   WEB_OIDC_REDIRECT_URI=https://web.example.invalid/api/auth/oidc/callback
+   WEB_OIDC_SCOPES=openid profile
+   WEB_OIDC_LABEL=SSO                                                # ボタンの表示名（1〜40 文字）
+   # WEB_OIDC_CA_FILE=...（社内 CA の場合のみ）
+   ```
+   `ISSUER`・`CLIENT_ID`・`REDIRECT_URI` は 3 つ揃って有効。Web UI からは変更できません（表示のみ、secret は「設定済み」かだけ）。`$C up -d --no-deps web` で反映。
+3. **local → hybrid**：owner でログインし「アクセス設定」でモードを `hybrid`（または `$W set-mode hybrid`）。ログイン画面にパスワードと SSO ボタンの両方が出ます。
+4. **自分の SSO を紐付けて確認**：「アクセス設定」の「SSO を紐付け」→ IdP で認証 → 戻ると紐付け済み。いったんログアウトして SSO ボタンでログインできれば「確認済み（sso_verified）」になります。他の利用者は本人が同じ操作をするか、管理者が `$W link-oidc --username <name> --subject <IdP の sub>`（初回 SSO ログインで確認済みになる）。メールアドレスの一致で自動紐付けはしません。未登録の SSO 利用者はログインできません（`sso_not_registered`）。
+5. **hybrid → sso_only**（任意）：操作者本人の SSO が確認済みのときだけ画面で切替可能（未確認は 409 `sso_not_verified`）。切替でローカルのパスワードでのセッションは失効し、ログイン画面からパスワード入力が消え、サーバー側でも local ログインを拒否します（403 `local_disabled`）。
+
+### 7.5 例：Microsoft Entra ID（実 Entra は NOT RUN。オーナー立会いで確認する）
+
+- Entra 管理センター → アプリの登録 → 新規登録：Web Console **専用**の登録を作る（MCP 用の既存登録とは別）。サポートするアカウントは「この組織ディレクトリのみ」。
+- プラットフォーム「Web」に redirect URI `https://<web host>/api/auth/oidc/callback` を追加（SPA プラットフォームではない）。
+- 証明書とシークレット → クライアントシークレットを作成し、**有効期限を運用カレンダーに登録**、値は `WEB_OIDC_CLIENT_SECRET_FILE` のファイル（600）へ。
+- `WEB_OIDC_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0`、`WEB_OIDC_CLIENT_ID=<アプリケーション (クライアント) ID>`、scope `openid profile`。
+- 確認する項目：discovery の `issuer` が設定値と一致すること、ID トークンの `aud`＝client ID、紐付けに使う `sub`（アプリごとに異なる値）、secret 期限切れ時に SSO が拒否され `set-mode local` で戻せること。
+- 本スプリントでは模擬 IdP だけで検証しています。実 Entra での動作は未確認です。
+
+### 7.6 環境変数（認証）
+
+| 変数 | 既定 | 説明 |
+| --- | --- | --- |
+| `WEB_AUTH_DB_PATH` | `/data/auth.sqlite3` | auth store。書けなければ起動しない |
+| `WEB_PUBLIC_ORIGIN` | 空 | HTTPS 入口の origin（§7.3） |
+| `WEB_SESSION_MAX_HOURS` / `WEB_SESSION_IDLE_MINUTES` | 12 / 120 | セッション期限 |
+| `WEB_COOKIE_SECURE` | `true` | `false` は隔離 loopback 試験専用 |
+| `WEB_OIDC_ISSUER` / `WEB_OIDC_CLIENT_ID` / `WEB_OIDC_REDIRECT_URI` | 空 | 3 つ揃うと OIDC 有効 |
+| `WEB_OIDC_CLIENT_SECRET` / `WEB_OIDC_CLIENT_SECRET_FILE` | 空 | どちらか一方。無ければ public client＋PKCE |
+| `WEB_OIDC_SCOPES` / `WEB_OIDC_LABEL` | `openid profile` / `SSO` | `openid` 必須 |
+| `WEB_OIDC_CA_FILE` | 空 | IdP の TLS を独自 CA で検証する場合 |
+| `WEB_OIDC_ALLOW_INSECURE_LOOPBACK` | `false` | 隔離試験の模擬 IdP（http://127.0.0.1）専用。本番では設定しない |
+
+### 7.7 緊急時の復旧（IdP 障害・secret 期限切れ・設定ミス）
+
+IdP や設定に問題があっても、Web は **自動で local に戻しません**（fail closed）。サーバー管理者が明示的に戻します：
+
+```bash
+docker compose -f compose.production.yaml -f compose.webconsole.yaml --env-file .env.production \
+  exec web python -m romlogger_web.auth.cli set-mode local
+```
+
+OIDC のセッションは失効し、パスワードを持つ利用者が local でログインできます。owner のパスワードが不明なら `set-password --username <name>`、ロック中なら `unlock`。IdP が直ったら §7.4 の 3〜5 をやり直します。IdP が止まっている間も、起動済みの Web が SSO の開始（IdP への遷移）を受け付けることはありますが、ログインは完了しません（台帳 D8）。
+
+### 7.8 auth store のバックアップと復元
+
+```bash
+$W backup --out /data/auth-backup-<UTC>.sqlite3          # SQLite online backup、0600、既存ファイルは上書きしない（稼働中に可）
+docker compose cp web:/data/auth-backup-<UTC>.sqlite3 ./  # ホストへ取り出し、DB バックアップと同様に暗号化して保管
+docker compose exec web rm /data/auth-backup-<UTC>.sqlite3
+```
+
+中身はパスワードハッシュ・セッション（SHA-256）・SSO 紐付け・認証監査です。平文のパスワードや secret は含みませんが、共有しないでください。
+
+復元（Web を止めて、volume 内のファイルを置き換える）：
+
+```bash
+$C stop web
+docker run --rm -v romlogger-prod_web-auth:/data -v "$PWD":/b:ro alpine sh -c \
+  'rm -f /data/auth.sqlite3-wal /data/auth.sqlite3-shm && cp /b/auth-backup-<UTC>.sqlite3 /data/auth.sqlite3 && chown 10001:10001 /data/auth.sqlite3 && chmod 600 /data/auth.sqlite3'
+$C start web
+$W status
+```
+
+単独 Compose の volume 名は `romlogger-web_web-auth`。復元するとバックアップ以降の利用者追加・パスワード変更・セッションは失われます（必要なら `revoke-sessions --all` で全員を再ログインさせる）。auth store を失った場合は、新しい空の store で §7.1 から作り直せます（製品データには影響しない）。

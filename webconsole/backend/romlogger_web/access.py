@@ -1,7 +1,8 @@
 """Optional Cloudflare Access JWT verification (defence in depth).
 
-Cloudflare Access (application + Allow policy) and the Tunnel's "Protect with
-Access" are the primary controls; the app has no login of its own. When
+Optional extra outer layer (W6): the app always requires its own login
+(romlogger_web.auth); Cloudflare Access in front is not an authentication method of
+the app. When
 WEB_ACCESS_TEAM_DOMAIN and WEB_ACCESS_AUD are set, every request must also carry
 a valid ``Cf-Access-Jwt-Assertion`` (RS256, audience = AUD tag, issuer = team
 domain), checked against the team's public keys. Failures return 403 without

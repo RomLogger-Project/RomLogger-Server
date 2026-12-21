@@ -46,6 +46,11 @@ services:
       WEB_OIDC_ISSUER: ${WEB_OIDC_ISSUER:-}
       WEB_OIDC_CLIENT_ID: ${WEB_OIDC_CLIENT_ID:-}
       WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET:-}
+      # Alternative to the variable above (mount the file yourself, e.g. a Compose secret).
+      WEB_OIDC_CLIENT_SECRET_FILE: ${WEB_OIDC_CLIENT_SECRET_FILE:-}
+      # Real client address for the login limiter behind the entrance (optional):
+      WEB_TRUSTED_PROXIES: ${WEB_TRUSTED_PROXIES:-}
+      WEB_CLIENT_IP_HEADER: ${WEB_CLIENT_IP_HEADER:-}
       WEB_OIDC_REDIRECT_URI: ${WEB_OIDC_REDIRECT_URI:-}
       WEB_OIDC_SCOPES: ${WEB_OIDC_SCOPES:-openid profile}
       WEB_OIDC_LABEL: ${WEB_OIDC_LABEL:-SSO}

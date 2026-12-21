@@ -18,8 +18,26 @@ from .sessions import Session, SessionManager, allowed_methods, iso
 from .store import MODES, AuthStore, sha256_hex
 
 PENDING_TTL_S = 600.0
-PENDING_MAX = 500
+PENDING_MAX = 5000
 
+
+
+def _busy() -> "AuthError":
+    return AuthError(503, "busy", "混雑しています。しばらく待ってから再試行してください")
+
+
+def _verify(password_hash, password) -> bool:
+    try:
+        return passwords.verify(password_hash, password)
+    except passwords.Busy:
+        raise _busy() from None
+
+
+def _hash(password) -> str:
+    try:
+        return passwords.hash_password(password)
+    except passwords.Busy:
+        raise _busy() from None
 
 class AuthError(Exception):
     def __init__(self, status: int, code: str, message: str):
@@ -106,7 +124,8 @@ class AuthService:
                 "me": {"sso_linked": me is not None, "sso_verified": bool(me and me["verified_at"])}}
 
     # ------------------------------------------------------------- local login
-    def login(self, username, password, client_addr: str, old_token: str | None) -> tuple[str, Session]:
+    def login(self, username, password, client_addr: str, old_token: str | None,
+              client_trusted: bool = False) -> tuple[str, Session]:
         if self.mode == "sso_only":
             raise AuthError(403, "local_disabled", "この環境ではパスワードでのログインは無効です")
         if not isinstance(username, str) or not isinstance(password, str) \
@@ -114,17 +133,22 @@ class AuthService:
             raise AuthError(422, "invalid_request", "username と password を指定してください")
         norm = passwords.normalize_username(username)
         keys = {"user": user_key(norm), "client": client_key(client_addr)}
-        if self.limiter.locked(keys):
+        locked = self.limiter.locked_kinds(keys)
+        # A user lock always applies. A client lock applies fully only to a real client address
+        # (trusted proxy header); a shared entrance address only turns failures into 429.
+        if "user" in locked or ("client" in locked and client_trusted):
             self.store.audit("login", "locked")
             raise AuthError(429, "too_many_attempts", "試行回数が多すぎます。しばらく待ってから再試行してください")
         user = self.store.user_by_name(norm) if passwords.valid_username(norm) else None
-        ok = passwords.verify(user["password_hash"] if user else None, password)
+        ok = _verify(user["password_hash"] if user else None, password)
         if not ok or user is None or user["disabled"]:
-            locked = self.limiter.fail(keys)
-            self.store.audit("login", "locked" if locked else "fail", user["id"] if user else None,
+            newly = self.limiter.fail(keys)
+            self.store.audit("login", "locked" if newly else "fail", user["id"] if user else None,
                              detail="local")
+            if "client" in locked:
+                raise AuthError(429, "too_many_attempts", "試行回数が多すぎます。しばらく待ってから再試行してください")
             raise AuthError(401, "invalid_credentials", "ユーザー名またはパスワードが違います")
-        new_hash = passwords.hash_password(password) if passwords.needs_rehash(user["password_hash"]) else None
+        new_hash = _hash(password) if passwords.needs_rehash(user["password_hash"]) else None
         with self.store.tx() as c:
             self.limiter.clear_user(c, norm)
             self.sessions.delete_token(c, old_token)
@@ -151,14 +175,14 @@ class AuthService:
         keys = {"user": user_key(user["username_norm"])}
         if self.limiter.locked(keys):
             raise AuthError(429, "too_many_attempts", "試行回数が多すぎます。しばらく待ってから再試行してください")
-        if not passwords.verify(user["password_hash"], current[:passwords.MAX_LEN * 4]):
+        if not _verify(user["password_hash"], current[:passwords.MAX_LEN * 4]):
             self.limiter.fail(keys)
             self.store.audit("password_change", "fail", user["id"])
             raise AuthError(403, "invalid_credentials", "現在のパスワードが違います")
         err = passwords.policy_error(new)
         if err:
             raise AuthError(422, "weak_password", err)
-        new_hash = passwords.hash_password(new)
+        new_hash = _hash(new)
         with self.store.tx() as c:
             c.execute("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
                       (new_hash, self.store.now(), user["id"]))

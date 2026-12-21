@@ -568,3 +568,20 @@ def test_pre_login_body_checks(idp):
         assert r.status_code == 403
         r = c.post("/api/auth/oidc/start", json={"purpose": "link"}, headers=PRE)
         assert r.status_code == 401
+
+
+def test_oidc_start_is_throttled(idp):
+    # Unauthenticated start floods must not evict real pending logins (review P2-3).
+    app = create_app(oidc_settings(idp))
+    set_mode_db(app, "hybrid")
+    with TestClient(app, base_url=BASE) as c:
+        codes = [start(c).status_code for _ in range(12)]
+    assert codes[:10] == [200] * 10 and codes[10] == 429
+
+
+def test_issuer_kept_exact():
+    from romlogger_web.config import Settings
+    from romlogger_web.auth.oidc import OidcClient
+    s = Settings(database_url=None, oidc_issuer="https://idp.example.invalid/", oidc_client_id="c",
+                 oidc_redirect_uri="https://web.example.invalid/api/auth/oidc/callback")
+    assert OidcClient(s).issuer == "https://idp.example.invalid/"

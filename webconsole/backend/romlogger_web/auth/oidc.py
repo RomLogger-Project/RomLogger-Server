@@ -32,6 +32,7 @@ from ..config import Settings, is_loopback_host
 
 ASYMMETRIC_ALGS = ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA")
 DISCOVERY_TTL_S = 3600.0
+DISCOVERY_FAIL_TTL_S = 15.0         # do not hammer a down IdP from every start request
 TIMEOUT_S = 10.0
 MAX_DOC = 256 * 1024
 
@@ -51,7 +52,7 @@ def new_code_verifier() -> str:
 
 class OidcClient:
     def __init__(self, s: Settings):
-        self.issuer = s.oidc_issuer.rstrip("/")
+        self.issuer = s.oidc_issuer          # exact (compared with discovery issuer and iss)
         self.client_id = s.oidc_client_id
         self.client_secret = s.oidc_client_secret
         self.redirect_uri = s.oidc_redirect_uri
@@ -62,6 +63,7 @@ class OidcClient:
         self._lock = threading.Lock()
         self._discovery: dict | None = None
         self._discovery_at = 0.0
+        self._failed_at = -1e9
         self._jwks: dict[str, PyJWKClient] = {}
 
     # ------------------------------------------------------------- helpers
@@ -83,7 +85,9 @@ class OidcClient:
         with self._lock:
             if self._discovery and time.monotonic() - self._discovery_at < DISCOVERY_TTL_S:
                 return self._discovery
-        url = self._check_url(self.issuer + "/.well-known/openid-configuration", "issuer")
+            if time.monotonic() - self._failed_at < DISCOVERY_FAIL_TTL_S:
+                raise OidcError("unavailable", "discovery recently failed")
+        url = self._check_url(self.issuer.rstrip("/") + "/.well-known/openid-configuration", "issuer")
         try:
             r = httpx.get(url, verify=self._ssl(), timeout=TIMEOUT_S, follow_redirects=False,
                           headers={"Accept": "application/json"})
@@ -91,8 +95,10 @@ class OidcClient:
                 raise OidcError("unavailable", f"discovery HTTP {r.status_code}")
             doc = r.json()
         except OidcError:
+            self._failed_at = time.monotonic()
             raise
         except Exception as exc:  # noqa: BLE001 - network/TLS/JSON
+            self._failed_at = time.monotonic()
             raise OidcError("unavailable", f"discovery failed: {exc.__class__.__name__}") from None
         if not isinstance(doc, dict) or doc.get("issuer") != self.issuer:
             raise OidcError("unavailable", "discovery issuer does not match WEB_OIDC_ISSUER")

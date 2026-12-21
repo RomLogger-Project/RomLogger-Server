@@ -2,6 +2,7 @@
 role, Origin, CSRF and content type before any of these run."""
 from __future__ import annotations
 
+import ipaddress
 import json
 
 from fastapi import FastAPI, Request
@@ -9,6 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from .guard import session_token
+from .ratelimit import StartThrottle
 from .service import AuthError, AuthService
 
 SECURE_BINDING = "__Host-rl_oidc"
@@ -30,11 +32,30 @@ async def _body(request: Request) -> dict:
     return data
 
 
+def client_address(request: Request, s) -> tuple[str, bool]:
+    """(address, is_real_client). The header is used only from a configured trusted proxy."""
+    peer = request.client.host if request.client else ""
+    if s.trusted_proxies and s.client_ip_header:
+        try:
+            peer_ip = ipaddress.ip_address(peer)
+        except ValueError:
+            return peer, False
+        if any(peer_ip in net for net in s.trusted_proxies):
+            raw = request.headers.get(s.client_ip_header, "")
+            value = raw.split(",")[-1].strip()      # X-Forwarded-For: the entry our proxy appended
+            try:
+                return str(ipaddress.ip_address(value)), True
+            except ValueError:
+                return peer, False
+    return peer, False
+
+
 def _principal(request: Request):
     return getattr(request.state, "principal", None)
 
 
 def register(app: FastAPI, auth: AuthService) -> None:
+    start_throttle = StartThrottle()
     binding_cookie = SECURE_BINDING if auth.s.cookie_secure else INSECURE_BINDING
 
     def session_response(token: str, sess, status: int = 200) -> JSONResponse:
@@ -50,9 +71,9 @@ def register(app: FastAPI, auth: AuthService) -> None:
     async def login(request: Request):
         try:
             body = await _body(request)
-            client = request.client.host if request.client else ""
+            client, trusted = client_address(request, auth.s)
             token, sess = await run_in_threadpool(auth.login, body.get("username"), body.get("password"),
-                                                  client, session_token(request, auth))
+                                                  client, session_token(request, auth), trusted)
         except AuthError as e:
             return _err(e)
         return session_response(token, sess)
@@ -114,6 +135,8 @@ def register(app: FastAPI, auth: AuthService) -> None:
     @app.post("/api/auth/oidc/start")
     async def oidc_start(request: Request):
         try:
+            if not start_throttle.allow(client_address(request, auth.s)[0]):
+                raise AuthError(429, "too_many_attempts", "試行回数が多すぎます。しばらく待ってから再試行してください")
             body = await _body(request)
             purpose = body.get("purpose")
             principal = _principal(request)

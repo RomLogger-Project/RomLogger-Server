@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse
 from .service import AuthService
 
 # Exactly the allowlist of contract §4.1 (method, path).
-PUBLIC = {("GET", "/api/health"), ("HEAD", "/api/health"), ("GET", "/api/auth/config"),
+PUBLIC = {("GET", "/api/health"), ("GET", "/api/auth/config"),
           ("POST", "/api/auth/login"), ("POST", "/api/auth/oidc/start"),
           ("GET", "/api/auth/oidc/callback")}
 # POSTs that may be sent before login with ``X-RomLogger-CSRF: 1``.
@@ -51,13 +51,23 @@ def same_origin(request: Request, public_origin: str) -> bool:
     return bool(o.scheme in ("http", "https") and o.netloc and o.netloc == request.headers.get("host", ""))
 
 
+def route_path(request: Request) -> str:
+    """The path as the router matches it (without an ASGI root_path), so a deployment under
+    a sub-path cannot slip /x/api/... past the guard (W6 review P2-1)."""
+    path = request.scope.get("path", "") or "/"
+    root = (request.scope.get("root_path") or "").rstrip("/")
+    if root and (path == root or path.startswith(root + "/")):
+        path = path[len(root):] or "/"
+    return path
+
+
 def session_token(request: Request, auth: AuthService) -> str | None:
     return request.cookies.get(auth.sessions.cookie_name)
 
 
 async def check(request: Request, auth: AuthService) -> JSONResponse | None:
     """Returns an error response, or None and sets request.state.principal/csrf_ok."""
-    path, method = request.url.path, request.method.upper()
+    path, method = route_path(request), request.method.upper()
     request.state.csrf_session_ok = False
     if not path.startswith("/api/") and path != "/api":
         return None
@@ -81,6 +91,8 @@ async def check(request: Request, auth: AuthService) -> JSONResponse | None:
         if ctype != "application/json":
             return _json(415, "unsupported_media_type", "Content-Type: application/json が必要です")
         if path.startswith("/api/auth/"):
+            if "content-length" not in request.headers:     # e.g. chunked: size unknown up front
+                return _json(411, "length_required", "Content-Length が必要です")
             try:
                 if int(request.headers.get("content-length") or 0) > MAX_AUTH_BODY:
                     return _json(413, "too_large", "リクエストが大きすぎます")

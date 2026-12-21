@@ -75,6 +75,11 @@ class Settings:
     public_origin: str = ""                 # exact Origin for POSTs; empty = same as Host
     session_max_hours: int = 12
     session_idle_minutes: int = 120
+    # Real client address for the login limiter (W6 review P1-2): only when the TCP peer is
+    # one of these proxies (IPs/CIDRs) and sends this header (e.g. CF-Connecting-IP,
+    # X-Forwarded-For). Empty = use the TCP peer (shared by everyone behind an entrance).
+    trusted_proxies: tuple = ()
+    client_ip_header: str = ""
     # Generic OIDC SSO (optional). All four of issuer/client_id/redirect_uri set = configured.
     oidc_issuer: str = ""
     oidc_client_id: str = ""
@@ -187,6 +192,17 @@ def check_oidc(s: "Settings") -> None:
         raise ValueError("WEB_OIDC_LABEL must be 1-40 characters")
 
 
+def _networks(name: str) -> tuple:
+    out = []
+    for item in os.environ.get(name, "").split(","):
+        if item.strip():
+            try:
+                out.append(ipaddress.ip_network(item.strip(), strict=False))
+            except ValueError:
+                raise ValueError(f"{name}: not an IP address or CIDR: {item.strip()!r}") from None
+    return tuple(out)
+
+
 def auth_env() -> dict:
     """Auth settings from the environment (also used by the auth CLI)."""
     secret = os.environ.get("WEB_OIDC_CLIENT_SECRET", "")
@@ -207,7 +223,10 @@ def auth_env() -> dict:
         public_origin=origin,
         session_max_hours=_int("WEB_SESSION_MAX_HOURS", 12, 1, 720),
         session_idle_minutes=_int("WEB_SESSION_IDLE_MINUTES", 120, 5, 43200),
-        oidc_issuer=os.environ.get("WEB_OIDC_ISSUER", "").strip().rstrip("/"),
+        trusted_proxies=_networks("WEB_TRUSTED_PROXIES"),
+        client_ip_header=os.environ.get("WEB_CLIENT_IP_HEADER", "").strip().lower(),
+        # Kept byte-exact: some IdPs' issuer ends with "/" and iss is compared exactly.
+        oidc_issuer=os.environ.get("WEB_OIDC_ISSUER", "").strip(),
         oidc_client_id=os.environ.get("WEB_OIDC_CLIENT_ID", "").strip(),
         oidc_client_secret=secret,
         oidc_redirect_uri=os.environ.get("WEB_OIDC_REDIRECT_URI", "").strip(),

@@ -244,11 +244,61 @@ def test_lockout_per_user_persists_and_unlocks(app, c):
     assert login(c, "judy", pw).status_code == 200
 
 
-def test_lockout_per_client(app, c):
+def test_lockout_per_client_shared_address_never_blocks_correct_password(app, c):
+    # Without a trusted proxy header every client shares the entrance's address: the client
+    # lock must not let one anonymous party lock everybody out (review P1-2).
     _, pw = add_user(app, "kim", "viewer")
     for i in range(30):
         login(c, f"spray{i}", "bad-password-xx")
-    assert login(c, "kim", pw).status_code == 429
+    r = login(c, "nobody2", "bad-password-xx")
+    assert r.status_code == 429 and r.json()["error"]["code"] == "too_many_attempts"
+    assert login(c, "kim", pw).status_code == 200
+
+
+def test_lockout_per_real_client_behind_trusted_proxy():
+    import ipaddress
+    s = make_settings(None, trusted_proxies=(ipaddress.ip_network("10.0.0.0/8"),),
+                      client_ip_header="x-forwarded-for")
+    app = create_app(s)
+    _, pw = add_user(app, "kim", "viewer")
+    with TestClient(app, base_url=BASE, client=("10.1.2.3", 5000)) as c:
+        spray = {"X-Forwarded-For": "198.51.100.7"}
+        for i in range(30):
+            post(c, "/api/auth/login", {"username": f"spray{i}", "password": "bad-password-xx"},
+                 **{"X-RomLogger-CSRF": "1"}, **spray)
+        r = post(c, "/api/auth/login", {"username": "kim", "password": pw}, **{"X-RomLogger-CSRF": "1"}, **spray)
+        assert r.status_code == 429                        # the spraying client is locked
+        r = post(c, "/api/auth/login", {"username": "kim", "password": pw}, **{"X-RomLogger-CSRF": "1"},
+                 **{"X-Forwarded-For": "203.0.113.9"})
+        assert r.status_code == 200                        # other clients are not
+    # the header is ignored from an untrusted peer
+    with TestClient(app, base_url=BASE, client=("192.0.2.1", 5000)) as c2:
+        r = post(c2, "/api/auth/login", {"username": "kim", "password": pw}, **{"X-RomLogger-CSRF": "1"},
+                 **{"X-Forwarded-For": "198.51.100.7"})
+        assert r.status_code == 200
+
+
+def test_root_path_cannot_bypass_guard():
+    app = create_app(make_settings(None))
+    with TestClient(app, base_url=BASE, root_path="/x") as c:
+        for path in ("/x/api/status", "/x/api/vehicles", "/x/api/auth/settings", "/x/api/admin/me"):
+            assert c.get(path).status_code == 401, path
+
+
+def test_auth_post_without_content_length_rejected(c):
+    def gen():
+        yield b'{"username": "a", '
+        yield b'"password": "b"}'
+    r = c.post("/api/auth/login", content=gen(), headers={"Origin": BASE, "Content-Type": "application/json",
+                                                          "X-RomLogger-CSRF": "1"})
+    assert r.status_code == 411
+
+
+def test_password_hash_parameters_bounded():
+    from romlogger_web.auth import passwords
+    h = passwords.hash_password("correct-horse-battery")
+    assert h.startswith("$argon2id$") and "m=19456,t=2,p=1" in h
+    assert passwords.HASH_CONCURRENCY <= 4
 
 
 def test_sso_only_rejects_local_login(app, c):

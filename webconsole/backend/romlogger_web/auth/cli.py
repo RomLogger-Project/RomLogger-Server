@@ -115,11 +115,16 @@ def cmd_set_mode(svc, a):
     print(f"auth mode {old} -> {a.mode}; {n} session(s) revoked")
     if a.mode != "local":
         print("WARNING: SSO logins depend on the IdP. Recovery: set-mode local", file=sys.stderr)
+        verified = svc.store.one("SELECT COUNT(*) AS n FROM oidc_identities i JOIN users u ON u.id = i.user_id "
+                                 "WHERE i.issuer = ? AND i.verified_at IS NOT NULL AND u.role = 'owner' "
+                                 "AND u.disabled = 0", (svc.s.oidc_issuer,))["n"]
+        if a.mode == "sso_only" and not verified:
+            print("WARNING: no owner has completed an SSO login with this issuer yet", file=sys.stderr)
 
 
 def cmd_link_oidc(svc, a):
     row = _user(svc, a.username)
-    issuer = (a.issuer or svc.s.oidc_issuer).rstrip("/")
+    issuer = (a.issuer or svc.s.oidc_issuer).strip()
     if not issuer:
         raise CliError("--issuer is required when WEB_OIDC_ISSUER is not set")
     if not 1 <= len(a.subject) <= 255:

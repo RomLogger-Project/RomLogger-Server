@@ -1,4 +1,4 @@
-# Web Console 認証 共有契約 v1（W6-0, 2026-12-21）
+# Web Console 認証 共有契約 v1.1（W6-0, 2026-12-21。v1.1 は独立レビュー P1/P2 の反映）
 
 指示書 [2026-12-21_WEB_W6_auth_portability.md](../instructions/2026-12-21_WEB_W6_auth_portability.md)、Issue #140。
 W6-A〜D はこの契約に合わせて実装する。契約の変更は統括（W6-0）だけが行う。
@@ -55,7 +55,7 @@ class WebPrincipal:
 | `GET /api/health` | liveness（DB に触れない）。`WEB_ACCESS_*` 有効時は従来どおり Access JWT 必須 |
 | `GET /api/auth/config` | `{"mode","local_enabled","sso":{"available","label"},"setup_required"}`。秘密・issuer・client_id は返さない |
 | `POST /api/auth/login` | `{"username","password"}` → 200 `session`（§4.2 と同形）＋ Cookie。401 `invalid_credentials`（存在しないユーザー・誤パスワード・無効化・パスワード未設定を区別しない）、429 `too_many_attempts`、403 `local_disabled`（sso_only） |
-| `POST /api/auth/oidc/start` | `{"purpose":"login"|"link"}` → 200 `{"authorization_url"}`（ブラウザが遷移）。`link` はセッション必須。503 `sso_unavailable`、403 `sso_disabled`（local モードで login） |
+| `POST /api/auth/oidc/start` | `{"purpose":"login"|"link"}` → 200 `{"authorization_url"}`（ブラウザが遷移）。`link` はセッション必須（セッションの CSRF トークン必須）。503 `sso_unavailable`、403 `sso_disabled`（local モードで login）、429 `too_many_attempts`（クライアントごと 10 回/分・全体 120 回/分、v1.1） |
 | `GET /api/auth/oidc/callback` | IdP からの戻り。成功 302 `/`（link 成功は `/settings/access?linked=1`）、失敗 302 `/login?error=<code>`。code：`sso_failed`、`sso_not_registered`、`sso_disabled`、`sso_expired` |
 | `/`、`/login`、SPA 静的資産 | SPA 本体（データを含まない） |
 
@@ -67,7 +67,7 @@ class WebPrincipal:
 | `POST /api/auth/logout` | any | 204。セッション削除、Cookie 消去 |
 | `POST /api/auth/password` | any（local パスワードを持つ利用者） | `{"current_password","new_password"}` → 200 `session`（新セッション）。本人の全セッション失効。新パスワード 12〜256 文字 |
 | `GET /api/auth/settings` | owner | `{"mode","oidc":{"configured","issuer","client_id","redirect_uri","scopes","client_secret_set","label"},"users":[{"id","username","role","has_password","sso_linked","disabled","last_login_at"}],"me":{"sso_linked","sso_verified"}}` |
-| `POST /api/auth/settings/mode` | owner | `{"mode"}` → 200 `settings`。hybrid/sso_only は OIDC 設定済みが条件、sso_only は**操作者本人の SSO 紐付けが SSO ログイン成功済み**であることが条件（409 `sso_not_verified`）。許可されなくなった方式のセッションを失効（操作者が local で sso_only にした場合は本人も再ログインが必要） |
+| `POST /api/auth/settings/mode` | owner | `{"mode"}` → 200 `settings`。hybrid/sso_only は OIDC 設定済みが条件、sso_only は**操作者本人の SSO 紐付けが IdP で検証済み**（SSO ログイン成功、または link フローでのコード交換＋ID トークン検証の完了。CLI で紐付けただけの状態は未検証）であることが条件（409 `sso_not_verified`）。許可されなくなった方式のセッションを失効（操作者が local で sso_only にした場合は本人も再ログインが必要） |
 | `POST /api/auth/settings/unlink` | owner | `{"user_id"}` → 200 `settings`。SSO 紐付け解除と当該利用者の OIDC セッション失効 |
 | `/api/status`・データ API・`/api/vehicles/**` | any | 従来どおり |
 | `/api/admin/**` | owner（viewer は 403 `forbidden`） | admin-api へ転送（§6） |
@@ -77,6 +77,7 @@ class WebPrincipal:
 - セッション Cookie `__Host-rl_session`（`Secure; HttpOnly; SameSite=Lax; Path=/`、Max-Age は絶対期限まで）。`WEB_COOKIE_SECURE=false`（隔離 loopback の試験専用）のときだけ `rl_session`・Secure なし。
 - OIDC 開始時の結び付け Cookie `__Host-rl_oidc`（10 分、callback で消去）。state の照合に加え、この Cookie の SHA-256 が `oidc_pending` と一致しなければ拒否。SameSite=Lax（IdP からのトップレベル GET 遷移で送られる必要があるため）。
 - 状態を変えるのは POST だけ（GET は状態を変えない。OIDC callback は IdP 仕様上 GET で、1 回限りの state で保護）。
+- `/api/auth/*` の POST は `Content-Length` 必須（無ければ 411、16 KiB 超は 413。v1.1）。
 - すべての POST：`Content-Type: application/json`（415）、`Origin` が同一 origin（`WEB_PUBLIC_ORIGIN` 設定時はその値と完全一致、未設定時は `Host` と一致）、`X-RomLogger-CSRF` ヘッダー必須（403 `csrf_rejected`）。セッションがある POST では値がセッションの `csrf_token` と一致すること。未ログインの POST（login、oidc/start purpose=login）は値 `1` でよい（カスタムヘッダー＋JSON で cross-site フォーム送信を防ぐ）。
 - CSRF トークン・セッション ID は URL・ログ・localStorage に入れない（フロントはメモリ保持のみ）。
 
@@ -88,11 +89,14 @@ class WebPrincipal:
 
 ### 4.5 ログイン試行制限
 
-- 失敗を SQLite に記録（再起動で消えない）。ユーザー名（正規化・存在有無を問わず）ごとに 15 分で 5 回失敗→15 分ロック。クライアントアドレスごとに 15 分で 30 回失敗→15 分ロック。ロック中は正しいパスワードでも 429。
+- 失敗を SQLite に記録（再起動で消えない）。ユーザー名（正規化・存在有無を問わず）ごとに 15 分で 5 回失敗→15 分ロック（ロック中は正しいパスワードでも 429）。クライアントアドレスごとに 15 分で 30 回失敗→15 分ロック。
+- クライアントアドレス（v1.1、レビュー P1-2）：TCP の相手が `WEB_TRUSTED_PROXIES`（IP/CIDR）に含まれ、`WEB_CLIENT_IP_HEADER`（例 `CF-Connecting-IP`、`X-Forwarded-For` は末尾の値）があるときだけ実クライアントとして扱い、クライアントロックは正しいパスワードも止める。未設定時は入口の後ろの全員が同じアドレスになるため、クライアントロックは**失敗した試行を 429 にするだけ**で正しいパスワードは止めない（匿名の第三者が全員を締め出せないようにする）。
+- パスワードハッシュ（v1.1、レビュー P1-1）：Argon2id m=19 MiB・t=2・p=1（OWASP 最小値）を明示し、同時実行は 2 件まで。空きを 10 秒待てなければ 503 `busy`。既存の別パラメーターのハッシュは照合でき、次回ログインで再ハッシュ。
 - 存在しないユーザーにもダミーハッシュ照合を行い応答時間差を減らす。復旧は期限経過か CLI `unlock`。
 
 ## 5. OIDC
 
+- issuer は設定値のまま完全一致で比較（末尾 `/` を削らない。discovery URL を作るときだけ除く）。discovery の失敗は 15 秒間キャッシュし、停止中の IdP へ毎回接続しない（v1.1）。
 - 設定は環境変数（Web UI からは issuer 等を書き換えない。理由：利用者指定の discovery URL による SSRF を避け、client secret と同じ管理下に置く）：`WEB_OIDC_ISSUER`（https 必須）、`WEB_OIDC_CLIENT_ID`、`WEB_OIDC_CLIENT_SECRET` または `WEB_OIDC_CLIENT_SECRET_FILE`（無ければ public client＋PKCE）、`WEB_OIDC_REDIRECT_URI`（https、`/api/auth/oidc/callback` で終わる）、`WEB_OIDC_SCOPES`（既定 `openid profile`、`openid` 必須）、`WEB_OIDC_LABEL`（ボタン表示名、既定 `SSO`）、`WEB_OIDC_CA_FILE`（任意）。`WEB_OIDC_ALLOW_INSECURE_LOOPBACK=true` は issuer が 127.0.0.1/localhost の http のときだけ許可（隔離試験専用）。
 - ライブラリ：Authlib（httpx クライアント）で認可 URL 生成・PKCE S256・トークン交換、PyJWT（PyJWKClient）で ID トークン署名・`iss`・`aud`・`exp`・`iat` 検証、`nonce` 照合、`azp`（複数 aud 時）照合。discovery の `issuer` が設定値と一致しなければ拒否。
 - 識別子は `(iss, sub)`。メールでの自動紐付けなし。未登録の `(iss, sub)` は `sso_not_registered`。

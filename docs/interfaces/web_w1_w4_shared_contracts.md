@@ -8,6 +8,8 @@
 | 子タスクの branch | `task/web-<id>`（例 `task/web-w3a-admin-api`）。Draft PR の base は `sprint/web-console-w1-w4` |
 | 台帳 | [webconsole/docs/progress/WEB_W1-W4.md](../../webconsole/docs/progress/WEB_W1-W4.md) |
 
+> **認証は W6（#140）で [web_auth_v1.md](web_auth_v1.md) に置き換え**（アプリ自身のログイン、管理 API は Web 署名 assertion）。本書の Access JWT／アプリログインなしの記述は履歴です。
+
 この文書は、並列タスクが同じファイルを同時に編集しないための所有者と、タスク間の接続口を決めます。変更が必要なら統括に依頼し、統括が版を上げます。
 
 ## 1. 所有者（このファイル群を変更してよいのは所有者だけ）
