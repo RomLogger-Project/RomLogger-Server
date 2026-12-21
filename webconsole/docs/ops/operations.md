@@ -86,7 +86,7 @@ networks:
 
 ### 6.3 更新窓（数分、取り込みと MCP が止まる）
 
-5. `$C stop api-v1 product-mcp`（旧イメージの書き込みを止める。端末は再送するので取りこぼしは ACK 前のものだけ再送される）。
+5. `$C stop api-v1 product-mcp`（旧イメージの書き込みを止める。端末は ACK 前のものを再送する）。続けて migration の前に **最終の暗号化バックアップ**を取る（`scripts/ops/romlogger_backup.sh`。停止直前までのコミット済みデータを保護）。鍵・トークン・MCP の署名鍵は変更しない。
 6. **migration**：`$C run --rm --no-deps db-setup` が **exit 0** であること（`migrate upgrade` → `migrate check` → `db_roles apply`）。続けて `$C --profile ops run --rm ops`（`schema is current`）、`$C --profile ops run --rm ops python -m product_v1.db_roles check`（`"status": "ok"`）。
    - 失敗した場合：api-v1／product-mcp は止まったまま。原因を直して 6 をやり直すか、§6.5 の全体復旧へ。
 7. **Server を新イメージで再作成**：`$C up -d --no-deps --force-recreate api-v1 product-mcp`。
@@ -96,7 +96,7 @@ networks:
 
 9. `$C --profile ops run --rm web-role-setup`（`romlogger_web` の作成・列単位権限・パスワード）。
 10. 閲覧のみ：`$C up -d --no-deps web`。管理も使う：`.env.production` に管理の値を入れて `$C run --rm --no-deps db-setup`（`romlogger_admin` を作る）→ `$C --profile admin up -d --no-deps web admin-api`。管理 API は設定が 1 つでも欠けると起動しない。
-11. 確認：オリジンでは `curl -s http://127.0.0.1:18091/api/health`（生存のみ、JWT 不要）。`WEB_ACCESS_TEAM_DOMAIN`／`WEB_ACCESS_AUD` を設定している場合、オリジンへの `/api/status` は JWT がないため **403 が正常**です。契約・管理の状態は、Access で認証したブラウザから `https://<console-host>/api/status`（`contract.code=ok`、管理を使うなら `admin=ok`）で確認します（[cloudflare-access.md](cloudflare-access.md) §B-6）。
+11. 確認：Access 再検証（`WEB_ACCESS_TEAM_DOMAIN`／`WEB_ACCESS_AUD`）を設定していない間は、オリジンで `curl -s http://127.0.0.1:18091/api/health` が 200。設定後は JWT の検証が全リクエストに掛かるため、オリジンへの `/api/health`・`/api/status` は JWT がないと **どちらも 403 が正常**です（認証を弱めない）。契約・管理の状態は、Access で認証したブラウザから `https://<console-host>/api/status`（`contract.code=ok`、管理を使うなら `admin=ok`）で確認します（[cloudflare-access.md](cloudflare-access.md) §B-6）。
 
 ### 6.5 ロールバック（Web だけ戻す／Server 全体を戻す）
 
