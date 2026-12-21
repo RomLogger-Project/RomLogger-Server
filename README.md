@@ -38,6 +38,7 @@ flowchart LR
 | DB | PostgreSQL 16、Alembic（`python -m product_v1.migrate`）。現行 head は `0008_device_enrollment` | `product_v1/migrations/` |
 | 本番 Compose | `compose.production.yaml`（`--env-file .env.production`、単体で使う。旧 `compose.yaml` と重ねない） | [本番運用の最小準備](docs/ops/production_readiness.md) |
 | 入口 | nginx と Cloudflare named tunnel（`deploy/ingress/compose.ingress.yaml`、製品 Compose とは独立） | [入口 README](deploy/ingress/README.md) |
+| Web Console（任意） | `webconsole/`（閲覧 SPA＋API、読み取り専用ロール `romlogger_web`）と管理 API `product_v1/admin_api`（専用ロール `romlogger_admin`、内部 network のみ）。本番 Compose への任意 overlay `compose.webconsole.yaml`（例、適用はオーナー承認後）。既定の本番構成には含まれません | [webconsole/README.md](webconsole/README.md) |
 | ローカル開発用 | `compose.yaml` + `compose.product-v1.yaml` + `compose.product-mcp.yaml`（loopback のみ） | [Server runbook](docs/ops/server_runbook.md) |
 
 Traefik や Authentik などは使っていません。旧PoC の Caddy（`Caddyfile`）は旧 `compose.yaml` 専用です。
