@@ -295,16 +295,45 @@ def test_unit_mismatch_in_reported_profile_is_unverifiable(env):
 # ------------------------------------------------------------------ #144
 
 def unknown_apply(env):
-    """Apply leased, device dies mid-apply, lease lapses -> unknown (never replayed)."""
+    """Apply leased, device goes silent, lease lapses -> unknown on the next claim.
+
+    Only time is moved (lease_until); the status changes through the real claim path.
+    """
     dev = env["dev"]
     d, cmd = approved_plan(env, issue_to=dev)
     dev.reconcile()
     claim(dev, current=None, applied=None)
     cid = cmd["command_id"]
-    assert dev.report(cid, "received").status_code == 200
     with store.connect() as db:
-        db.execute("UPDATE v1_command_requests SET status='unknown' WHERE command_id=%s", (cid,))
+        db.execute("UPDATE v1_command_requests SET lease_until=now()-interval '1 second'"
+                   " WHERE command_id=%s", (cid,))
+    assert claim(dev, current=None, applied=None)["status"] == "none"
+    assert status(env, d)["commands"][0]["status"] == "unknown"
     return d, cid
+
+
+def stalled_apply(env, states):
+    """Device reports up to the last of ``states`` and then stays silent past expiry.
+
+    Status is set only by real device reports; only expires_at is moved.
+    """
+    dev = env["dev"]
+    d, cmd = approved_plan(env, issue_to=dev)
+    dev.reconcile()
+    lease = claim(dev, current=None, applied=None)["command"]
+    cid = cmd["command_id"]
+    for st in states:
+        kw = {}
+        if st == "applied_unverified":
+            kw["observed_profile_revision_id"] = dev.apply(lease["measurement_plan"])
+        assert dev.report(cid, st, **kw).status_code == 200
+    return d, cid
+
+
+def expire(cid):
+    with store.connect() as db:
+        db.execute("UPDATE v1_command_requests SET expires_at=issued_at+interval '1 millisecond'"
+                   " WHERE command_id=%s", (cid,))
 
 
 def resolve(env, cid, as_="failed", **kw):
@@ -420,3 +449,49 @@ def test_cli_resolve_unknown(env, capsys):
     assert cli.main(base + ["--device-state-checked"]) == 0
     out = capsys.readouterr().out
     assert '"status": "failed"' in out and '"resolved_by": "cli:op1"' in out
+
+
+@pytest.mark.parametrize("states", [("received",), ("received", "applying"),
+                                    ("received", "applying", "applied_unverified")])
+def test_silent_device_mid_apply_resolvable_only_after_expiry(env, states):
+    """#147 review P1: a device silent in received/applying/applied_unverified must not
+    block remote changes forever, and a normally progressing apply is never touched."""
+    dev = env["dev"]
+    d, cid = stalled_apply(env, states)
+    d2, _ = approved_plan(env, params=("P8",))           # newer approved plan
+    dev.reconcile()
+    assert claim(dev, current=None, applied=None)["status"] == "none"   # blocked
+    with pytest.raises(measurement.PlanError) as e:        # still valid: not resolvable
+        resolve(env, cid)
+    assert e.value.code == "conflict" and e.value.details["expired"] is False
+    expire(cid)
+    assert claim(dev, current=None, applied=None)["status"] == "none"   # no auto replay
+    assert status(env, d)["commands"][0]["status"] == states[-1]       # no auto change
+    out = resolve(env, cid, "cancelled")
+    assert out["previous_status"] == states[-1] and out["status"] == "cancelled"
+    st = status(env, d)["commands"][0]
+    assert st["resolution"]["previous_status"] == states[-1]
+    assert st["stages"]["application"] == "cancelled"
+    r = dev.report(cid, "verified" if states[-1] == "applied_unverified" else "applying",
+                   observed_profile_revision_id=str(uuid4()))
+    assert r.status_code in (409, 422)                     # late report cannot revive it
+    assert status(env, d)["commands"][0]["status"] == "cancelled"
+    dev.reconcile(last_command_id=cid)
+    assert claim(dev, current=None, applied=None)["status"] == "none"   # never re-delivered
+    new = approval.issue_apply_command(env["who"]("approver"), d2["plan_revision_id"],
+                                       dev.device)
+    assert claim(dev, current=None, applied=None)["command"]["command_id"] == new["command_id"]
+
+
+def test_terminal_and_queued_commands_are_never_resolvable(env):
+    dev = env["dev"]
+    d, cid = stalled_apply(env, ("received", "rejected"))
+    expire(cid)
+    with pytest.raises(measurement.PlanError) as e:
+        resolve(env, cid)
+    assert e.value.code == "conflict"
+    d2, cmd = approved_plan(env, issue_to=dev)
+    expire(cmd["command_id"])
+    with pytest.raises(measurement.PlanError) as e:
+        resolve(env, cmd["command_id"])
+    assert e.value.code == "conflict"

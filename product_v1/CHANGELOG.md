@@ -7,7 +7,7 @@
 ### Added
 - #146：claim の任意 `applied_plan_revision_id`（キーなし＝従来、null＝未適用、UUID＝同計画の apply を再配送しない）。apply 以外は `current_plan_revision_id` で照合
 - #145：apply report の任意 `observed_profile_revision_ids`（1〜3件、同端末・同車両、sensor_kind ごと1件）。quality は同一 run 内で全項目がそろったときだけ observed、`per_sensor`／`run_id` を追加。新 422 `OBSERVED_PROFILE_SENSOR_DUPLICATE`／`OBSERVED_PROFILE_MISMATCH`
-- #144：CLI `resolve-unknown` と `0010_command_resolutions`（down=0009、追加のみ、追記専用表）。`get_plan_status.commands[].resolution`
+- #144：CLI `resolve-unknown`（unknown と、期限後も received/applying/applied_unverified のまま沈黙したコマンドが対象）と `0010_command_resolutions`（down=0009、追加のみ、追記専用表）。`get_plan_status.commands[].resolution`
 - OpenAPI 1.3.0-draft、wire v1 1.3.0
 
 ### Changed

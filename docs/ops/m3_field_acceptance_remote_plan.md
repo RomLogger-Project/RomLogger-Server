@@ -59,5 +59,16 @@ Android 側も遠隔適用を無効に戻します（所有者の操作）。
 ## 4. 異常時
 
 - 端末がユーザー停止・安全ゲートで拒否した場合：`rejected`／`failed` が報告されます。Server から再送はしません。
-- 適用中に通信断・再起動があった場合：`unknown` になり、同じ端末への以後の配送は止まります。所有者が端末の実際の状態（適用済みか、旧設定のままか）を確認してから、`resolve-unknown --command-id <C> --as failed|cancelled --reason "<確認内容>" --device-state-checked` で終結します。成功扱いにはなりません。続ける場合は、新しい計画を承認して改めて `issue` します。
+- 適用中に通信断・再起動があった場合：lease の期限前なら次の claim で `unknown`、端末が `received`／`applying`／`applied_unverified` を報告した後に沈黙した場合はその状態のままになり、どちらでも同じ端末への以後の配送は止まります（自動再配送しない）。所有者が端末の実際の状態（適用済みか、旧設定のままか）を確認してから、`resolve-unknown --command-id <C> --as failed|cancelled --reason "<確認内容>" --device-state-checked` で終結します。`received`／`applying`／`applied_unverified` はコマンドの期限（`issue --expires-in`、既定 900 秒、受入では 300 秒）を過ぎてからでないと終結できません。成功扱いにはなりません。続ける場合は、新しい計画を承認して改めて `issue` します。
 - 停止したいとき：Android 側でのローカル停止が最優先です。Server 側は §3 を実施します。
+
+## 5. 本番更新（M3 を入れる更新窓。所有者の承認後）
+
+M3 は migration `0010_command_resolutions`（表の追加のみ）を含み、`store.SCHEMA_VERSION` の完全一致検査により、DB 0010 と api-v1／product-mcp の新イメージは同じ更新窓で入れ替えます。Web は 0010 を許可済みの版にします。
+
+1. **書込み停止**：api-v1 と product-mcp を止める（Android は送信できず端末内に保持し、再開後に再送する。ACK されないので欠損しない）。
+2. **バックアップ**：`scripts/ops/romlogger_backup.sh` を実行し、`pg_restore --list` で読めることを確認。停止時点の各表の件数を控える（`v1_records`／`v1_values`／`v1_devices`／`v1_mcp_subjects` など）。
+3. **migration と新イメージ**：db-setup（`migrate upgrade`／`check`／`db_roles apply`）→ api-v1／product-mcp の新イメージで起動。配送フラグは `false` のまま（override は使わない）。
+4. **0009 からの移行確認**：`migrate check` が `0010_command_resolutions`、控えた件数が不変、既存端末トークンで status/ingest が通る（Android の 1 回の同期で ACK）、MCP 接続（既存 subject・権限）が通る、Web が起動する、`db_roles check` が通る。
+5. **再開判断**：4 がすべて通ったら書込みを再開する。通らなければ、**再開前に限り** 2 のバックアップへ復元し旧イメージで再開する（この時点では新しいテレメトリがないので失うものがない）。
+6. **再開後のロールバック方針**：取り込みを再開した後は、旧バックアップを安易に復元しない（再開後に受け取ったテレメトリ・登録・監査が失われる）。不具合時は配送フラグ・端末の配送許可を外す、または修正版で前進する。どうしても 0009 へ戻す場合は、再開後のデータを退避・再投入する計画を所有者と決めてから行う。0010 には自動 downgrade がない。

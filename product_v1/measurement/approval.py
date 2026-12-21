@@ -265,14 +265,23 @@ __all__ = ["approve_plan", "reject_plan", "revoke_approval", "issue_apply_comman
 
 
 RESOLVABLE = ("failed", "cancelled")
+# unknown: always. In-progress states only once the command has EXPIRED, i.e. the
+# device went silent mid-application (#147 review P1). A command that is still
+# within its validity window is never touched, so a normally progressing apply is
+# neither closed nor re-delivered.
+STALLED = ("received", "applying", "applied_unverified")
 REASON_MAX = 500
 
 
 def resolve_unknown_command(principal: Principal, command_id, resolved_status: str,
                             reason: str, device_state_checked: bool) -> dict:
-    """Close an UNKNOWN command as failed/cancelled after the operator checked the device.
+    """Close an UNKNOWN (or expired, silently stalled) command as failed/cancelled
+    after the operator checked the device.
 
-    M3 #144. Never marks unknown as success, never re-issues or replays anything.
+    M3 #144 / #147 review P1. ``unknown`` can always be resolved; ``received`` /
+    ``applying`` / ``applied_unverified`` only after the command's ``expires_at``
+    (the device stopped reporting). Never marks success, never re-issues or
+    replays anything.
     Serialized with device reports by the same vehicle row lock, so a late device
     report either lands first (the command is no longer unknown -> conflict here)
     or after (terminal state -> a report of a DIFFERENT state gets
@@ -300,17 +309,20 @@ def resolve_unknown_command(principal: Principal, command_id, resolved_status: s
         vid = row["vehicle_id"]
         actor = principal.subject[:256]
         db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE", (vid,))
-        cmd = db.execute("""SELECT command_id,device_id,action,status,plan_revision_id
+        cmd = db.execute("""SELECT command_id,device_id,action,status,plan_revision_id,
+                   expires_at<=now() AS expired
             FROM v1_command_requests WHERE command_id=%s FOR UPDATE""", (cid,)).fetchone()
-        if cmd["status"] != "unknown":
-            raise PlanError("conflict", "Only an unknown command can be resolved",
-                            {"status": cmd["status"]})
+        previous = cmd["status"]
+        if not (previous == "unknown" or (previous in STALLED and cmd["expired"])):
+            raise PlanError("conflict", "Only an unknown command, or an expired one stalled "
+                            "in received/applying/applied_unverified, can be resolved",
+                            {"status": previous, "expired": cmd["expired"]})
         db.execute("""INSERT INTO v1_command_resolutions
             (command_id,vehicle_id,device_id,previous_status,resolved_status,reason,
-             device_state_checked,resolved_by) VALUES (%s,%s,%s,'unknown',%s,%s,true,%s)""",
-                   (cid, vid, cmd["device_id"], resolved_status, text, actor))
+             device_state_checked,resolved_by) VALUES (%s,%s,%s,%s,%s,%s,true,%s)""",
+                   (cid, vid, cmd["device_id"], previous, resolved_status, text, actor))
         db.execute("""UPDATE v1_command_requests SET status=%s,updated_at=now()
-            WHERE command_id=%s AND status='unknown'""", (resolved_status, cid))
+            WHERE command_id=%s AND status=%s""", (resolved_status, cid, previous))
     return {"command_id": str(cid), "action": cmd["action"],
-            "device_id": str(cmd["device_id"]), "previous_status": "unknown",
+            "device_id": str(cmd["device_id"]), "previous_status": previous,
             "status": resolved_status, "resolved_by": actor, "replayed": False}

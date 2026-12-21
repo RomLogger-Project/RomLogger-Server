@@ -87,7 +87,7 @@ python -m product_v1.measurement.cli --operator NAME resolve-unknown \
 ## 2.4 後続（P2/P3、別 Issue 候補）
 
 - resolve-unknown を管理 API／Web から使う場合、admin ロールに `v1_command_resolutions` の INSERT が必要（現状は CLI＝owner 接続のみ、admin は SELECT）。
-- `applying`／`applied_unverified` で端末が沈黙した場合の終結は対象外（unknown のみ）。
+- （解消済み）`received`／`applying`／`applied_unverified` で沈黙した場合の終結は #147 レビュー P1 で追加（期限後のみ）。
 
 ## 3. 受入
 
@@ -108,8 +108,13 @@ python -m product_v1.measurement.cli --operator NAME resolve-unknown \
 | BLOCKED-3 unknown を解消できない | CLI `resolve-unknown` | 端末側は利用者確認でローカル解消。終結後の遅延 report の 409 は再送しない |
 | 旧 Server 互換 | 新キーは未知キーとして 422 | 1.3.0（本 PR）以降の Server にだけ新キーを送る |
 
+### 受入残（Android 結合で測定）
+
+- 指示書の「claim 2 秒周期」「正常時、承認から記録開始まで 10 秒以内」は Server 単体では**未測定**。Android 結合 E2E で測定・共有してもらう（Server に新しい基盤は追加しない）。
+
 ## 4. 記録
 
 - 2026-12-21：統合branch作成（main `dc82937`＋指示書）。契約案 v0.1 を作成し Android #60 に共有（cdf60ee）。
 - 2026-12-21：R2/R1/R3 実装、独立レビュー対応、#147 作成、CI・Lab PASS。停車受入の Server 手順 `docs/ops/m3_field_acceptance_remote_plan.md` と `compose.field-acceptance.yaml` を準備（既定無効、本番未実施）。
+- 2026-12-21：ChatGPT レビュー（f52c471）P1：沈黙した received/applying/applied_unverified を期限後に終結可能にした（0010 の CHECK を拡張、未マージの新規 migration のため編集）。本番更新・ロールバック手順を ops 文書 §5 に追記。
 - 2026-12-21：指示書更新（`2a75e37`、アジャイル優先・統合ブランチ集約・同一停車受入の準備）を取り込み、子ブランチ方式をやめた。

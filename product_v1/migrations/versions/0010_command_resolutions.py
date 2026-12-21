@@ -4,8 +4,9 @@ Revision ID: 0010_command_resolutions
 Revises: 0009_admin_audit
 
 - ``v1_command_resolutions`` is the append-only audit of an operator closing an
-  ``unknown`` command as ``failed`` or ``cancelled`` after checking the device's
-  actual state. It never turns unknown into success (``verified`` etc. are not
+  ``unknown`` command - or one stuck in received/applying/applied_unverified
+  after its expiry because the device went silent (#147 review P1) - as
+  ``failed`` or ``cancelled`` after checking the device's actual state. It never turns unknown into success (``verified`` etc. are not
   allowed by CHECK), and there is at most one resolution per command.
 - The free-text reason is the operator's own words about the device check; no
   secret, token or location belongs there (documented in the CLI help).
@@ -29,7 +30,8 @@ def upgrade():
           command_id uuid NOT NULL UNIQUE REFERENCES v1_command_requests(command_id),
           vehicle_id uuid NOT NULL REFERENCES v1_vehicles(vehicle_id),
           device_id uuid NOT NULL REFERENCES v1_devices(device_id),
-          previous_status text NOT NULL CHECK (previous_status = 'unknown'),
+          previous_status text NOT NULL CHECK (previous_status IN
+            ('unknown','received','applying','applied_unverified')),
           resolved_status text NOT NULL CHECK (resolved_status IN ('failed','cancelled')),
           reason text NOT NULL CHECK (char_length(reason) BETWEEN 1 AND 500),
           device_state_checked boolean NOT NULL CHECK (device_state_checked),

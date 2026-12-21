@@ -471,7 +471,7 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
                    (c.lease_until IS NOT NULL OR EXISTS (
                       SELECT 1 FROM v1_command_reports cr WHERE cr.command_id=c.command_id
                    )) AS delivered_evidence,
-                   rs.resolved_status, rs.resolved_at
+                   rs.resolved_status, rs.resolved_at, rs.previous_status
             FROM v1_command_requests c
             LEFT JOIN v1_command_resolutions rs ON rs.command_id=c.command_id
             WHERE plan_revision_id=%s
@@ -484,7 +484,8 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
             if c["resolved_status"]:
                 # M3 #144: operator closed an unknown command; the reason text
                 # stays in the management audit and is not returned here.
-                extra["resolution"] = {"by": "operator", "previous_status": "unknown",
+                extra["resolution"] = {"by": "operator",
+                                       "previous_status": c["previous_status"],
                                        "resolved_status": c["resolved_status"],
                                        "resolved_at": c["resolved_at"].isoformat()}
             commands.append({

@@ -17,7 +17,8 @@ Examples (synthetic environments only):
 ``approve`` requires the operator to restate the plan content hash prefix shown
 by ``show``; there is no automatic or AI-driven approval path. Output is JSON.
 
-``resolve-unknown`` (M3 #144) closes an UNKNOWN command as failed/cancelled only
+``resolve-unknown`` (M3 #144) closes an UNKNOWN command - or an EXPIRED one the
+device left in received/applying/applied_unverified - as failed/cancelled only
 after the operator checked the device's actual state; it never marks success and
 never re-delivers. Do not put secrets, tokens or locations in ``--reason``.
 """
@@ -109,7 +110,7 @@ def build_parser():
     g.add_argument("--on", action="store_true")
     g.add_argument("--off", action="store_true")
     p = sub.add_parser("resolve-unknown",
-                       help="Close an UNKNOWN command after checking the device (#144)")
+                       help="Close an UNKNOWN or expired stalled command after checking the device")
     p.add_argument("--command-id", type=UUID, required=True)
     p.add_argument("--as", dest="resolved_status", choices=("failed", "cancelled"),
                    required=True)
