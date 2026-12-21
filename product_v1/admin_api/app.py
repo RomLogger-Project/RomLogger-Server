@@ -5,9 +5,12 @@ Routers register themselves in ROUTERS (one line each). Every router must depend
 """
 from __future__ import annotations
 
+import psycopg
 from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from .. import enrollment
 from ..principal import Principal
 from .auth import AdminSettings, Verifier, require_owner, subject_hint
 from .errors import AdminHTTPError
@@ -17,7 +20,8 @@ MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 
 def _routers() -> list:
     # W3-A / W4-A: add one import + entry each (shared contract §1).
-    return []
+    from .routers import devices, enrollment as enrollment_codes, vehicles
+    return [vehicles.router, devices.router, enrollment_codes.router]
 
 
 def create_app(settings: AdminSettings | None = None) -> FastAPI:
@@ -42,10 +46,22 @@ def create_app(settings: AdminSettings | None = None) -> FastAPI:
     async def admin_error(_request: Request, exc: AdminHTTPError):
         return _err(exc.status, exc.code, exc.message)
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid(_request: Request, exc: RequestValidationError):
+        # Name the fields only; never echo submitted values (FastAPI's default does).
+        fields = sorted({".".join(str(x) for x in e.get("loc", ())[1:]) or "body"
+                         for e in exc.errors()})
+        return _err(422, "invalid_request", "入力が不正です: " + ", ".join(fields)[:200])
+
+    @app.exception_handler(psycopg.OperationalError)
+    async def db_down(_request: Request, _exc: psycopg.OperationalError):
+        return _err(503, "db_unavailable", "データベースに接続できません")
+
     @app.get("/admin/v1/me")
     def me(p: Principal = Depends(require_owner)):
         return {"subject_hint": subject_hint(p.subject), "roles": sorted(p.roles),
-                "vehicle_count": len(p.vehicle_ids)}
+                "vehicle_count": len(p.vehicle_ids),
+                "features": {"enrollment": enrollment.enabled()}}
 
     for router in _routers():
         deps = {getattr(d.dependency, "__name__", "") for d in router.dependencies}
