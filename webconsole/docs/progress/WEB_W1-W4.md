@@ -79,3 +79,18 @@ main 向け統合 Draft PR：#131（merge しない）。
 2. Cloudflare Access のアプリ設定（Web 専用ホスト、AUD、owner の許可リスト）と実経路での受入。
 3. 実端末への計画配送（現在は `simulated` 端末のみ。実配送は独立安全条件の成立後）。
 4. W2-B の P2（`COPY` 化と出力用 statement_timeout。Lab 実機で全項目 1 時間は 33〜47 秒）、W2-A の P2（24 h 高密度データで quality が 5 秒に近づく）。
+
+## オーナー最終統合レビュー対応（2026-12-21、review 6434059378、対象 `9e6c686`）
+
+| # | 指摘 | 対応 |
+| --- | --- | --- |
+| P1-1 | 0008→0009 の本番更新手順に既存 api-v1／product-mcp の再配備がない。既存ボリュームでの移行を Lab で確認 | `docs/ops/operations.md` §6 を書き直し（バックアップ＋MCP ストア退避、新イメージ事前 build、更新窓で db-setup exit 0→api-v1/product-mcp 再作成→Server 確認→Web/管理、Web だけのロールバックと Server 全体復旧の区別、0009 downgrade 不可と復元時のデータ喪失）。予行スクリプト `scripts/acceptance/web_upgrade_0008_0009.sh` を追加 |
+| P1-2 | Cloudflare 入口手順が単独開発（8090）のままで本番 overlay（18091）と不一致、裸の localhost `/api/status` は JWT 有効時 403 | `docs/ops/cloudflare-access.md` を A 単独開発／B 統合本番に分離。B は Access アプリ→`.env.production`→既存 tunnel に `<console-host>`→`127.0.0.1:18091` を追加（Protect with Access）→ホスト限定の Cache bypass・Redirect→認証済みブラウザで `/api/status` 確認。既存 API／MCP の route は不変 |
+| P2 | CSV の事前件数と出力は別トランザクションで近似 | 文書に「近似」と明記（architecture.md、api.md）、後続 #137 |
+
+### 0008→0009 移行予行の結果
+
+| 環境 | 結果 | 内容 |
+| --- | --- | --- |
+| クラウド Docker（旧 `bf0254d` → 新 `sprint` 作業ツリー） | PASS 33/33 | 旧スタックで端末・取り込み・MCP 付与→pg_dump→新イメージ事前 build（旧は稼働継続）→stop→新 db-setup exit 0・0009・`romlogger_admin`・db_roles check→api-v1/product-mcp 再作成→データ同一（vehicles/records/values/mcp_subjects/active_devices）・旧トークン有効・取り込み ACK・MCP 401・付与維持→旧イメージは 0009 を拒否→web-role-setup・Web contract ok・admin ok・旧データ閲覧→Web だけ削除して Server 継続・ボリューム維持・ログに秘密なし |
+| Ubuntu Lab | （実行後に記入） | |
