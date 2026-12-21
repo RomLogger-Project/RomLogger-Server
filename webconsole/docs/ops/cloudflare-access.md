@@ -26,7 +26,7 @@
 3. **アプリ側の再検証と管理 API の設定**（ルート追加の前）：`.env.production` に次を設定し、`docker compose -f compose.production.yaml -f compose.webconsole.yaml --env-file .env.production up -d --no-deps web`（管理も使うなら `--profile admin ... web admin-api`）で再作成する。
    - `WEB_ACCESS_TEAM_DOMAIN=https://<team>.cloudflareaccess.com`、`WEB_ACCESS_AUD=<AUD>`（Web が全リクエストで `Cf-Access-Jwt-Assertion` を検証し、無効なら 403）
    - 管理を使う場合：`ROMLOGGER_ADMIN_ACCESS_AUD=<AUD>`、`ROMLOGGER_ADMIN_ACCESS_ISSUER=https://<team>.cloudflareaccess.com`、`ROMLOGGER_ADMIN_ACCESS_JWKS_URL=https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`（issuer と同じホストでないと起動拒否）、`ROMLOGGER_ADMIN_OWNER_EMAILS=<owner の1アドレス>`、`ROMLOGGER_ADMIN_INTERNAL_TOKEN`、`WEB_ADMIN_API_URL=http://admin-api:8095`
-   - この時点でオリジンの `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/api/status` は **403**（JWT なし）になるのが正しい。`/api/health` は 200。
+   - この時点でオリジンの `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18091/api/status` は **403**（JWT なし）になるのが正しい。JWT の検証は全リクエストに掛かるので `/api/health` も 403 が正常。生存・状態は B-6 の認証済みブラウザで確認する。
 4. **Tunnel の published application route を 1 つ追加**（Networking → Tunnels → 既存 tunnel → Routes）：`<console-host>` → Service `HTTP` `127.0.0.1:18091`。Origin の設定で **Protect with Access** を有効にし、Team domain と AUD を入れる（cloudflared も JWT を検証し、無効なら拒否）。既存の API／MCP ホストの route（→ nginx `127.0.0.1:18080`）は触らない。route の追加で CNAME が作られ、この時点で公開になる。
 5. **このホストだけの HTTPS・キャッシュ設定**（同じゾーンの他サービスに影響させない）：
    - Cache Rule：ホスト名が `<console-host>` に一致するとき「Bypass cache」（アプリも全応答に `Cache-Control: no-store` を付ける）。
