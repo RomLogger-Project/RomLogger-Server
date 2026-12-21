@@ -1,12 +1,13 @@
 <script setup lang="ts">
 // CSV export form. The file is downloaded by the browser through a plain link (no fetch),
 // so the same Access cookie is used and large files stream straight to disk.
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, type DataClass, type Parameter, type RunItem } from '@/shared/api'
 import { store } from '@/shared/store'
 import { fmtDateTime, fmtDuration, fmtNum, localDate } from '@/shared/time'
 import { icons } from '@/shared/icons'
+import { exportAdvice, fetchEstimate, type ExportEstimate } from './estimate'
 
 const route = useRoute()
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -91,6 +92,36 @@ const url = computed(() => {
     parameter_ids: ids, include_position: includePosition.value, include_markers: includeMarkers.value,
   })
 })
+// ---- pre-check: row count and size for the current conditions (debounced)
+const estimate = ref<ExportEstimate | null>(null)
+const estimateError = ref<string | null>(null)
+const estimating = ref(false)
+let estimateTimer: ReturnType<typeof setTimeout> | undefined
+let estimateAbort: AbortController | undefined
+watch(url, (u) => {
+  clearTimeout(estimateTimer); estimateAbort?.abort()
+  estimate.value = null; estimateError.value = null; estimating.value = false
+  if (!u) return
+  estimateTimer = setTimeout(async () => {
+    const ctl = (estimateAbort = new AbortController())
+    estimating.value = true
+    try {
+      const e = await fetchEstimate(u, ctl.signal)
+      if (!ctl.signal.aborted) estimate.value = e
+    } catch (e) {
+      if (!ctl.signal.aborted) estimateError.value = (e as Error).message
+    } finally {
+      if (!ctl.signal.aborted) estimating.value = false
+    }
+  }, 400)
+}, { immediate: true })
+onBeforeUnmount(() => { clearTimeout(estimateTimer); estimateAbort?.abort() })
+const advice = computed(() => estimate.value
+  ? exportAdvice(estimate.value, { target: target.value, selectedParams: selected.value.length }) : null)
+// An over-limit request would only return an error, so the link is not offered.
+const downloadUrl = computed(() => (advice.value?.level === 'over' ? null : url.value))
+const ADVICE_TYPE = { empty: 'info', ok: 'success', large: 'warning', over: 'error' } as const
+
 const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_at_utc', 'captured_at_local(TZ)', 'received_at_utc',
   'data_class', 'source_kind', 'sensor_kind', 'parameter_id', 'parameter_name', 'unit', 'value', 'event_type', 'profile_revision_id', 'sequence']
 </script>
@@ -154,13 +185,26 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
             </div>
 
             <div>
-              <v-btn v-if="url" :href="url" download color="primary" size="large" :prepend-icon="icons.export" data-test="export-download">CSV をダウンロード</v-btn>
+              <div class="mb-2" data-test="export-estimate">
+                <div v-if="estimating" class="text-caption text-medium-emphasis">
+                  <v-progress-circular indeterminate size="14" width="2" class="mr-1" />行数とサイズを確認しています…
+                </div>
+                <div v-else-if="estimateError" class="text-caption text-error">行数を確認できません：{{ estimateError }}</div>
+                <v-alert v-else-if="advice" :type="ADVICE_TYPE[advice.level]" variant="tonal" density="compact" :data-level="advice.level">
+                  <div>{{ advice.summary }}</div>
+                  <ul v-if="advice.hints.length" class="pl-4 mt-1 text-caption">
+                    <li v-for="h in advice.hints" :key="h">{{ h }}</li>
+                  </ul>
+                </v-alert>
+              </div>
+              <v-btn v-if="downloadUrl" :href="downloadUrl" download color="primary" size="large" :prepend-icon="icons.export" data-test="export-download">CSV をダウンロード</v-btn>
               <v-btn v-else disabled size="large" :prepend-icon="icons.export" data-test="export-download-disabled">CSV をダウンロード</v-btn>
               <div v-if="problem" class="text-caption text-error mt-1" data-test="export-problem">{{ problem }}</div>
               <div class="text-caption text-medium-emphasis mt-2">
-                出力行数の上限は {{ maxRows !== undefined ? fmtNum(maxRows, 0) : '—' }} 行です。超える場合や条件に誤りがある場合、CSV ではなくエラー内容（JSON）が返ります。期間や項目を絞ってください。
+                出力行数の上限は {{ maxRows !== undefined ? fmtNum(maxRows, 0) : '—' }} 行です。条件を変えるとダウンロード前に行数と目安のサイズを表示します。
+                超える場合は項目を絞るか、run・期間を分けて複数回に分けて出力してください。
               </div>
-              <div v-if="url" class="text-caption text-medium-emphasis mono mt-1" style="word-break: break-all" data-test="export-url">{{ url }}</div>
+              <div v-if="downloadUrl" class="text-caption text-medium-emphasis mono mt-1" style="word-break: break-all" data-test="export-url">{{ downloadUrl }}</div>
             </div>
           </v-card-text>
         </v-card>
@@ -173,6 +217,7 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
             <ul class="pl-4 fmt-list">
               <li><b>long形式（1行＝1観測値）</b>。1レコードに複数項目がある場合は項目ごとに行が分かれます。欠測(gap)・イベントは value が空の行です。</li>
               <li>文字コードは <b>UTF-8（BOM付き）</b>、改行は CRLF。Excel でそのまま開けます。</li>
+              <li>転送中は gzip で圧縮されます（保存されるのは通常の CSV）。1 時間・全項目で約 78 万行・約 250 MB が目安です。</li>
               <li>時刻は <b>UTC</b>（captured_at_utc / received_at_utc）と<b>ローカル</b>（captured_at_local、{{ store.displayTz }}）の両方を出力します。</li>
               <li>ECU / GNSS / IMU は非同期に記録されています。<b>時刻合わせ・補間は行いません</b>（それぞれの取得時刻のまま出力）。</li>
               <li>欠測は 0 で埋めません。行が無い＝値が無い、です。</li>
