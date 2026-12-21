@@ -1,0 +1,196 @@
+"""W2-A analysis endpoints on the synthetic scenario (tools/synthdb.py).
+
+Scenario facts used here (see synthdb.scenario):
+- gap run: 30 min real, ECU 4 Hz (7200), P58 omitted every 10th record (720),
+  GNSS 1 Hz offset +0.37 s with a 60 s receiver gap, IMU 5 Hz, upload 0.3-1.5 s.
+- midnight run: 40 min real, ECU 2 Hz (4800); the second half uploaded 2 h late.
+- overlap_real run reports P25 in psi; every other run in kPa.
+"""
+import pytest
+
+
+@pytest.fixture(scope="module")
+def runs(client, va):
+    items = client.get(f"/api/vehicles/{va}/runs", params={"data": "all"}).json()["items"]
+    by = {}
+    for x in items:
+        if x["gap_records"] and x["data_class"] == "real_only" and not x["spans_midnight"]:
+            by["gap"] = x["run_id"]
+        if x["spans_midnight"]:
+            by["midnight"] = x["run_id"]
+        if x["data_class"] == "real_only" and x["overlaps_with"]:
+            by["overlap_real"] = x["run_id"]
+        if x["data_class"] == "synthetic_only" and x["gnss_observations"]:
+            by["synthetic"] = x["run_id"]
+        if x["data_class"] == "mixed":
+            by["mixed"] = x["run_id"]
+    assert set(by) == {"gap", "midnight", "overlap_real", "synthetic", "mixed"}
+    return by
+
+
+def get(client, va, path, **params):
+    r = client.get(f"/api/vehicles/{va}/analysis/{path}", params=params)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+# ------------------------------------------------------------------ compare
+
+def test_compare_two_runs(client, va, runs):
+    r = get(client, va, "compare", targets=f"run:{runs['gap']},run:{runs['midnight']}", parameter_ids="P8,P58")
+    assert [t["kind"] for t in r["targets"]] == ["run", "run"]
+    rows = {x["parameter_id"]: x for x in r["rows"]}
+    assert [c["stats"]["count"] for c in rows["P8"]["by_target"]] == [7200, 4800]
+    p58 = [c["stats"] for c in rows["P58"]["by_target"]]
+    assert [s["count"] for s in p58] == [6480, 4320]
+    assert [s["missing_count"] for s in p58] == [720, 480]
+    assert p58[0]["missing_ratio"] == pytest.approx(0.1)
+    s = rows["P8"]["by_target"][0]["stats"]
+    assert s["min"] <= s["p05"] <= s["median"] <= s["p95"] <= s["max"] and s["stddev"] > 0
+
+
+def test_compare_unit_conflict_is_split_not_converted(client, va, runs):
+    r = get(client, va, "compare", targets=f"run:{runs['gap']},run:{runs['overlap_real']}", parameter_ids="P25")
+    assert r["notes"] == ["unit_conflict:P25"]
+    units = {x["unit"]: [c["missing_reason"] for c in x["by_target"]] for x in r["rows"]}
+    assert units == {"kPa": [None, "not_defined"], "psi": ["not_defined", None]}
+
+
+def test_compare_never_mixes_classes(client, va, runs):
+    t = f"run:{runs['synthetic']}"
+    real = get(client, va, "compare", targets=t, parameter_ids="P8", data="real")["rows"][0]["by_target"][0]
+    syn = get(client, va, "compare", targets=t, parameter_ids="P8", data="synthetic")["rows"][0]["by_target"][0]
+    assert real["missing_reason"] == "no_values_in_range" and real["stats"]["count"] == 0
+    assert syn["stats"]["count"] == 3600
+
+
+def test_compare_day_target_uses_display_tz(client, va):
+    # 2026-12-10 JST: whole morning run (7200) + 20 min of the midnight run at 2 Hz (2400)
+    r = get(client, va, "compare", targets="day:2026-12-10", parameter_ids="P8")
+    assert r["rows"][0]["by_target"][0]["stats"]["count"] == 9600
+    assert r["targets"][0]["window"] == {"from": "2026-12-09T15:00:00Z", "to": "2026-12-10T15:00:00Z"}
+    utc = get(client, va, "compare", targets="day:2026-12-10", parameter_ids="P8", tz="UTC")
+    assert utc["rows"][0]["by_target"][0]["stats"]["count"] != 9600
+
+
+def test_compare_range_target_and_undefined(client, va):
+    r = get(client, va, "compare", targets="range:2026-12-10T00:00:00Z/2026-12-10T00:10:00Z",
+            parameter_ids="P8,NOPE")
+    rows = {x["parameter_id"]: x for x in r["rows"]}
+    assert rows["P8"]["by_target"][0]["stats"]["count"] == 2400
+    assert rows["NOPE"]["missing_reason"] == "not_defined"
+
+
+@pytest.mark.parametrize("params,code", [
+    ({"targets": "", "parameter_ids": "P8"}, 422),
+    ({"targets": "run:not-a-uuid", "parameter_ids": "P8"}, 422),
+    ({"targets": "week:2026-12-10", "parameter_ids": "P8"}, 422),
+    ({"targets": "day:2026-12-10,day:2026-12-10", "parameter_ids": "P8"}, 422),
+    ({"targets": ",".join(f"day:2026-12-1{i}" for i in range(5)), "parameter_ids": "P8"}, 422),
+    ({"targets": "range:2026-12-10T00:00:00Z/2026-12-12T00:00:00Z", "parameter_ids": "P8"}, 422),
+    ({"targets": "range:2026-12-10T00:00:00/2026-12-10T01:00:00", "parameter_ids": "P8"}, 422),
+    ({"targets": "day:2026-12-10", "parameter_ids": "gnss.latitude"}, 422),
+    ({"targets": "run:00000000-0000-0000-0000-000000000000", "parameter_ids": "P8"}, 404),
+])
+def test_compare_validation(client, va, params, code):
+    assert client.get(f"/api/vehicles/{va}/analysis/compare", params=params).status_code == code
+
+
+def test_run_of_other_vehicle_is_404(client, vb, runs):
+    r = client.get(f"/api/vehicles/{vb}/analysis/quality", params={"targets": f"run:{runs['gap']}"})
+    assert r.status_code == 404
+
+
+# ------------------------------------------------------------------ histogram
+
+def test_histogram_shared_edges(client, va, runs):
+    r = get(client, va, "histogram", targets=f"run:{runs['gap']},run:{runs['midnight']}", parameter_id="P8", bins=20)
+    g = r["groups"][0]
+    assert len(g["edges"]) == 21 and g["unit"] == "rpm"
+    assert [sum(c["counts"]) for c in g["by_target"]] == [7200, 4800]
+    lo = min(c["stats"]["min"] for c in g["by_target"])
+    hi = max(c["stats"]["max"] for c in g["by_target"])
+    assert g["edges"][0] == pytest.approx(lo) and g["edges"][-1] == pytest.approx(hi)
+
+
+def test_histogram_constant_value_one_bin(client, va, runs):
+    g = get(client, va, "histogram", targets=f"run:{runs['gap']}", parameter_id="P4")["groups"][0]
+    assert len(g["edges"]) == 2 and g["by_target"][0]["counts"] == [7200]
+
+
+def test_histogram_missing_values_not_counted(client, va, runs):
+    g = get(client, va, "histogram", targets=f"run:{runs['gap']}", parameter_id="P58")["groups"][0]
+    assert sum(g["by_target"][0]["counts"]) == 6480
+
+
+# ------------------------------------------------------------------ pairs
+
+def test_pairs_same_record_exact(client, va, runs):
+    b = get(client, va, "pairs", targets=f"run:{runs['gap']}", x="P8", y="P25", tolerance_ms=0)["by_target"][0]
+    assert b["paired"] == 7200 and b["unpaired_x"] == 0 and b["dt_abs_ms"] == {"median": 0.0, "max": 0.0}
+    assert b["sampled"] and len(b["points"]) <= 5000
+
+
+def test_pairs_async_streams_tolerance(client, va, runs):
+    # ECU every 0.25 s, GNSS at +0.37 s: only the ECU samples 120/130 ms away pair at 250 ms.
+    r = get(client, va, "pairs", targets=f"run:{runs['gap']}", x="P8", y="gnss.speed", tolerance_ms=250)
+    b = r["by_target"][0]
+    assert r["pairing"] == "nearest_within_tolerance_same_run" and r["tolerance_ms"] == 250
+    assert b["x_count"] == 7200 and b["y_count"] == 1740
+    assert b["paired"] == 3480 and b["unpaired_x"] == 3720 and b["y_reused"] == 1740
+    assert b["dt_abs_ms"]["max"] <= 250
+    assert all(abs(p[2]) <= 250 for p in b["points"])
+    none = get(client, va, "pairs", targets=f"run:{runs['gap']}", x="P8", y="gnss.speed",
+               tolerance_ms=50)["by_target"][0]
+    assert none["paired"] == 0 and none["missing_reason"] == "no_pairs_within_tolerance"
+
+
+def test_pairs_unit_conflict_between_targets(client, va, runs):
+    r = get(client, va, "pairs", targets=f"run:{runs['gap']},run:{runs['overlap_real']}", x="P25", y="P8")
+    assert r["x"]["unit"] == "kPa"
+    assert [b["missing_reason"] for b in r["by_target"]] == [None, "unit_conflict"]
+
+
+def test_pairs_validation(client, va, runs):
+    base = f"/api/vehicles/{va}/analysis/pairs"
+    t = f"run:{runs['gap']}"
+    assert client.get(base, params={"targets": t, "x": "P8", "y": "P8"}).status_code == 422
+    assert client.get(base, params={"targets": t, "x": "P8", "y": "gnss.longitude"}).status_code == 422
+    assert client.get(base, params={"targets": t, "x": "P8", "y": "P9", "tolerance_ms": 99999}).status_code == 422
+
+
+# ------------------------------------------------------------------ quality
+
+def test_quality_streams(client, va, runs):
+    r = get(client, va, "quality", targets=f"run:{runs['gap']}")
+    assert r["rules"]["gap_factor"] == 3.0
+    t = r["by_target"][0]
+    st = {s["sensor_kind"]: s for s in t["streams"]}
+    assert set(st) == {"ecu", "gnss", "imu"}
+    assert st["ecu"]["period_s"]["median"] == pytest.approx(0.25) and st["ecu"]["gap_intervals"] == 0
+    assert st["ecu"]["rate_hz"] == pytest.approx(4.0)
+    assert st["gnss"]["gap_intervals"] == 1 and st["gnss"]["gap_seconds"] == pytest.approx(61.0)
+    assert st["gnss"]["continuity"] < 1.0 and st["ecu"]["continuity"] == pytest.approx(1.0)
+    assert 0.3 <= st["ecu"]["delay_s"]["min"] and st["ecu"]["delay_s"]["max"] <= 1.5
+    p58 = next(p for p in t["parameters"] if p["parameter_id"] == "P58")
+    assert (p58["declared"], p58["present"], p58["missing"]) == (7200, 6480, 720)
+    assert t["parameters"][0]["parameter_id"] == "P58"     # worst first
+    kinds = {(m["kind"], m["event_type"]): m["count"] for m in t["markers"]}
+    assert kinds[("gap", "gnss_unavailable")] == 1
+
+
+def test_quality_late_upload_visible(client, va, runs):
+    t = get(client, va, "quality", targets=f"run:{runs['midnight']}")["by_target"][0]
+    ecu = next(s for s in t["streams"] if s["sensor_kind"] == "ecu")
+    assert ecu["delay_s"]["max"] == pytest.approx(7200.0, abs=2)
+
+
+def test_quality_unknown_class_markers_counted(client, va, runs):
+    t = get(client, va, "quality", targets=f"run:{runs['mixed']}")["by_target"][0]
+    gap = next(m for m in t["markers"] if m["kind"] == "gap")
+    assert gap["unknown_class"] == gap["count"] == 1
+
+
+def test_quality_empty_class(client, va, runs):
+    t = get(client, va, "quality", targets=f"run:{runs['synthetic']}", data="real")["by_target"][0]
+    assert t["streams"] == [] and t["missing_reason"] == "no_observations"

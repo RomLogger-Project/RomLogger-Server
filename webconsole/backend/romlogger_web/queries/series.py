@@ -8,7 +8,7 @@ from uuid import UUID  # noqa: F401
 from ..config import Settings  # noqa: F401
 from .common import (MARKER_CLASS, POSITION_IDS, REAL, SYNTH, UNKNOWN, _cls, _iso, _marker_keep,  # noqa: F401
                      _ms, _run_cls_ctes)
-from .catalog import profiles
+from .analysis import target_profiles, unit_groups
 from .logs import markers
 
 
@@ -23,24 +23,14 @@ def _scope(data: str) -> str:
 
 def series(conn, s: Settings, vid: UUID, pids: list[str], lo: datetime, hi: datetime,
            data: str, run_id: UUID | None, basis: str, max_points: int) -> dict:
-    profs = profiles(conn, vid)
-    if run_id is not None:
-        used = {r["profile_revision_id"] for r in conn.execute(
-            "SELECT DISTINCT profile_revision_id FROM v1_segments WHERE run_id=%s", (run_id,))}
-        profs = {k: p for k, p in profs.items() if k in used}
+    profs = target_profiles(conn, vid, run_id)
     xcol = "r.received_at" if basis == "received" else "r.captured_at"
     # received_at is the upload batch time: time breaks would cut every batch, so on
     # that axis only run/segment changes break the line.
     brk = s.series_break_seconds if basis != "received" else 10 ** 9
     out, notes = [], []
     for pid in pids:
-        groups: dict = {}
-        for prid, p in profs.items():
-            if pid in p["params"]:
-                name, unit = p["params"][pid]
-                g = groups.setdefault(unit, {"prids": [], "name": name, "sensor_kind": p["sensor_kind"]})
-                g["prids"].append(prid)
-                g["name"] = name
+        groups = unit_groups(profs, pid)
         if not groups:
             out.append({"parameter_id": pid, "name": None, "unit": None, "sensor_kind": None,
                         "data": data, "points": [], "raw_count": 0, "downsampled": False,
