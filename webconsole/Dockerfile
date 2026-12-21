@@ -1,4 +1,5 @@
-# RomLogger Web Console — one container: FastAPI API + built Vue SPA (read-only).
+# RomLogger Web Console — one container: FastAPI API + built Vue SPA (read-only data access,
+# own login: users/sessions in the auth store under /data).
 # Build:  docker build -t romlogger-web:local .
 # Behind a TLS-intercepting proxy, an extra CA can be passed for the build only:
 #   docker build --secret id=extra_ca,src=/path/ca.crt ...   (not copied into the image)
@@ -18,12 +19,16 @@ WORKDIR /app
 COPY backend/requirements.txt ./requirements.txt
 RUN --mount=type=secret,id=extra_ca,required=false \
     if [ -f /run/secrets/extra_ca ]; then export PIP_CERT=/run/secrets/extra_ca; fi; \
-    pip install -r requirements.txt && useradd --system --uid 10001 --home /nonexistent web
+    pip install -r requirements.txt && useradd --system --uid 10001 --home /nonexistent web \
+    && mkdir -p /data && chown 10001:10001 /data && chmod 700 /data
 COPY backend/romlogger_web ./romlogger_web
 # Lab-only helpers (refuse any DB name not starting with rlweb_); not used at runtime.
 COPY tools ./tools
 COPY contract ./contract
 COPY --from=ui /ui/dist ./static
+# Web auth store (users, sessions, SSO links). Mount a named volume here; it is created
+# on first start and never re-initialised (docs/ops/operations.md, auth store).
+VOLUME ["/data"]
 USER 10001
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \

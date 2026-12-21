@@ -1,49 +1,53 @@
-"""Forwarding client for management features (shared contract §4).
+"""Forwarding client for management features (shared contract §4, W6-C §6).
 
 The browser calls ``/api/admin/<path>``; this module forwards it to the internal admin
 API ``<WEB_ADMIN_API_URL>/admin/v1/<path>``. Only GET and POST, only allow-listed path
-shapes, and only these headers are forwarded: the Cloudflare Access JWT, Content-Type,
-and the internal client token added here. Nothing about the user (e-mail headers etc.)
-is forwarded; authorisation happens in the admin API. POSTs must pass the CSRF checks
-(same-origin ``Origin``, JSON body, ``X-RomLogger-CSRF: 1``) before anything is sent.
-Request/response bodies are never logged.
+shapes, and only for an authenticated **owner** principal (viewer → 403 ``forbidden``).
+
+Exactly these headers go upstream: ``Accept``, ``Content-Type`` (POST), the internal
+client token ``X-RomLogger-Admin-Client`` and ``X-RomLogger-Admin-Assertion`` - a fresh
+HS256 JWT signed here per request with WEB_ADMIN_ASSERTION_KEY for the verified
+principal, bound to the HTTP method and admin-api path (docs/interfaces/web_auth_v1.md
+§6). Nothing the browser sent is copied: no Cloudflare Access JWT, cookies, e-mail or
+client-supplied ``X-RomLogger-Admin-*`` header. CSRF is enforced before this point by
+the auth guard (session-bound ``X-RomLogger-CSRF``); here POSTs still need a JSON body
+of bounded size. Request/response bodies, assertions and keys are never logged.
 """
 from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
-from urllib.parse import urlsplit
+import uuid
 
+import jwt
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response
 
+from .auth.principal import WebPrincipal
 from .config import Settings
 
 PATH_RE = re.compile(r"^[a-z0-9-]+(/[A-Za-z0-9-]+)*$")
 QUERY_RE = re.compile(r"^[A-Za-z0-9_.,:=&%-]{0,512}$")
 MAX_BODY = 64 * 1024
-JWT_HEADER = "cf-access-jwt-assertion"
+ASSERTION_ISSUER = "romlogger-web"
+ASSERTION_AUDIENCE = "romlogger-admin-api"
+ASSERTION_TTL_S = 60
+MIN_KEY = 32
+AMR = {"local": ["pwd"], "oidc": ["oidc"]}
 
 
 def _json(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
 
 
-def _same_origin(request: Request) -> bool:
-    origin = request.headers.get("origin")
-    if not origin:
-        return False
-    host = request.headers.get("host", "")
-    o = urlsplit(origin)
-    return bool(o.scheme in ("http", "https") and o.netloc and o.netloc == host)
-
-
 class AdminClient:
     def __init__(self, s: Settings):
         self.base = s.admin_api_url
         self.token = s.admin_internal_token
+        self._key = s.admin_assertion_key.encode()
         self.timeout = s.admin_timeout_s
 
     @property
@@ -65,23 +69,40 @@ class AdminClient:
         except Exception:  # noqa: BLE001
             return "unavailable"
 
-    def forward(self, request: Request, path: str, body: bytes) -> Response:
+    def _key_ok(self) -> bool:
+        return len(self._key) >= MIN_KEY and self._key != self.token.encode()
+
+    def assertion(self, principal: WebPrincipal, method: str, htu: str) -> str:
+        """Short-lived owner assertion for one admin-api request (contract §6)."""
+        now = int(time.time())
+        claims = {"iss": ASSERTION_ISSUER, "aud": ASSERTION_AUDIENCE, "sub": "web:" + principal.user_id,
+                  "role": principal.role, "amr": AMR[principal.method], "iat": now,
+                  "exp": now + ASSERTION_TTL_S, "jti": uuid.uuid4().hex, "htm": method, "htu": htu}
+        return jwt.encode(claims, self._key, algorithm="HS256")
+
+    def forward(self, request: Request, path: str, body: bytes, principal: WebPrincipal | None) -> Response:
         if not self.enabled:
             return _json(404, "not_found", "管理機能は無効です")
+        if (not isinstance(principal, WebPrincipal) or principal.role != "owner"
+                or principal.method not in AMR or not principal.user_id):
+            return _json(403, "forbidden", "この操作は許可されていません")
+        if not self._key_ok():                       # fail closed on a misconfigured key
+            return _json(503, "admin_unavailable", "管理APIの設定が不完全です")
         if not PATH_RE.match(path) or ".." in path:
             return _json(404, "not_found", "API が見つかりません")
         query = request.url.query
         if query and not QUERY_RE.match(query):
             return _json(422, "invalid_request", "クエリが不正です")
-        headers = {"X-RomLogger-Admin-Client": self.token, "Accept": "application/json"}
-        jwt = request.headers.get(JWT_HEADER)
-        if jwt:
-            headers["Cf-Access-Jwt-Assertion"] = jwt
+        method = request.method
+        if method not in ("GET", "POST"):
+            return _json(405, "method_not_allowed", "許可されていないメソッドです")
+        htu = f"/admin/v1/{path}"
+        # Built from scratch: nothing from the browser's headers is copied upstream.
+        headers = {"X-RomLogger-Admin-Client": self.token, "Accept": "application/json",
+                   "X-RomLogger-Admin-Assertion": self.assertion(principal, method, htu)}
         data = None
-        if request.method == "POST":
+        if method == "POST":
             ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
-            if not _same_origin(request) or request.headers.get("x-romlogger-csrf") != "1":
-                return _json(403, "csrf_rejected", "リクエスト元を確認できません")
             if ctype != "application/json":
                 return _json(415, "unsupported_media_type", "Content-Type: application/json が必要です")
             if len(body) > MAX_BODY:
@@ -92,9 +113,9 @@ class AdminClient:
                 return _json(422, "invalid_json", "JSON が不正です")
             headers["Content-Type"] = "application/json"
             data = body or b"{}"
-        url = f"{self.base}/admin/v1/{path}" + (f"?{query}" if query else "")
+        url = self.base + htu + (f"?{query}" if query else "")
         try:
-            with self._open(request.method, url, headers, data) as r:
+            with self._open(method, url, headers, data) as r:
                 status, payload = r.status, r.read(2 * 1024 * 1024)
         except urllib.error.HTTPError as e:
             status, payload = e.code, e.read(64 * 1024)

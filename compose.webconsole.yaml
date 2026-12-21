@@ -9,8 +9,10 @@
 #
 # * Same project (romlogger-prod) and default network as compose.production.yaml, so the
 #   containers reach "db" internally; db still publishes no port.
-# * web: read-only role romlogger_web (column SELECT only), loopback 127.0.0.1:18091
-#   (Cloudflare Tunnel + Access in front; docs: webconsole/docs/ops/cloudflare-access.md).
+# * web: read-only role romlogger_web (column SELECT only), loopback 127.0.0.1:18091, own login
+#   (local by default; first owner: `... exec web python -m romlogger_web.auth.cli create-owner
+#   --username <name>`). Any HTTPS entrance in front (Cloudflare Tunnel, nginx, ...); Access is
+#   optional. Auth store in the named volume web-auth (webconsole/docs/ops/operations.md §7).
 #   Gets NO write credentials, Docker socket or CLI.
 # * admin-api (profile "admin"): product_v1.admin_api with its own role romlogger_admin,
 #   reachable only on the internal network (no ports). Refuses to start unless every
@@ -38,13 +40,32 @@ services:
     environment:
       WEB_DATABASE_URL: postgresql://romlogger_web:${ROMLOGGER_WEB_DB_PASSWORD:?Set ROMLOGGER_WEB_DB_PASSWORD}@db:5432/romlogger
       WEB_DISPLAY_TZ: ${WEB_DISPLAY_TZ:-Asia/Tokyo}
+      # Login (W6, docs/interfaces/web_auth_v1.md): local by default; OIDC optional.
+      WEB_AUTH_DB_PATH: /data/auth.sqlite3
+      WEB_PUBLIC_ORIGIN: ${WEB_PUBLIC_ORIGIN:-}
+      WEB_OIDC_ISSUER: ${WEB_OIDC_ISSUER:-}
+      WEB_OIDC_CLIENT_ID: ${WEB_OIDC_CLIENT_ID:-}
+      WEB_OIDC_CLIENT_SECRET: ${WEB_OIDC_CLIENT_SECRET:-}
+      # Alternative to the variable above (mount the file yourself, e.g. a Compose secret).
+      WEB_OIDC_CLIENT_SECRET_FILE: ${WEB_OIDC_CLIENT_SECRET_FILE:-}
+      # Real client address for the login limiter behind the entrance (optional):
+      WEB_TRUSTED_PROXIES: ${WEB_TRUSTED_PROXIES:-}
+      WEB_CLIENT_IP_HEADER: ${WEB_CLIENT_IP_HEADER:-}
+      WEB_OIDC_REDIRECT_URI: ${WEB_OIDC_REDIRECT_URI:-}
+      WEB_OIDC_SCOPES: ${WEB_OIDC_SCOPES:-openid profile}
+      WEB_OIDC_LABEL: ${WEB_OIDC_LABEL:-SSO}
+      # Optional extra outer layer (Cloudflare Access JWT re-check); not the app's login.
       WEB_ACCESS_TEAM_DOMAIN: ${WEB_ACCESS_TEAM_DOMAIN:-}
       WEB_ACCESS_AUD: ${WEB_ACCESS_AUD:-}
       # Empty = management UI off. Set to http://admin-api:8095 when admin-api runs.
       WEB_ADMIN_API_URL: ${WEB_ADMIN_API_URL:-}
       WEB_ADMIN_INTERNAL_TOKEN: ${ROMLOGGER_ADMIN_INTERNAL_TOKEN:-}
+      # W6-C: key for the short-lived owner assertion sent to admin-api (same value both sides).
+      WEB_ADMIN_ASSERTION_KEY: ${ROMLOGGER_ADMIN_WEB_ASSERTION_KEY:-}
     ports:
       - "127.0.0.1:18091:8080"
+    volumes:
+      - web-auth:/data       # Web auth store (users, sessions, SSO links). Back up; never delete.
     depends_on:
       db:
         condition: service_healthy
@@ -66,11 +87,8 @@ services:
     environment:
       DATABASE_URL: postgresql://romlogger_admin:${ROMLOGGER_ADMIN_DB_PASSWORD:-}@db:5432/romlogger
       ROMLOGGER_ADMIN_API_ENABLED: "true"
-      ROMLOGGER_ADMIN_ACCESS_AUD: ${ROMLOGGER_ADMIN_ACCESS_AUD:-}
-      ROMLOGGER_ADMIN_ACCESS_ISSUER: ${ROMLOGGER_ADMIN_ACCESS_ISSUER:-}
-      ROMLOGGER_ADMIN_ACCESS_JWKS_URL: ${ROMLOGGER_ADMIN_ACCESS_JWKS_URL:-}
-      ROMLOGGER_ADMIN_OWNER_EMAILS: ${ROMLOGGER_ADMIN_OWNER_EMAILS:-}
       ROMLOGGER_ADMIN_INTERNAL_TOKEN: ${ROMLOGGER_ADMIN_INTERNAL_TOKEN:-}
+      ROMLOGGER_ADMIN_WEB_ASSERTION_KEY: ${ROMLOGGER_ADMIN_WEB_ASSERTION_KEY:-}
       ROMLOGGER_ENROLLMENT_SECRET: ${ROMLOGGER_ENROLLMENT_SECRET:-}
     depends_on:
       db-setup:
@@ -99,3 +117,6 @@ services:
         condition: service_completed_successfully
     logging: *logging
     restart: "no"
+
+volumes:
+  web-auth:

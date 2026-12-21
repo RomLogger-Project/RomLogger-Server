@@ -1,16 +1,32 @@
-"""Management forwarding (shared contract §4) against a local fake admin API."""
+"""Management forwarding (shared contract §4, W6-C web_auth_v1 §6) against a local fake admin API.
+
+The forwarding route is wired here the way app.py wires it after W6 integration:
+``admin.forward(request, path, body, request.state.principal)``; the test app sets the
+principal from a test-only header (the real guard sets it from the session).
+"""
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import jwt
 import pytest
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-from romlogger_web.app import create_app
+from romlogger_web.admin_client import AdminClient
+from romlogger_web.auth.principal import WebPrincipal
 from romlogger_web.config import Settings
 
 TOKEN = "web_internal_token_" + "y" * 32
+KEY = "web_assertion_key_for_tests_" + "k" * 32
 SEEN: list = []
+OWNER = WebPrincipal(user_id="11111111-2222-4333-8444-555555555555", username="owner1", role="owner",
+                     method="local", session_ref="0123456789abcdef")
+PRINCIPALS = {"owner": OWNER,
+              "owner-oidc": WebPrincipal(OWNER.user_id, "owner1", "owner", "oidc", "0123456789abcdef"),
+              "viewer": WebPrincipal("99999999-2222-4333-8444-555555555555", "view1", "viewer", "local",
+                                     "fedcba9876543210")}
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -48,30 +64,98 @@ def upstream():
     srv.shutdown()
 
 
+def settings(url, **kw):
+    return Settings(database_url=None, admin_api_url=url, admin_internal_token=TOKEN,
+                    admin_assertion_key=KEY, **kw)
+
+
+def forward_app(admin: AdminClient) -> FastAPI:
+    app = FastAPI()
+
+    @app.api_route("/api/admin/{path:path}", methods=["GET", "POST", "PUT"])
+    async def fwd(path: str, request: Request):
+        request.state.principal = PRINCIPALS.get(request.headers.get("x-test-principal", "owner"))
+        body = await request.body()
+        resp = admin.forward(request, path, body, getattr(request.state, "principal", None))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    return app
+
+
 @pytest.fixture
 def client(upstream):
     SEEN.clear()
-    s = Settings(database_url=None, admin_api_url=upstream, admin_internal_token=TOKEN)
-    with TestClient(create_app(s), base_url="http://web.test") as c:
+    with TestClient(forward_app(AdminClient(settings(upstream))), base_url="http://web.test") as c:
         yield c
 
 
 def post(c, path, body=b"{}", **h):
-    headers = {"Origin": "http://web.test", "Content-Type": "application/json", "X-RomLogger-CSRF": "1"}
+    headers = {"Content-Type": "application/json"}
     headers.update(h)
     headers = {k: v for k, v in headers.items() if v is not None}
     return c.post(path, content=body, headers=headers)
 
 
-def test_get_forwarded_with_jwt_and_internal_token_only(client):
+def verify(token, method, htu):
+    c = jwt.decode(token, KEY, algorithms=["HS256"], audience="romlogger-admin-api", issuer="romlogger-web",
+                   options={"require": ["iss", "aud", "sub", "role", "amr", "iat", "exp", "jti", "htm", "htu"]})
+    assert c["htm"] == method and c["htu"] == htu
+    return c
+
+
+def test_get_forwarded_with_assertion_and_internal_token_only(client):
     r = client.get("/api/admin/vehicles?limit=5", headers={
         "Cf-Access-Jwt-Assertion": "jwt-value", "Cf-Access-Authenticated-User-Email": "a@example.invalid",
-        "Cookie": "CF_Authorization=zzz"})
+        "Cookie": "CF_Authorization=zzz; __Host-rl_session=s", "X-RomLogger-CSRF": "tok",
+        "Authorization": "Bearer x", "X-Forwarded-User": "owner@example.invalid"})
     assert r.status_code == 200 and r.json()["path"] == "/admin/v1/vehicles?limit=5"
     _, _, h, _ = SEEN[-1]
-    assert h["x-romlogger-admin-client"] == TOKEN and h["cf-access-jwt-assertion"] == "jwt-value"
-    assert "cf-access-authenticated-user-email" not in h and "cookie" not in h
+    assert h["x-romlogger-admin-client"] == TOKEN
+    c = verify(h["x-romlogger-admin-assertion"], "GET", "/admin/v1/vehicles")
+    assert c["sub"] == "web:" + OWNER.user_id and c["role"] == "owner" and c["amr"] == ["pwd"]
+    assert c["exp"] - c["iat"] == 60 and abs(c["iat"] - time.time()) < 5 and len(c["jti"]) >= 16
+    assert jwt.get_unverified_header(h["x-romlogger-admin-assertion"])["alg"] == "HS256"
+    for leaked in ("cf-access-jwt-assertion", "cf-access-authenticated-user-email", "cookie",
+                   "x-romlogger-csrf", "authorization", "x-forwarded-user", "x-test-principal"):
+        assert leaked not in h, leaked
+    assert "owner1" not in json.dumps(c)                       # no username in the assertion
     assert r.headers["cache-control"] == "no-store"
+
+
+def test_fresh_assertion_per_request_and_oidc_amr(client):
+    client.get("/api/admin/vehicles")
+    client.get("/api/admin/vehicles", headers={"X-Test-Principal": "owner-oidc"})
+    a, b = (verify(x[2]["x-romlogger-admin-assertion"], "GET", "/admin/v1/vehicles") for x in SEEN[-2:])
+    assert a["jti"] != b["jti"] and a["amr"] == ["pwd"] and b["amr"] == ["oidc"]
+
+
+def test_client_supplied_admin_headers_dropped(client):
+    r = client.get("/api/admin/vehicles", headers={"X-RomLogger-Admin-Client": "attacker-token",
+                                                   "X-RomLogger-Admin-Assertion": "attacker.jwt.value",
+                                                   "X-RomLogger-Admin-Role": "owner"})
+    assert r.status_code == 200
+    _, _, h, _ = SEEN[-1]
+    assert h["x-romlogger-admin-client"] == TOKEN
+    assert h["x-romlogger-admin-assertion"] != "attacker.jwt.value"
+    verify(h["x-romlogger-admin-assertion"], "GET", "/admin/v1/vehicles")
+    assert "x-romlogger-admin-role" not in h
+
+
+@pytest.mark.parametrize("who", ["viewer", "none"])
+def test_non_owner_refused_without_forwarding(client, who):
+    for r in (client.get("/api/admin/vehicles", headers={"X-Test-Principal": who}),
+              post(client, "/api/admin/vehicles", **{"X-Test-Principal": who})):
+        assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden"
+    assert SEEN == []
+
+
+def test_misconfigured_key_fails_closed(upstream):
+    for key in ("", "short", TOKEN):
+        admin = AdminClient(Settings(database_url=None, admin_api_url=upstream, admin_internal_token=TOKEN,
+                                     admin_assertion_key=key))
+        with TestClient(forward_app(admin)) as c:
+            assert c.get("/api/admin/vehicles").status_code == 503
+    assert not [x for x in SEEN if x[1].startswith("/admin/v1/")]
 
 
 def test_upstream_error_passed_through(client):
@@ -79,19 +163,23 @@ def test_upstream_error_passed_through(client):
     assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden"
 
 
-@pytest.mark.parametrize("h,status", [
-    ({"Origin": None}, 403), ({"Origin": "http://evil.test"}, 403), ({"X-RomLogger-CSRF": None}, 403),
-    ({"Content-Type": "text/plain"}, 415),
-])
-def test_post_csrf_checks(client, h, status):
-    assert post(client, "/api/admin/vehicles", **h).status_code == status
+def test_post_requires_json_content_type(client):
+    assert post(client, "/api/admin/vehicles", **{"Content-Type": "text/plain"}).status_code == 415
+    assert post(client, "/api/admin/vehicles", b"x" * (64 * 1024 + 1)).status_code == 413
     assert not [x for x in SEEN if x[0] == "POST"]
 
 
-def test_post_forwarded(client):
-    r = post(client, "/api/admin/vehicles", b'{"display_name":"x"}')
+def test_post_forwarded_without_csrf_or_origin_headers(client):
+    # CSRF is enforced by the auth guard before forward(); the client no longer checks it
+    # and never forwards it.
+    r = post(client, "/api/admin/vehicles", b'{"display_name":"x"}',
+             **{"Origin": "http://web.test", "X-RomLogger-CSRF": "session-token"})
     assert r.status_code == 200 and r.json() == {"posted": True}
-    assert SEEN[-1][3] == b'{"display_name":"x"}'
+    _, path, h, body = SEEN[-1]
+    assert body == b'{"display_name":"x"}' and path == "/admin/v1/vehicles"
+    verify(h["x-romlogger-admin-assertion"], "POST", "/admin/v1/vehicles")
+    assert h["content-type"] == "application/json"
+    assert "x-romlogger-csrf" not in h and "origin" not in h
 
 
 def test_bad_json_and_paths(client):
@@ -99,20 +187,34 @@ def test_bad_json_and_paths(client):
     for p in ("/api/admin/../x", "/api/admin/Vehicles", "/api/admin/a//b", "/api/admin/a_b"):
         assert client.get(p).status_code == 404, p
     assert client.put("/api/admin/vehicles").status_code == 405
+    assert not [x for x in SEEN if x[1].startswith("/admin/v1/")]
 
 
 def test_probe_ok_and_unavailable(upstream):
-    from romlogger_web.admin_client import AdminClient
-    assert AdminClient(Settings(database_url=None, admin_api_url=upstream, admin_internal_token=TOKEN)).probe() == "ok"
-    assert AdminClient(Settings(database_url=None, admin_api_url="http://127.0.0.1:1",
-                                admin_internal_token=TOKEN)).probe() == "unavailable"
+    assert AdminClient(settings(upstream)).probe() == "ok"
+    assert AdminClient(settings("http://127.0.0.1:1")).probe() == "unavailable"
     assert AdminClient(Settings(database_url=None)).probe() == "disabled"
+    _, _, h, _ = [x for x in SEEN if x[1] == "/healthz"][-1]
+    assert "x-romlogger-admin-assertion" not in h            # liveness carries no user assertion
 
 
 def test_disabled_and_unreachable():
-    with TestClient(create_app(Settings(database_url=None))) as c:
+    with TestClient(forward_app(AdminClient(Settings(database_url=None)))) as c:
         assert c.get("/api/admin/vehicles").status_code == 404
-    s = Settings(database_url=None, admin_api_url="http://127.0.0.1:1", admin_internal_token=TOKEN)
-    with TestClient(create_app(s)) as c:
+    with TestClient(forward_app(AdminClient(settings("http://127.0.0.1:1")))) as c:
         r = c.get("/api/admin/vehicles")
         assert r.status_code == 503 and r.json()["error"]["code"] == "admin_unavailable"
+
+
+def test_admin_env_requires_distinct_assertion_key(monkeypatch):
+    from romlogger_web.config import _admin_env
+    monkeypatch.setenv("WEB_ADMIN_API_URL", "http://admin-api:8090")
+    monkeypatch.setenv("WEB_ADMIN_INTERNAL_TOKEN", TOKEN)
+    for bad in ("", "short", TOKEN):
+        monkeypatch.setenv("WEB_ADMIN_ASSERTION_KEY", bad)
+        with pytest.raises(ValueError):
+            _admin_env()
+    monkeypatch.setenv("WEB_ADMIN_ASSERTION_KEY", KEY)
+    assert _admin_env()["admin_assertion_key"] == KEY
+    monkeypatch.delenv("WEB_ADMIN_API_URL")
+    assert _admin_env() == {}

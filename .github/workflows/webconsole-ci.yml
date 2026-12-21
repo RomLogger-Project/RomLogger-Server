@@ -63,19 +63,30 @@ jobs:
           python webconsole/tools/synthdb.py create --admin-url postgresql://ci_admin:ci_admin_pw@127.0.0.1:5432/postgres \
             --db rlweb_e2e --web-password-env WEB_PW
         env: { WEB_PW: ci_web_password_0123456789 }
-      - name: Start container (loopback)
+      - name: Start container (loopback, own login)
+        # Plain-HTTP loopback test only: WEB_COOKIE_SECURE=false (never in production).
         run: |
+          docker volume create rlweb-ci-auth
           docker run -d --name web --network host --read-only --tmpfs /tmp --cap-drop ALL \
+            -v rlweb-ci-auth:/data -e WEB_COOKIE_SECURE=false \
             -e WEB_DATABASE_URL=postgresql://romlogger_web:ci_web_password_0123456789@127.0.0.1:5432/rlweb_e2e \
             romlogger-web:ci uvicorn --factory romlogger_web.app:create_app --host 127.0.0.1 --port 8091 --no-access-log
-          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8091/api/status && break; sleep 1; done
-          curl -sf http://127.0.0.1:8091/api/status | grep '"ok":true'
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8091/api/health && break; sleep 1; done
+          # No user yet: data APIs refuse, login page reports setup_required.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8091/api/status)" = 401
+          curl -sf http://127.0.0.1:8091/api/auth/config | grep '"setup_required":true'
+          docker exec -e PW="$E2E_PASSWORD" web sh -c 'umask 077; printf %s "$PW" > /tmp/pw && python -m romlogger_web.auth.cli create-owner --username "$0" --password-file /tmp/pw; rm -f /tmp/pw' "$E2E_USERNAME"
+          curl -sf -c /tmp/jar -H 'Origin: http://127.0.0.1:8091' -H 'X-RomLogger-CSRF: 1' -H 'Content-Type: application/json' \
+            -d "{\"username\":\"$E2E_USERNAME\",\"password\":\"$E2E_PASSWORD\"}" http://127.0.0.1:8091/api/auth/login >/dev/null
+          curl -sf -b /tmp/jar http://127.0.0.1:8091/api/status | grep '"ok":true'
+        env: { E2E_USERNAME: ci-owner, E2E_PASSWORD: ci_e2e_password_0123456789 }
       - name: Playwright
         working-directory: webconsole/frontend
         run: |
           npm ci
           npx playwright install --with-deps chromium
           E2E_BASE_URL=http://127.0.0.1:8091 E2E_SHOTS_DIR=../e2e-shots npx playwright test --trace off
+        env: { E2E_USERNAME: ci-owner, E2E_PASSWORD: ci_e2e_password_0123456789 }
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: e2e-screenshots, path: webconsole/e2e-shots, if-no-files-found: ignore, retention-days: 7 }

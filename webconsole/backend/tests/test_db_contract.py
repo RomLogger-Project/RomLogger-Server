@@ -1,10 +1,9 @@
 """The web role really is read-only and cannot see secrets; violations fail closed."""
 import psycopg
 import pytest
-from fastapi.testclient import TestClient
 
+from authutil import logged_in, make_settings
 from romlogger_web.app import create_app
-from romlogger_web.config import Settings
 from romlogger_web.db import Database
 
 
@@ -58,11 +57,11 @@ def test_web_role_defaults_read_only(pg):
      "GRANT SELECT (captured_at) ON v1_records TO romlogger_web"),
 ])
 def test_contract_violation_fails_closed(pg, owner, grant, revoke):
-    s = Settings(database_url=pg["web_url"])
+    s = make_settings(pg["web_url"])
     db = Database(s)
     owner.execute(grant)
     try:
-        with TestClient(create_app(s, db)) as c:
+        with logged_in(create_app(s, db), "viewer") as c:
             r = c.get("/api/vehicles")
             assert r.status_code == 503
             assert r.json()["error"]["code"] in ("contract_violation", "schema_mismatch")
@@ -74,9 +73,9 @@ def test_contract_violation_fails_closed(pg, owner, grant, revoke):
 
 
 def test_unverified_schema_version_fails_closed(pg):
-    s = Settings(database_url=pg["web_url"], schema_versions=("9999_other",))
+    s = make_settings(pg["web_url"], schema_versions=("9999_other",))
     db = Database(s)
-    with TestClient(create_app(s, db)) as c:
+    with logged_in(create_app(s, db), "viewer") as c:
         r = c.get("/api/vehicles")
         assert r.status_code == 503
         assert any("9999" not in p and "0009_admin_audit" in p for p in c.get("/api/status").json()["contract"]["problems"])
@@ -85,17 +84,17 @@ def test_unverified_schema_version_fails_closed(pg):
 
 def test_owner_role_is_rejected(pg):
     """Running with an owner/superuser URL must not serve data."""
-    s = Settings(database_url=pg["owner_url"])
+    s = make_settings(pg["owner_url"])
     db = Database(s)
-    with TestClient(create_app(s, db)) as c:
+    with logged_in(create_app(s, db), "viewer") as c:
         assert c.get("/api/vehicles").status_code == 503
     db.close()
 
 
 def test_errors_do_not_leak_db_details(pg):
-    s = Settings(database_url=pg["web_url"].replace("romlogger_web", "no_such_role"))
+    s = make_settings(pg["web_url"].replace("romlogger_web", "no_such_role"))
     db = Database(s)
-    with TestClient(create_app(s, db)) as c:
+    with logged_in(create_app(s, db), "viewer") as c:
         r = c.get("/api/vehicles")
         assert r.status_code == 503
         assert "no_such_role" not in r.text and pg["name"] not in r.text

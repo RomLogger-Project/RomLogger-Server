@@ -1,38 +1,56 @@
-# アーキテクチャ（W1 2026-12-20、モジュール構成 2026-12-21）
+# アーキテクチャ（W1 2026-12-20、モジュール構成 2026-12-21、認証 W6 2026-12-21）
 
 ## 1. 全体
 
 ```
 ブラウザ（PC/スマホ）
-   │ HTTPS（本番は Cloudflare Access で本人限定。アプリにログイン機能なし）
+   │ HTTPS
    ▼
-Cloudflare Tunnel ─▶ web コンテナ（1個, 127.0.0.1 のみ bind）
-                      ├─ FastAPI  /api/*  読み取り専用 API
-                      └─ 静的配信  /*     Vue 3 SPA（multi-stage build 済み）
-                           │ psycopg, pool≤4, READ ONLY + REPEATABLE READ, statement_timeout 5s
-                           ▼
-                   既存 PostgreSQL 16（Server の DB）: ロール romlogger_web の列単位 SELECT のみ
+任意の HTTPS 入口（Cloudflare Tunnel、nginx、Caddy 等。Access 等の外側の認証は任意）
+   │
+   ▼
+web コンテナ（1個, 127.0.0.1 のみ bind）
+   ├─ auth guard   全 /api/* でアプリのログイン（セッション）を要求、owner/viewer、Origin/CSRF
+   ├─ FastAPI      /api/auth/*（ログイン・OIDC）、/api/*（読み取り専用 API）、/api/admin/*（owner → admin-api）
+   └─ 静的配信     /*  Vue 3 SPA（multi-stage build 済み、データを含まない）
+        │                                   │                          │
+        │ psycopg, pool≤4, READ ONLY        │ SQLite（volume web-auth）  │ 内部トークン＋Web 署名 assertion
+        ▼                                   ▼                          ▼
+ 既存 PostgreSQL 16（Server の DB）     auth store（利用者・セッション・  admin-api（profile admin、内部 network のみ、
+ ロール romlogger_web の列単位 SELECT    SSO 紐付け・モード・認証監査）   ロール romlogger_admin）
+                                                   ↑ 任意：汎用 OIDC IdP（Discovery/JWKS/トークン交換、Web から外向き）
 ```
 
 - Server アプリ・MCP・Server の Python パッケージには実行時依存しません。依存するのは DB の表と列（[db-read-contract.md](db-read-contract.md)）だけです。
-- 追加の認証基盤・Redis・キュー・別 DB はありません。W2 の設定保存もブラウザの localStorage（UI 選択のみ）で済ませ、サーバー側の永続化はしていません。
-- 本番の入口（Access／Tunnel）の設定・公開は別承認です。例は [ops/cloudflare-access.md](ops/cloudflare-access.md)。
+- 認証はアプリ自身のログイン（[Web 認証 共有契約 v1](../../docs/interfaces/web_auth_v1.md)）。既定 `local`（ユーザー名・パスワード）、任意で汎用 OIDC SSO（`hybrid`／`sso_only`）。Cloudflare Access 等の外側の層があってもアプリのログインは省略しません。
+- 永続化は Web 専用の小さな SQLite（auth store、volume `web-auth` の `/data/auth.sqlite3`）だけです。製品 DB への書き込み・認証用の表・migration はありません。IdP サーバー・Redis・キュー・認証用の別コンテナも既定構成に含みません。UI の選択（テーマ、地図タイルの同意、プリセット）はブラウザの localStorage ですが、パスワード・セッション ID・CSRF トークン・OIDC のトークンは保存しません。
+- 本番の入口（Tunnel／nginx 等）の設定・公開は別承認です。運用は [ops/operations.md](ops/operations.md)（§7 認証）、入口の例は [ops/cloudflare-access.md](ops/cloudflare-access.md)。
 
 ## 2. バックエンド（`backend/romlogger_web/`）
 
 | ファイル | 責務 |
 | --- | --- |
-| `config.py` | 環境変数（`WEB_*`）の読み込みと範囲検査。上限値の既定。管理 API の URL・内部トークン |
+| `config.py` | 環境変数（`WEB_*`）の読み込みと範囲検査。上限値の既定。管理 API の URL・内部トークン・assertion 鍵、認証（`WEB_AUTH_DB_PATH`、Cookie、セッション期限、`WEB_PUBLIC_ORIGIN`、`WEB_OIDC_*`） |
 | `db.py` | 接続プール、読み取り専用トランザクション、psycopg 例外を固定文言へ変換（DB の生メッセージを返さない） |
 | `contract.py` | 読み取り契約の実行時検査。必要列が読めない・書込権限がある・秘密列や対象外表が読める・schema 版が未検証、のいずれでも全データ API を 503 で停止（fail closed）。結果は成功 60 秒・失敗 10 秒キャッシュ |
 | `queries/` | 機能別の SQL（固定 SQL＋パラメーター束縛のみ）。`common`（実測/合成、gap/event の区分）・`catalog`・`overview`・`logs`・`series`・`trips`・`export`。`queries/__init__.py` が再公開するので route からは `from . import queries as q` |
 | `routes/` | 機能別の読み取り API。各モジュールは `register(app, ctx)` を持つ（`catalog`・`logs`・`analysis`・`trips`・`export`） |
 | `http.py` | 入力検証（UUID、日付、パラメーター ID の文字種、件数・期間上限）、表示 TZ の暦日範囲、CSV セルの無害化、route 共通の `Ctx` |
-| `admin_client.py` | 管理機能の転送（`/api/admin/*` → 管理 API `/admin/v1/*`）。GET/POST と許可したパス形だけ、CSRF 検査、JWT と内部トークンだけ転送。未設定なら無効 |
-| `app.py` | アプリ組み立て（ミドルウェア、セキュリティヘッダー、`/api/status`、route 登録、SPA 配信） |
-| `access.py` | 任意の Cloudflare Access JWT 再検証（RS256、aud、iss、exp）。設定時は全パスで必須 |
+| `admin_client.py` | 管理機能の転送（`/api/admin/*` → 管理 API `/admin/v1/*`）。owner の principal だけ、GET/POST と許可したパス形だけ。上流へ送るのは内部トークンと、転送ごとに署名する短寿命の owner assertion（HS256、`htm`/`htu` 束縛、`jti`）だけで、ブラウザのヘッダー・Cookie・Access JWT はコピーしない。未設定なら無効 |
+| `app.py` | アプリ組み立て（auth guard ミドルウェア、セキュリティヘッダー、`/api/status`（`auth.mode` を含む）、route 登録、SPA 配信） |
+| `access.py` | 任意の Cloudflare Access JWT 再検証（RS256、aud、iss、exp）。外側の任意の追加防御で、アプリの認証ではない。設定時は guard の最初に全パスで必須 |
+| `auth/principal.py` | 共通の `WebPrincipal`（user_id、username、role、method、session_ref）。local／OIDC のどちらでも同じ形 |
+| `auth/store.py` | SQLite auth store（表の作成は冪等、再初期化しない、WAL、ファイル 0600）。online backup |
+| `auth/passwords.py` | Argon2id（argon2-cffi）のハッシュ・照合、ユーザー名の正規化、パスワード方針（12〜256 文字） |
+| `auth/sessions.py` | サーバー側セッション（ID は SHA-256 だけ保存、ログインごとに再発行、絶対・無操作期限、失効）と Cookie `__Host-rl_session` |
+| `auth/ratelimit.py` | ログイン試行制限（ユーザー名ごと・接続元ごと、SQLite に永続、キーは SHA-256） |
+| `auth/oidc.py` | 汎用 OIDC RP（Authlib：認可 URL・PKCE S256・トークン交換、PyJWT：ID トークン検証・nonce・azp）。Discovery は設定した issuer からだけ |
+| `auth/service.py` | ログイン・パスワード変更・モード規則（local／hybrid／sso_only、切替時の失効、sso_only の条件）・SSO 紐付け。HTTP と CLI で共用 |
+| `auth/guard.py` | 全リクエストの検査：allowlist 以外の `/api/*` はセッション必須（401）、`/api/admin/*`・`/api/auth/settings*` は owner（403）、POST は同一 Origin＋`X-RomLogger-CSRF`＋JSON（403/415） |
+| `auth/routes.py` | `/api/auth/*`（config、login、logout、session、password、settings、OIDC start/callback） |
+| `auth/cli.py` | サーバー上の管理 CLI（`create-owner`、`add-user`、`set-password`、`unlock`、`set-mode`、`link-oidc`、`disable-user`、`revoke-sessions`、`status`、`backup` など）。最初の owner 作成と `set-mode local` による復旧の唯一の経路 |
 
-依存の向き：`routes → http, queries → common`。route は SQL を持たず、queries は HTTP を知りません。Server 本体（`product_v1`）は import しません。
+依存の向き：`routes → http, queries → common`、`app → auth`（guard・routes）、`admin_client → auth.principal`。`auth/` は queries・routes を知りません。route は SQL を持たず、queries は HTTP を知りません。Server 本体（`product_v1`）は import しません。
 
 ### 読み取り機能の追加手順
 
@@ -52,20 +70,22 @@ Cloudflare Tunnel ─▶ web コンテナ（1個, 127.0.0.1 のみ bind）
 - **欠測**：値がない観測は点を作りません。`missing_count` は「その項目を宣言したプロファイルの観測なのに値がない件数」です。
 - **GNSS 区間と距離**：run／segment の変化、10 秒超の途切れ、緯度経度の組がない GNSS 観測（速度・高度のみ等。その点は除外）、水平精度 50 m 超（その点は除外）、90 m/s 超の跳びで区間を切り、区間内だけでハバーサイン距離を合計します。地図用の点は区間ごとに最大 3000 点へ間引きます（端点は保持）。
 - **CSV**：long 形式（1 行 = 1 観測値）。CSV 行は SQL 側で整形し（W2-B、旧出力とバイト一致）、サーバー側カーソルで 5000 行ずつストリームします。`Accept-Encoding: gzip` なら gzip で送ります。画面は `GET /api/vehicles/{vid}/export/estimate` で行数・サイズを事前表示し、上限超過時は分割を案内します（計測は [progress/W2-B-export.md](progress/W2-B-export.md)）。事前に件数を数えて上限（既定 100 万行）超は 413。事前件数と出力は同じ受信時刻の上限（事前件数を数えたトランザクションの開始時刻、`received_at <=`）で対象をそろえますが、別トランザクションのため**近似**です（cut 時点で未コミットだった行が後からコミットされた場合や、gap/event の区分判定が cut 以後の観測で変わった場合に、件数・区分がずれうる。厳密なスナップショットは後続 Issue）。行上限は出力中にも強制するので上限超過は起きません。名称・単位の定義は出力と同じトランザクションで読みます。出力中も行上限を強制し、超えたら打ち切って `#EXPORT_INCOMPLETE` 行を書きます。文字列セルは表計算の数式解釈を防ぐため先頭が `= + - @ タブ CR LF | %` なら `'` を付けます。緯度経度は `include_position=true` のときだけ出力します。途中で失敗した場合はファイル末尾に `#EXPORT_INCOMPLETE` 行を書きます（ヘッダー送信後はステータスを変えられないため）。
-- **ログ**：コンテナではアクセスログを無効にしています（クエリに日付や run ID が入るため）。JWT・利用者情報は記録しません。
+- **ログ**：コンテナではアクセスログを無効にしています（クエリに日付や run ID が入るため）。パスワード・セッション Cookie・CSRF トークン・OIDC のコード／トークン・assertion・JWT・メールアドレスは記録しません。認証の事象は auth store の `auth_audit` に、actor を SHA-256 先頭 16 桁にして残します。
 
 ## 3. フロントエンド（`frontend/src/`）
 
 | 場所 | 内容 |
 | --- | --- |
-| `app/` | シェル（`App.vue`：ナビ・車両選択・実測/合成切替・テーマ）、`router.ts`、`features.ts`（機能の登録一覧）、`feature.ts`（`FeatureDef` 型）、`nav.ts`、`vuetify.ts` |
-| `shared/` | 機能をまたぐものだけ：読み取り API クライアントと型（`api.ts`）、管理 API クライアント（`adminClient.ts`）、UI 状態（`store.ts`）、時刻（`time.ts`・`datetime.ts`）、アイコン、ECharts 登録（`charts/`）、共通部品（`components/`：区分チップ、状態表示、run 表、パラメーター表） |
+| `app/` | シェル（`App.vue`：ナビ・車両選択・実測/合成切替・テーマ）、`router.ts`、`guard.ts`（未ログインは `/login`、役割で画面を制限。表示の制御だけで、認可はサーバー）、`UserMenu.vue`・`PasswordDialog.vue`（ログイン中の利用者・役割、パスワード変更、ログアウト）、`features.ts`（機能の登録一覧）、`feature.ts`（`FeatureDef` 型）、`nav.ts`、`vuetify.ts` |
+| `shared/` | 機能をまたぐものだけ：ログイン状態（`auth.ts`、メモリだけに保持し localStorage へ書かない）と認証 API クライアント（`authApi.ts`）、読み取り API クライアントと型（`api.ts`、401 で再ログインへ）、管理 API クライアント（`adminClient.ts`）、UI 状態（`store.ts`）、時刻（`time.ts`・`datetime.ts`）、アイコン、ECharts 登録（`charts/`）、共通部品（`components/`：区分チップ、状態表示、run 表、パラメーター表） |
 | `features/dashboard` | 概況 |
 | `features/logs` | ログカレンダー、run 詳細 |
 | `features/analysis` | 解析（系列グラフ、比較・統計、分布・散布図、データ品質、プリセット。詳細は [analysis.md](analysis.md)） |
 | `features/trips` | 走行履歴（地図、速度グラフ、GNSS 補助） |
 | `features/export` | CSV エクスポート |
 | `features/info` | 情報・設定 |
+| `features/auth` | ログイン画面（`/login`。モードに応じてフォーム／SSO ボタン、初期設定が必要な旨の表示） |
+| `features/access` | アクセス設定（`/settings/access`、owner のみ）。認証モード、OIDC 設定の表示、利用者一覧、SSO 紐付け。Web のログインだけを扱い、MCP の設定とは別 |
 | `features/vehicles`・`features/plans` | 管理機能（W3・W4）。`requiresAdmin: true` |
 
 依存の向き：`features → shared`、`app → features`。機能どうしは import しません（共有が必要になったら `shared/` へ移す）。
@@ -89,4 +109,4 @@ Cloudflare Tunnel ─▶ web コンテナ（1個, 127.0.0.1 のみ bind）
 
 ## 5. 将来の管理機能（W3/W4）との境界
 
-[admin-boundary.md](admin-boundary.md) と [共有契約](../../docs/interfaces/web_w1_w4_shared_contracts.md) を参照。Web から DB へは書き込みません。管理操作は Web backend の `/api/admin/*` から内部の管理 API（`product_v1/admin_api`、専用 DB ロール `romlogger_admin`）へ転送し、認証（Access JWT＋オーナー許可リスト）・業務ルール・監査は Server 側で行います。管理 API が無効・停止中でも閲覧機能はそのまま動きます。
+[admin-boundary.md](admin-boundary.md)、[admin_api_v1](../../docs/interfaces/admin_api_v1.md) §1.2、[web_auth_v1](../../docs/interfaces/web_auth_v1.md) §6 を参照。Web から DB へは書き込みません。管理操作は Web backend の `/api/admin/*` から、owner の principal についてだけ、内部トークンと Web が署名した短寿命の owner assertion を付けて内部の管理 API（`product_v1/admin_api`、専用 DB ロール `romlogger_admin`）へ転送します。assertion の検証・業務ルール・監査は Server 側で行います。管理 API が無効・停止中でも閲覧機能（ログインを含む）はそのまま動きます。

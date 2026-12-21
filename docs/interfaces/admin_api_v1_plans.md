@@ -18,7 +18,7 @@
 
 ## 2. 共通
 
-- 認証：共有契約 §3 の `require_owner`（Access JWT＋オーナー許可リスト＋`X-RomLogger-Admin-Client`）。呼び出し主体は `access:<sub>`、役割は reader/planner/approver/admin、車両は DB の全車両。
+- 認証：`require_owner`（W6-C 以降は [admin_api_v1](admin_api_v1.md) §1.2 の Web 署名 assertion＋`X-RomLogger-Admin-Client`）。呼び出し主体は `web:<user_id>`（W6 以前の記録は `access:<sub>`、どちらも origin `web_admin`）、役割は reader/planner/approver/admin、車両は DB の全車両。
 - 変更系は POST のみ、`Content-Type: application/json` 必須（それ以外は 415）。本文は JSON オブジェクト、64 KiB まで（`Content-Length` と読み込み中の両方で打ち切り、超過は 422 `limit_exceeded`）、**未知のキーは 422**。GET は状態を変えない。全応答 `Cache-Control: no-store`、CORS なし。
 - 識別子はパス・クエリ・本文とも UUID 文字列。不正形式は 422 `invalid_argument`。存在しない計画・車両は 404（他車両との区別をしない）。
 - 作成者・判断者は全文を返さない：`{"origin": "mcp"|"web_admin"|"cli"|"other", "hint": "<sha256 先頭12桁>"}`。

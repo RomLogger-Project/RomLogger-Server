@@ -2,6 +2,7 @@
 // parameters as export.csv) and the advice shown before the download.
 // Kept in the feature (not shared/api.ts) because only this page uses it.
 import { ApiError, type ApiErrorBody } from '@/shared/api'
+import { noteResponse } from '@/shared/auth'
 
 export interface ExportEstimate {
   rows: number; max_rows: number; over_limit: boolean
@@ -27,6 +28,7 @@ export async function fetchEstimate(downloadUrl: string, signal?: AbortSignal): 
   const body = await res.json().catch(() => null)
   if (!res.ok) {
     const err = (body as ApiErrorBody | null)?.error
+    noteResponse(res.status, estimateUrl(downloadUrl), err?.code)
     throw new ApiError(res.status, err?.code ?? 'http_' + res.status, err?.message ?? `エラー (${res.status})`)
   }
   return body as ExportEstimate

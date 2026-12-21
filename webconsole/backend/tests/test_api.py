@@ -3,10 +3,9 @@ import csv
 import io
 
 import pytest
-from fastapi.testclient import TestClient
 
+from authutil import logged_in, make_settings
 from romlogger_web.app import create_app
-from romlogger_web.config import Settings
 from romlogger_web.db import Database
 
 
@@ -220,9 +219,9 @@ def test_export_synthetic_and_date_range(client, va):
 
 
 def test_export_row_limit(pg, va, run_ids):
-    s = Settings(database_url=pg["web_url"], export_max_rows=1000)
+    s = make_settings(pg["web_url"], export_max_rows=1000)
     db = Database(s)
-    with TestClient(create_app(s, db)) as c:
+    with logged_in(create_app(s, db), "viewer") as c:
         r = c.get(f"/api/vehicles/{va}/export.csv", params={"run_id": run_ids["gap"]})
         assert r.status_code == 413 and r.json()["error"]["code"] == "export_too_large"
     db.close()

@@ -1,28 +1,40 @@
-# 管理機能（W3/W4）との境界と提案
+# 管理機能（W3/W4）との境界（W6 2026-12-21 時点）
 
-W1/W2 の Web Console は **表示・参照のみ** です。画面に管理操作のボタンは置いていません（「情報・設定」に方針の説明だけがあります）。
+Web Console は製品 DB を **読むだけ** です。車両・端末・ペアリング・計測計画の管理操作は、Server の管理 API（`product_v1/admin_api`、`/admin/v1/*`）を経由します。契約は [admin_api_v1](../../docs/interfaces/admin_api_v1.md)（認証は §1.2）、[admin_api_v1_plans](../../docs/interfaces/admin_api_v1_plans.md)、Web 側の認証は [web_auth_v1](../../docs/interfaces/web_auth_v1.md)（§6）。
 
 ## 原則
 
-- Web から製品 DB へは書き込みません（DB ロール `romlogger_web` は SELECT のみで、書込権限があれば起動後に停止します）。
-- ペアリングコード発行、端末の登録・失効、計測プロファイル管理、計測計画の承認は、**Server の正式な管理 API** を経由します。Web はそのクライアントになるだけで、業務ルール（承認のハッシュ復唱、期限、監査記録など）は Server 側に置きます。
-- ECU 書込み・車両制御・本番データ削除は対象外です。
+- Web から製品 DB へは書き込みません（DB ロール `romlogger_web` は列単位 SELECT のみ。書込権限があれば全データ API を止めます）。Web に製品 DB の書き込み資格・owner DB URL・Docker socket・Server の CLI を渡しません。
+- 業務ルール（ペアリングコードの期限・単回使用、承認時の内容ハッシュ先頭 12 桁の復唱、監査記録など）は Server 側にだけ置きます。Web はクライアントとして結果を表示するだけです。
+- ECU 書込み・車両制御・実端末への配送・本番データ削除は対象外です。MCP の付与・OAuth 設定は Web から変更しません。
 
-## 現状（Server main d20e085 のコード調査のみ）
+## 経路
 
-| 操作 | 現在の手段 | Web から使える API |
-| --- | --- | --- |
-| ペアリングコード発行・状態・取消 | owner 用 CLI `python -m product_v1.enrollment issue/status/revoke`（Server docs/ops/device_enrollment.md） | なし |
-| 車両・端末の登録（試験用） | owner 用 CLI `python -m product_v1.admin` | なし |
-| 端末の失効 | 調査した範囲では専用 CLI が見当たらない（`v1_devices.revoked_at` を設定する手段は要確認） | なし |
-| 計測計画の承認・却下・取消 | CLI（`product_v1/measurement/cli.py`・`approval.py`、内容ハッシュ先頭 12 桁の復唱） | なし |
-| MCP 権限付与 | owner 用 CLI | なし（対象外） |
+```
+ブラウザ ──（アプリのログイン、Cookie、X-RomLogger-CSRF）──▶ web
+  web: guard がセッション・owner・Origin/CSRF を検査（viewer は 403 forbidden）
+  web ──（X-RomLogger-Admin-Client: 内部トークン ＋ X-RomLogger-Admin-Assertion: 署名 JWT）──▶ admin-api（内部 network のみ）
+  admin-api: 内部トークン・assertion（HS256、iss/aud/sub/role/amr/iat/exp/jti/htm/htu）を検査 → 業務ルール → 監査
+```
 
-## 提案（別 Issue で最小 API を検討）
+- assertion は転送 1 回ごとに Web が署名します（有効 60 秒、`htm`＝メソッド・`htu`＝admin-api のパスに束縛、`jti` は 1 回限り）。鍵 `WEB_ADMIN_ASSERTION_KEY`＝`ROMLOGGER_ADMIN_WEB_ASSERTION_KEY` は内部トークン・MCP・OIDC・セッション用の値と別にします。
+- ブラウザから来た `X-RomLogger-Admin-*`・`Cf-Access-Jwt-Assertion`・Cookie は上流へ転送しません。
+- 監査の actor は `web:<user_id>` の SHA-256（ユーザー名・メール・OIDC の sub は記録しない）。
 
-1. Server に `/admin/v1/*` の管理 API を追加し、**別のホスト名・別の Access アプリケーション**で保護する（Web 本体と同じ Access でも、管理 API 側で JWT の `email` とロールを再確認する）。
-2. 最小の操作：`POST /admin/v1/enrollment-codes`（発行、平文コードは応答 1 回だけ）、`POST /admin/v1/devices/{id}/revoke`、`GET /admin/v1/plans?state=pending`、`POST /admin/v1/plans/{id}/decision`（approve/reject、内容ハッシュ先頭 12 桁の復唱を必須）。
-3. すべての操作を Server 側の監査表に記録し、Web は結果を表示するだけにする。CSRF 対策として JSON 本文＋カスタムヘッダー必須、`SameSite=Strict`。
-4. Web 側は `src/lib/admin.ts`（未作成）にクライアントを分離し、管理 API の URL が設定されていない場合は管理画面を出さない。
+## 脅威モデルの要点
 
-この提案は設計メモであり、今夜は実装していません。Server の変更は別 Issue・別レビューです。
+| 想定 | 結果 |
+| --- | --- |
+| 未ログイン・viewer がブラウザから管理 API を叩く | Web が 401／403。admin-api まで届かない |
+| 内部 network から admin-api へ直接到達（内部トークンだけ持つ） | assertion が無い・偽造・期限切れ・別メソッド/パス・再利用はすべて 401、`role≠owner` は 403 |
+| owner/email/role を名乗るヘッダーを付ける | 読まない。署名した assertion だけが根拠 |
+| Web 自体の侵害 | 鍵と内部トークンを読めるため管理操作も可能（Web が利用者認証を担う構成上の残余リスク）。緩和：Web の最小権限、短い期限、`htm/htu` 束縛、`jti`、監査 |
+| admin-api の停止・未設定 | 管理メニューが消え `/api/admin/*` が使えないだけ。ログインと閲覧は従来どおり（認証は弱めない） |
+
+詳細は [admin_api_v1](../../docs/interfaces/admin_api_v1.md) §1.2 の脅威モデル。Cloudflare Access は Web の外側に任意で追加できますが、admin-api の認証には関与しません。
+
+## 経緯（履歴）
+
+- W1/W2（2026-12-20）は表示のみで、管理 API は「別ホスト名・別 Access アプリで保護する」案を提案していました。
+- W3/W4（2026-12-21）で管理 API を実装し、当初は Cloudflare Access JWT＋オーナーのメール許可リストで認証していました（未公開）。
+- W6（2026-12-21、#140）でアプリ自身のログインを標準にし、管理 API の認証を Web 署名の assertion へ置き換えました。Access 専用構成は互換モードとして残していません（台帳 [progress/WEB_W6.md](progress/WEB_W6.md) D3）。

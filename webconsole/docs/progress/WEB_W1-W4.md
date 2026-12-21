@@ -1,5 +1,7 @@
 # Web Console W1〜W4 台帳（2026-12-21〜、正本）
 
+> **W6（#140）で認証方針を置き換え**：本台帳の「Cloudflare Access 必須・アプリログインなし」は履歴です。現行はアプリ自身のログイン（local 既定、OIDC 任意）と Web 署名の管理 API assertion。[WEB_W6.md](WEB_W6.md) を参照。
+
 W1/W2 夜間作業の履歴は [W1-overnight.md](W1-overnight.md)（PR #127 レビュー対応表を含む）。以降はこの台帳に記録する。
 
 ## 基準

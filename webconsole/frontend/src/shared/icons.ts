@@ -4,6 +4,7 @@ import {
   mdiInformationOutline, mdiThemeLightDark, mdiCarOutline, mdiChevronLeft, mdiChevronRight,
   mdiAlertCircleOutline, mdiCheckCircleOutline, mdiFlaskOutline, mdiDatabaseOutline, mdiRefresh,
   mdiMagnify, mdiClose, mdiMapOutline, mdiOpenInNew, mdiClockOutline, mdiHelpCircleOutline, mdiClipboardCheckOutline,
+  mdiAccountCircleOutline, mdiLogout, mdiLogin, mdiKeyOutline, mdiShieldAccountOutline, mdiLinkVariant, mdiLinkVariantOff,
 } from '@mdi/js'
 
 export const icons = {
@@ -13,5 +14,7 @@ export const icons = {
   ok: mdiCheckCircleOutline, synthetic: mdiFlaskOutline, real: mdiDatabaseOutline, refresh: mdiRefresh,
   search: mdiMagnify, close: mdiClose, map: mdiMapOutline, open: mdiOpenInNew, clock: mdiClockOutline,
   help: mdiHelpCircleOutline, plans: mdiClipboardCheckOutline,
+  account: mdiAccountCircleOutline, logout: mdiLogout, login: mdiLogin, key: mdiKeyOutline,
+  access: mdiShieldAccountOutline, link: mdiLinkVariant, unlink: mdiLinkVariantOff,
 }
 export type IconName = keyof typeof icons

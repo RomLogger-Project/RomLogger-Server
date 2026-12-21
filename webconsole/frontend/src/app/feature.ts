@@ -11,6 +11,13 @@ export interface FeatureDef {
   /** menu entry (omit for features reached only by links) */
   nav?: { to: string; title: string; icon: IconName; order: number; exact?: boolean }
   routes: RouteRecordRaw[]
-  /** management features: shown only when /api/status reports admin === 'ok' */
+  /**
+   * management features: shown only to owners and only when /api/status reports
+   * admin === 'ok'; viewers opening the route are sent to the dashboard
+   */
   requiresAdmin?: boolean
+  /** owner-only features (menu entry and routes); the server enforces the role too */
+  requiresOwner?: boolean
+  /** routes reachable without a login session (the login page only) */
+  public?: boolean
 }

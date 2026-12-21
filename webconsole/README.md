@@ -1,6 +1,6 @@
 # RomLogger Web Console
 
-RomLogger（ECU・GNSS・IMU）の蓄積データを、ブラウザから日付・run 単位で確認・解析・エクスポートする個人用の Web コンソールです。閲覧は **読み取り専用** の DB ロールだけで動き、車両・端末・ペアリング・計測計画の管理（W3/W4）は Server 側の管理 API（`product_v1/admin_api`）を経由します（Web 自身は書き込み権限を持ちません）。AI／MCP とは独立しています。親要件は [RomRaiderServer #126](https://github.com/zawa356/RomRaiderServer/issues/126)、作業指示は Server の `docs/instructions/2026-12-20_W1-W2_web_console_overnight.md` です。
+RomLogger（ECU・GNSS・IMU）の蓄積データを、ブラウザから日付・run 単位で確認・解析・エクスポートする個人用の Web コンソールです。閲覧は **読み取り専用** の DB ロールだけで動き、車両・端末・ペアリング・計測計画の管理（W3/W4）は Server 側の管理 API（`product_v1/admin_api`）を経由します（Web 自身は書き込み権限を持ちません）。AI／MCP とは独立しています。利用には **アプリ自身のログイン** が必要です（W6、既定はユーザー名・パスワード。汎用 OIDC SSO は任意）。親要件は [RomRaiderServer #126](https://github.com/zawa356/RomRaiderServer/issues/126)、作業指示は Server の `docs/instructions/2026-12-20_W1-W2_web_console_overnight.md` です。
 
 > **置き場所**：RomRaiderServer のモノレポ内の独立 Web アプリ `webconsole/` です（2026-12-21 オーナー決定、[統合指示書](../docs/instructions/2026-12-21_WEB_W1-W4_parallel.md)）。独立した Docker イメージ・Compose・DB ロール・CI（`.github/workflows/webconsole-ci.yml`）を持ち、Server 本体の Python パッケージを import しません。経緯は PR #127（移送元）。
 
@@ -17,8 +17,10 @@ RomLogger（ECU・GNSS・IMU）の蓄積データを、ブラウザから日付�
 | 車両・端末（管理） | 車両登録、ペアリングコード発行（1 回だけ表示）、端末一覧・失効、コード履歴（コード値は出さない） |
 | 計測計画（管理） | 草案の確認、内容ハッシュ先頭 12 桁の復唱による承認、却下・取消、模擬端末への配送と適用状態の確認 |
 | 情報・設定 | DB読み取り契約の状態、上限値、テーマ、地図タイルの同意（既定 OFF）、使い方、管理機能の状態 |
+| ログイン | ユーザー名・パスワード（`local`・`hybrid`）、SSO ボタン（`hybrid`・`sso_only`、OIDC 設定時だけ表示）。右上のメニューでログイン中の利用者・役割の確認、パスワード変更、ログアウト |
+| アクセス設定（owner） | 認証モード（local／hybrid／sso_only）の切替、OIDC 設定の表示（秘密は「設定済み」かだけ）、利用者一覧、自分の SSO 紐付けと解除。Web のログインだけを扱い、MCP の設定・付与は変更しない |
 
-管理画面は管理 API が有効で到達できるとき（`/api/status.admin=ok`）だけメニューに出ます。止めても閲覧は続きます。
+役割は `owner`（閲覧＋管理＋アクセス設定）と `viewer`（閲覧と CSV）だけです。管理画面は owner で、かつ管理 API が有効で到達できるとき（`/api/status.admin=ok`）だけメニューに出ます（viewer は API でも 403）。管理 API を止めても閲覧は続きます。
 
 スクリーンショット（合成データのみ）: [docs/screenshots/](docs/screenshots/)
 
@@ -33,7 +35,7 @@ RomLogger（ECU・GNSS・IMU）の蓄積データを、ブラウザから日付�
 
 ## 構成
 
-FastAPI + psycopg（API と静的配信を 1 コンテナ）、Vue 3 + TypeScript + Vite、Vuetify 4、Apache ECharts 6（vue-echarts）、Leaflet 1.9。認証は Cloudflare Access に委任し、アプリ独自のログインはありません。DB は既存 PostgreSQL 16 に専用ロール `romlogger_web` の列単位 SELECT だけで接続します。詳細と機能の追加手順は [docs/architecture.md](docs/architecture.md)、管理の境界は [docs/admin-boundary.md](docs/admin-boundary.md)、DB 契約は [docs/db-read-contract.md](docs/db-read-contract.md)、API は [docs/api.md](docs/api.md)。
+FastAPI + psycopg（API と静的配信を 1 コンテナ）、Vue 3 + TypeScript + Vite、Vuetify 4、Apache ECharts 6（vue-echarts）、Leaflet 1.9。認証はアプリ自身のログイン（[Web 認証 共有契約 v1](../docs/interfaces/web_auth_v1.md)）で、利用者・セッション・SSO 紐付けは Web 専用の SQLite（volume `web-auth`）に保存します。Cloudflare Access などは任意の外側の層です。DB は既存 PostgreSQL 16 に専用ロール `romlogger_web` の列単位 SELECT だけで接続します。詳細と機能の追加手順は [docs/architecture.md](docs/architecture.md)、管理の境界は [docs/admin-boundary.md](docs/admin-boundary.md)、DB 契約は [docs/db-read-contract.md](docs/db-read-contract.md)、API は [docs/api.md](docs/api.md)。
 
 ## 起動（ローカル／Lab）
 
@@ -43,7 +45,8 @@ FastAPI + psycopg（API と静的配信を 1 コンテナ）、Vue 3 + TypeScrip
 cp lab.env.example lab.env          # パスワードを生成して記入（openssl rand -hex 16 など）
 docker compose -f compose.lab.yaml --env-file lab.env up -d --build
 docker compose -f compose.lab.yaml --env-file lab.env run --rm seed
-# → http://127.0.0.1:28091/
+docker compose -f compose.lab.yaml --env-file lab.env exec web python -m romlogger_web.auth.cli create-owner --username lab
+# → http://127.0.0.1:28091/ でログイン（Lab は平文 HTTP の loopback なので WEB_COOKIE_SECURE=false）
 docker compose -f compose.lab.yaml --env-file lab.env down -v   # このプロジェクトだけ削除
 ```
 
@@ -54,20 +57,23 @@ Server＋管理 API＋Web を一式で起動する隔離 Lab（W5 受入）は�
 ```bash
 cp .env.example .env   # WEB_DATABASE_URL を設定
 docker compose up -d --build        # 127.0.0.1:8090 のみで待ち受け
+docker compose exec web python -m romlogger_web.auth.cli create-owner --username <name>   # 最初の owner（パスワードは非表示入力 2 回）
 ```
 
-開発: `backend/` で `pip install -r requirements-dev.txt`、`uvicorn --factory romlogger_web.app:create_app --port 8090`、`frontend/` で `npm ci && npx vite`（/api を 8090 へプロキシ）。運用・停止・設定値は [docs/ops/operations.md](docs/ops/operations.md)、Cloudflare Access の導入例は [docs/ops/cloudflare-access.md](docs/ops/cloudflare-access.md)。
+最初の owner はサーバー上の CLI でだけ作れます（公開の初期設定画面・既定パスワードはありません。owner がいない間はログイン画面に「初期設定が必要」と出るだけでデータは見えません）。利用者の追加・パスワード再設定・ロック解除・OIDC SSO（hybrid／sso_only）・復旧（`set-mode local`）・auth store のバックアップは [docs/ops/operations.md](docs/ops/operations.md) §7。外部から使うときは任意の HTTPS 入口（nginx、Caddy、Cloudflare Tunnel など）を前に置き、`WEB_PUBLIC_ORIGIN` を設定します。
+
+開発: `backend/` で `pip install -r requirements-dev.txt`、`uvicorn --factory romlogger_web.app:create_app --port 8090`、`frontend/` で `npm ci && npx vite`（/api を 8090 へプロキシ）。開発で `uvicorn` を直接使う場合も最初の owner は `python -m romlogger_web.auth.cli create-owner --username <name>`（`WEB_AUTH_DB_PATH` を書ける場所に設定し、平文 HTTP なら `WEB_COOKIE_SECURE=false`）。運用・停止・設定値・認証は [docs/ops/operations.md](docs/ops/operations.md)、HTTPS 入口の例（Cloudflare Tunnel、任意で Access を外側に追加）は [docs/ops/cloudflare-access.md](docs/ops/cloudflare-access.md)。
 
 ## 試験
 
 | 種類 | コマンド | 内容 |
 | --- | --- | --- |
-| API・DB | `WEB_TEST_PG_ADMIN_URL=postgresql://admin:pw@127.0.0.1:5432/postgres python -m pytest -q backend/tests` | 使い捨て DB（`rlweb_test_*`）に Server schema（`contract/server_schema.sql`、0009）と合成データを作り、権限・fail closed・境界条件・CSV を検査（未設定は skip、CI は `WEB_TEST_REQUIRED=1` で失敗扱い） |
+| API・DB | `WEB_TEST_PG_ADMIN_URL=postgresql://admin:pw@127.0.0.1:5432/postgres python -m pytest -q backend/tests` | 使い捨て DB（`rlweb_test_*`）に Server schema（`contract/server_schema.sql`、0009）と合成データを作り、権限・fail closed・境界条件・CSV を検査（未設定は skip、CI は `WEB_TEST_REQUIRED=1` で失敗扱い）。認証（`test_auth_local.py`・`test_auth_oidc.py`・`test_auth_cli.py`、模擬 IdP）は DB なしで動く |
 | フロント | `cd frontend && npm run typecheck && npm test` | 型検査、時刻・プリセット・グラフ設定の単体試験 |
-| E2E | `cd frontend && E2E_BASE_URL=http://127.0.0.1:8091 npx playwright test --trace off` | 日付→run→解析→走行履歴→CSV、解析タブ、車両・端末、計測計画（管理 API はブラウザ内モック）（PC/スマホ）、外部通信なし |
-| 結合（W5） | `python scripts/acceptance/web_w5_flow.py ...`（リポジトリ直下、Lab ランナーが実行） | Web→管理 API→api-v1 の実プロセスでペアリング・失効・計画承認〜模擬配送・CSRF |
+| E2E | `cd frontend && E2E_BASE_URL=http://127.0.0.1:8091 E2E_USERNAME=<owner> E2E_PASSWORD=<pw> npx playwright test --trace off`（owner は CLI で作成、平文 loopback の Web は `WEB_COOKIE_SECURE=false`） | ログイン（実 backend に UI でログイン）、日付→run→解析→走行履歴→CSV、解析タブ、車両・端末、計測計画（管理 API はブラウザ内モック）、ログイン画面・アクセス設定の各モード（`auth.spec.ts`、認証 API はモック）（PC/スマホ）、外部通信なし |
+| 結合（W5/W6） | `python scripts/acceptance/web_w5_flow.py ...`・`web_w6_auth_flow.py ...`（リポジトリ直下、Lab ランナー `web_w5_lab.sh` が実行） | Web→管理 API→api-v1 の実プロセスでペアリング・失効・計画承認〜模擬配送・CSRF、local/hybrid/sso_only・模擬 IdP・assertion 偽造拒否・CLI 復旧 |
 
-結果は台帳 [docs/progress/WEB_W1-W4.md](docs/progress/WEB_W1-W4.md)（W1/W2 の夜間作業は [W1-overnight.md](docs/progress/W1-overnight.md)）。
+結果は台帳 [docs/progress/WEB_W6.md](docs/progress/WEB_W6.md)（認証、W6）、[docs/progress/WEB_W1-W4.md](docs/progress/WEB_W1-W4.md)（W1/W2 の夜間作業は [W1-overnight.md](docs/progress/W1-overnight.md)）。
 
 ## ライセンス・データ
 

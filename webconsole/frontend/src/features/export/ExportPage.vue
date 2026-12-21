@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // CSV export form. The file is downloaded by the browser through a plain link (no fetch),
-// so the same Access cookie is used and large files stream straight to disk.
+// so the same session cookie is used and large files stream straight to disk.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, type DataClass, type Parameter, type RunItem } from '@/shared/api'

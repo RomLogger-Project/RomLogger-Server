@@ -14,7 +14,6 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -22,8 +21,8 @@ sys.path.insert(0, str(ROOT / "backend"))
 
 import synthdb  # noqa: E402
 from romlogger_web.app import create_app  # noqa: E402
-from romlogger_web.config import Settings  # noqa: E402
 from romlogger_web.db import Database  # noqa: E402
+from authutil import logged_in, make_settings  # noqa: E402,F401
 
 ADMIN = os.environ.get("WEB_TEST_PG_ADMIN_URL")
 
@@ -45,16 +44,13 @@ def pg():
     synthdb.drop(ADMIN, name)
 
 
-def make_settings(url: str | None, **kw) -> Settings:
-    return Settings(database_url=url, **kw)
-
-
 @pytest.fixture(scope="session")
 def client(pg):
+    """A viewer logged in through the real /api/auth/login endpoint."""
     s = make_settings(pg["web_url"])
     db = Database(s)
     app = create_app(s, db)
-    with TestClient(app) as c:
+    with logged_in(app, "viewer") as c:
         yield c
     db.close()
 

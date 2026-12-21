@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useDisplay, useTheme } from 'vuetify'
+import { useRoute } from 'vue-router'
 import { navItems } from './nav'
-import { store } from '@/shared/store'
+import UserMenu from './UserMenu.vue'
+import { bootstrap, resetData, store } from '@/shared/store'
+import { auth, isOwner } from '@/shared/auth'
 import { icons } from '@/shared/icons'
 
-const { mdAndUp } = useDisplay()
+const { mdAndUp, smAndUp } = useDisplay()
 const drawer = ref<boolean | null>(null)
 const theme = useTheme()
 watch(() => store.theme, (t) => theme.change(t), { immediate: true })
@@ -13,11 +16,23 @@ function cycleTheme() { store.theme = store.theme === 'light' ? 'dark' : store.t
 const themeLabel = computed(() => ({ light: 'ライト', dark: 'ダーク', system: 'OS設定' })[store.theme])
 const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.display_name, value: v.vehicle_id })))
 const contractBad = computed(() => store.status && !store.status.contract.ok)
-const nav = computed(() => navItems(store.status?.admin === 'ok'))
+const nav = computed(() => navItems({ adminOk: store.status?.admin === 'ok', owner: isOwner.value }))
+const route = useRoute()
+// Data APIs are called only once a login session exists; a user change reloads them.
+watch(() => auth.session?.user.id ?? null, (id, prev) => {
+  if (prev && id !== prev) resetData()
+  if (id) void bootstrap()
+}, { immediate: true })
 </script>
 
 <template>
   <v-app>
+    <!-- login page: no navigation / app bar -->
+    <router-view v-if="route.meta.public" />
+    <div v-else-if="!auth.session" class="d-flex justify-center align-center" style="min-height: 100dvh" data-test="auth-checking">
+      <v-progress-circular indeterminate />
+    </div>
+    <template v-else>
     <v-navigation-drawer v-model="drawer" :permanent="mdAndUp" width="220">
       <div class="pa-4 text-subtitle-1 font-weight-bold">RomLogger<br><span class="text-caption">Web Console</span></div>
       <v-divider />
@@ -31,12 +46,14 @@ const nav = computed(() => navItems(store.status?.admin === 'ok'))
       <v-app-bar-nav-icon v-if="!mdAndUp" aria-label="メニュー" @click="drawer = !drawer" />
       <v-app-bar-title class="text-body-1">{{ $route.meta.title }}</v-app-bar-title>
       <v-select v-model="store.vehicleId" :items="vehicleItems" :prepend-inner-icon="icons.vehicle" label="車両"
-                density="compact" hide-details variant="outlined" class="mx-2" style="max-width: 240px" data-test="vehicle-select" />
+                density="compact" hide-details variant="outlined" class="mx-2" :style="{ maxWidth: smAndUp ? '240px' : '130px' }" data-test="vehicle-select" />
       <v-btn-toggle v-model="store.dataClass" mandatory density="compact" variant="outlined" class="mr-2" data-test="data-class">
         <v-btn value="real" size="small" :prepend-icon="icons.real">実測</v-btn>
         <v-btn value="synthetic" size="small" :prepend-icon="icons.synthetic">合成</v-btn>
       </v-btn-toggle>
-      <v-btn icon variant="text" :title="'テーマ: ' + themeLabel" aria-label="テーマ切替" @click="cycleTheme"><v-icon :icon="icons.theme" /></v-btn>
+      <v-btn v-if="smAndUp" icon variant="text" :title="'テーマ: ' + themeLabel" aria-label="テーマ切替" @click="cycleTheme"><v-icon :icon="icons.theme" /></v-btn>
+      <!-- on phones the theme switch lives in the account menu to keep the bar from overflowing -->
+      <UserMenu :theme-label="smAndUp ? null : themeLabel" @cycle-theme="cycleTheme" />
     </v-app-bar>
 
     <v-main>
@@ -57,6 +74,7 @@ const nav = computed(() => navItems(store.status?.admin === 'ok'))
         </div>
       </v-container>
     </v-main>
+    </template>
   </v-app>
 </template>
 

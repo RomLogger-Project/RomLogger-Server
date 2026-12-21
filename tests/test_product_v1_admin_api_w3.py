@@ -2,8 +2,8 @@
 
 Contract: docs/interfaces/admin_api_v1.md. Runs against DATABASE_URL (owner role, same as
 the other tests/test_product_v1*.py); the restricted romlogger_admin role is exercised in
-tests/acceptance/test_acceptance_w3_admin_role.py. JWTs are really signed with generated
-keys (tests/admin_api_keys.py); there is no bypass.
+tests/acceptance/test_acceptance_w3_admin_role.py. Web assertions are really signed with a
+synthetic key (tests/admin_api_keys.py, W6-C); there is no bypass.
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from admin_api_keys import OWNER, Keys, env_for, headers
+from admin_api_keys import OWNER_SUB, Keys, env_for, headers, install_signer, signed
 from product_v1 import enrollment, store
 from product_v1.admin_api.app import create_app
 from product_v1.api import app as agent_app
@@ -24,7 +24,7 @@ EXCHANGE = "/api/agent/v1/enrollment/exchange"
 
 @pytest.fixture
 def admin(monkeypatch, tmp_path):
-    env_for(monkeypatch, KEYS.write_jwks(tmp_path / "jwks.json"))
+    env_for(monkeypatch)
     monkeypatch.setenv(enrollment.SECRET_ENV, SECRET)
     for name in ("ROMLOGGER_ENROLLMENT_ALLOW_HTTP", "ROMLOGGER_TRUSTED_PROXIES",
                  "ROMLOGGER_ENROLLMENT_SOURCE_LIMIT", "ROMLOGGER_ENROLLMENT_GLOBAL_LIMIT"):
@@ -32,7 +32,7 @@ def admin(monkeypatch, tmp_path):
     store.require_schema()
     enrollment.reset_rate_limit()
     with TestClient(create_app()) as c:
-        yield c
+        yield install_signer(c)
     enrollment.reset_rate_limit()
 
 
@@ -44,7 +44,7 @@ def agent():
 
 
 def h(**kw):
-    return headers(KEYS.token(**kw))
+    return signed(**kw)
 
 
 def post(client, path, body, **kw):
@@ -267,9 +267,10 @@ ROUTES = [
 
 @pytest.mark.parametrize("method,path,body", ROUTES)
 def test_every_route_requires_owner(admin, method, path, body):
-    for hdrs, status in ((headers(None), 401), (headers(KEYS.token(), internal=None), 401),
-                         (headers(Keys(kid="test-kid-1").token()), 401),
-                         (headers(KEYS.token(email="someone@example.invalid")), 403)):
+    for hdrs, status in ((headers(None), 401), (signed(internal=None), 401),
+                         (signed(key="another_web_assertion_key_" + "z" * 32), 401),
+                         (headers(KEYS.token("GET", "/admin/v1/me")), 401),     # htm/htu bound
+                         (signed(role="viewer"), 403)):
         r = admin.request(method, path, json=body, headers=hdrs)
         assert r.status_code == status, (method, path, r.text)
         assert r.headers["cache-control"] == "no-store"
@@ -313,16 +314,14 @@ def test_audit_rows_are_immutable_and_shape_checked(admin):
         with store.connect() as db:
             db.execute("""INSERT INTO v1_admin_audit(subject_sha256,action,target_kind,target_id,result)
                           VALUES (%s,'vehicle.create','vehicle','x','ok code=01234567')""", ("0" * 64,))
-    import uuid
     from product_v1.admin_api import audit
-    sub = str(uuid.uuid5(uuid.NAMESPACE_URL, OWNER))     # Keys.token's default sub
-    assert audit_rows(vid)[0]["subject_sha256"] == audit.subject_sha256("access:" + sub)
+    assert audit_rows(vid)[0]["subject_sha256"] == audit.subject_sha256(OWNER_SUB)
 
 
 def test_audit_module_rejects_unsafe_values():
     from product_v1.admin_api import audit
     from product_v1.principal import Principal
-    p = Principal(subject="access:x", roles=frozenset({"admin"}), vehicle_ids=frozenset())
+    p = Principal(subject="web:x", roles=frozenset({"admin"}), vehicle_ids=frozenset())
     for args in (("Vehicle.create", "vehicle", None, "ok"), ("vehicle.create", "vehicle", "a b", "ok"),
                  ("vehicle.create", "vehicle", None, "ok:extra"), ("vehicle", "vehicle", None, "ok")):
         with pytest.raises(audit.AuditError):
@@ -340,7 +339,7 @@ def test_db_unavailable_is_503_without_details(admin, monkeypatch):
 
 
 def test_refuses_to_start_on_unknown_schema(monkeypatch, tmp_path):
-    env_for(monkeypatch, KEYS.write_jwks(tmp_path / "jwks.json"))
+    env_for(monkeypatch)
     monkeypatch.setattr(store, "SCHEMA_VERSION", "9999_future")
     with pytest.raises(RuntimeError):
         with TestClient(create_app()):

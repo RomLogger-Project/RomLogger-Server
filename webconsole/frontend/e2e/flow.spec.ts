@@ -1,7 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
+import { login } from './login'
 
 const SHOTS = process.env.E2E_SHOTS_DIR // optional: save screenshots of the flow
+
+test.beforeEach(async ({ page }) => { await login(page) })
 
 test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）', async ({ page }, info) => {
   const external: string[] = []

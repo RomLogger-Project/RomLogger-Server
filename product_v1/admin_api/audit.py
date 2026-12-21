@@ -1,8 +1,9 @@
 """Minimal append-only audit for management API changes (shared contract §3, W3/W4).
 
-Stores time, action, target and result plus the SHA-256 of the Access subject. Never
-stores secrets, pairing codes, tokens, JWTs, e-mail addresses or free text; the DB
-CHECK constraints in migration 0009 reject anything outside the allowed shapes.
+Stores time, action, target and result plus the SHA-256 of the principal subject
+(``web:<user_id>`` from the Web assertion). Never stores secrets, pairing codes, tokens,
+JWTs, e-mail addresses or free text; the DB CHECK constraints in migration 0009 reject
+anything outside the allowed shapes.
 
 Usage (W3-A routers, W4-A plans)::
 

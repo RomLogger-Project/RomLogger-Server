@@ -1,11 +1,10 @@
 """Pure unit tests (no database)."""
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi.testclient import TestClient
 
 from romlogger_web import queries as q
+from authutil import logged_in, make_settings
 from romlogger_web.app import create_app, csv_safe, local_day_bounds
-from romlogger_web.config import Settings
 from romlogger_web.contract import REQUIRED_COLUMNS, evaluate
 
 
@@ -50,7 +49,7 @@ def test_local_day_bounds_tokyo():
 
 
 def test_track_breaks_and_distance():
-    s = Settings(database_url=None)
+    s = make_settings(None)
     t0 = datetime(2026, 12, 10, tzinfo=timezone.utc)
     pts = []
     for i in range(10):
@@ -80,8 +79,8 @@ def test_breaks_inserted_between_points():
 
 
 def test_not_configured_fails_closed_but_health_ok():
-    app = create_app(Settings(database_url=None))
-    with TestClient(app) as c:
+    app = create_app(make_settings(None))
+    with logged_in(app, "viewer") as c:
         assert c.get("/api/health").status_code == 200
         r = c.get("/api/vehicles")
         assert r.status_code == 503 and r.json()["error"]["code"] == "not_configured"
@@ -89,8 +88,8 @@ def test_not_configured_fails_closed_but_health_ok():
 
 
 def test_db_down_is_safe_503():
-    app = create_app(Settings(database_url="postgresql://romlogger_web:x@127.0.0.1:1/none"))
-    with TestClient(app) as c:
+    app = create_app(make_settings("postgresql://romlogger_web:x@127.0.0.1:1/none"))
+    with logged_in(app, "viewer") as c:
         r = c.get("/api/vehicles")
         assert r.status_code == 503
         body = r.text
@@ -98,8 +97,8 @@ def test_db_down_is_safe_503():
 
 
 def test_security_headers():
-    app = create_app(Settings(database_url=None))
-    with TestClient(app) as c:
+    app = create_app(make_settings(None))
+    with logged_in(app, "viewer") as c:
         r = c.get("/api/health")
         assert r.headers["cache-control"] == "no-store"
         assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
@@ -117,7 +116,7 @@ def test_bucket_points_break_on_segment_and_gap():
 
 
 def test_stationary_jitter_not_counted():
-    s = Settings(database_url=None)
+    s = make_settings(None)
     t0 = datetime(2026, 12, 10, tzinfo=timezone.utc)
     pts = [{"lat": 35.0 + (0.00002 if i % 2 else 0.0), "lon": 139.0, "speed": 0.1, "acc": 4.0,
             "t": t0 + timedelta(seconds=i), "run_id": "r", "segment_id": "s"} for i in range(600)]
@@ -125,7 +124,7 @@ def test_stationary_jitter_not_counted():
 
 
 def test_track_breaks_at_point_without_coordinates():
-    s = Settings(database_url=None)
+    s = make_settings(None)
     t0 = datetime(2026, 12, 10, tzinfo=timezone.utc)
     pts = [{"lat": 35.0 + i * 0.0001, "lon": 139.0, "speed": 11.0, "acc": 4.0,
             "t": t0 + timedelta(seconds=i), "run_id": "r", "segment_id": "s"} for i in range(5)]
