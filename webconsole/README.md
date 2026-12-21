@@ -2,7 +2,7 @@
 
 RomLogger（ECU・GNSS・IMU）の蓄積データを、ブラウザから日付・run 単位で確認・解析・エクスポートする個人用の **読み取り専用** Web コンソールです。AI／MCP とは独立しています。親要件は [RomRaiderServer #126](https://github.com/zawa356/RomRaiderServer/issues/126)、作業指示は Server の `docs/instructions/2026-12-20_W1-W2_web_console_overnight.md` です。
 
-> **現在の置き場所について**：独立リポジトリ `RomLogger_WebConsole` の作成が権限で拒否されたため、指示書の手順どおり RomRaiderServer の一時ブランチ `experiment/web-console-transfer` の `webconsole-standalone/` に自己完結した形で置いています。このディレクトリだけで build・試験・起動できます。独立リポジトリへの移し方は [docs/transfer.md](docs/transfer.md)。**Server の main にはマージしません。**
+> **置き場所**：RomRaiderServer のモノレポ内の独立 Web アプリ `webconsole/` です（2026-12-21 オーナー決定、[統合指示書](../docs/instructions/2026-12-21_WEB_W1-W4_parallel.md)）。独立した Docker イメージ・Compose・DB ロール・CI（`.github/workflows/webconsole-ci.yml`）を持ち、Server 本体の Python パッケージを import しません。経緯は PR #127（移送元）。
 
 ## 画面
 

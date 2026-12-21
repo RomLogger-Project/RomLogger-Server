@@ -1,13 +1,12 @@
-# TEMPORARY (experiment/web-console-transfer only): CI for webconsole-standalone/.
-# Mirrors webconsole-standalone/.github/workflows/ci.yml. Remove when the code moves
-# to its own repository. Must never be merged into main.
-name: webconsole-transfer
+# Web Console (webconsole/) CI: backend (PG16), frontend (typecheck/test/build), Docker+E2E.
+# Path-filtered; no branch protection requires these checks (verified 2026-12-21).
+name: webconsole-ci
 on:
   push:
-    branches: ['experiment/web-console-transfer']
-    paths: ['webconsole-standalone/**', '.github/workflows/webconsole-transfer.yml']
+    branches: [main, 'sprint/**', 'task/**', 'feat/**']
+    paths: ['webconsole/**', '.github/workflows/webconsole-ci.yml']
   pull_request:
-    paths: ['webconsole-standalone/**', '.github/workflows/webconsole-transfer.yml']
+    paths: ['webconsole/**', '.github/workflows/webconsole-ci.yml']
 permissions:
   contents: read
 jobs:
@@ -24,18 +23,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '3.13' }
-      - run: pip install -r webconsole-standalone/backend/requirements-dev.txt
-      - run: python -m pytest -q webconsole-standalone/backend/tests
+      - run: pip install -r webconsole/backend/requirements-dev.txt
+      - run: python -m pytest -q webconsole/backend/tests
         env:
           WEB_TEST_PG_ADMIN_URL: postgresql://ci_admin:ci_admin_pw@127.0.0.1:5432/postgres
           WEB_TEST_REQUIRED: '1'
   frontend:
     runs-on: ubuntu-latest
-    defaults: { run: { working-directory: webconsole-standalone/frontend } }
+    defaults: { run: { working-directory: webconsole/frontend } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: '22', cache: npm, cache-dependency-path: webconsole-standalone/frontend/package-lock.json }
+        with: { node-version: '22', cache: npm, cache-dependency-path: webconsole/frontend/package-lock.json }
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
@@ -55,13 +54,13 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.13' }
       - uses: actions/setup-node@v4
-        with: { node-version: '22', cache: npm, cache-dependency-path: webconsole-standalone/frontend/package-lock.json }
+        with: { node-version: '22', cache: npm, cache-dependency-path: webconsole/frontend/package-lock.json }
       - name: Docker image
-        run: docker build -t romlogger-web:ci webconsole-standalone
+        run: docker build -t romlogger-web:ci webconsole
       - name: Synthetic DB
         run: |
           pip install 'psycopg[binary]>=3.2,<4'
-          python webconsole-standalone/tools/synthdb.py create --admin-url postgresql://ci_admin:ci_admin_pw@127.0.0.1:5432/postgres \
+          python webconsole/tools/synthdb.py create --admin-url postgresql://ci_admin:ci_admin_pw@127.0.0.1:5432/postgres \
             --db rlweb_e2e --web-password-env WEB_PW
         env: { WEB_PW: ci_web_password_0123456789 }
       - name: Start container (loopback)
@@ -72,13 +71,13 @@ jobs:
           for i in $(seq 1 30); do curl -sf http://127.0.0.1:8091/api/status && break; sleep 1; done
           curl -sf http://127.0.0.1:8091/api/status | grep '"ok":true'
       - name: Playwright
-        working-directory: webconsole-standalone/frontend
+        working-directory: webconsole/frontend
         run: |
           npm ci
           npx playwright install --with-deps chromium
           E2E_BASE_URL=http://127.0.0.1:8091 E2E_SHOTS_DIR=../e2e-shots npx playwright test --trace off
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: e2e-screenshots, path: webconsole-standalone/e2e-shots, if-no-files-found: ignore, retention-days: 7 }
+        with: { name: e2e-screenshots, path: webconsole/e2e-shots, if-no-files-found: ignore, retention-days: 7 }
       - if: failure()
         run: docker logs web

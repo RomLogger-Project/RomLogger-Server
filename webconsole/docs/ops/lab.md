@@ -3,8 +3,8 @@
 外部公開なし・合成データのみ・自作リソースだけを作って消す手順です。他タスクのコンテナ・ボリュームは触らず、`docker system prune` 等の全体削除はしません。
 
 ```bash
-git clone --branch experiment/web-console-transfer https://github.com/zawa356/RomRaiderServer rlweb-lab
-cd rlweb-lab/webconsole-standalone
+git clone --branch sprint/web-console-w1-w4 https://github.com/zawa356/RomRaiderServer rlweb-lab
+cd rlweb-lab/webconsole
 cp lab.env.example lab.env
 sed -i "s/^LAB_ADMIN_PASSWORD=.*/LAB_ADMIN_PASSWORD=$(openssl rand -hex 16)/; s/^LAB_WEB_PASSWORD=.*/LAB_WEB_PASSWORD=$(openssl rand -hex 16)/" lab.env
 docker compose -f compose.lab.yaml --env-file lab.env up -d --build
