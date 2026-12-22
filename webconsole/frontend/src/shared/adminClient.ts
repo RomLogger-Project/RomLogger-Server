@@ -11,13 +11,13 @@ export class AdminError extends Error {
 
 const TIMEOUT_MS = 15_000
 
-async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, timeoutMs = TIMEOUT_MS): Promise<T> {
   if (!/^[a-z0-9-]+(\/[A-Za-z0-9-]+)*(\?[^#]*)?$/.test(path)) throw new AdminError(0, 'bad_path', '不正なパスです')
   const url = `/api/admin/${path}`
   const postH = method === 'POST' ? postHeaders(url, body) : null
   if (method === 'POST' && !postH) { sessionExpired(); throw new AdminError(401, 'unauthenticated', 'ログインが必要です') }
   const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)
+  const timer = setTimeout(() => ctl.abort(), timeoutMs)
   let r: Response
   try {
     r = await fetch(url, {
@@ -42,4 +42,4 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pr
 }
 
 export const adminGet = <T>(path: string) => call<T>('GET', path)
-export const adminPost = <T>(path: string, body?: unknown) => call<T>('POST', path, body)
+export const adminPost = <T>(path: string, body?: unknown, timeoutMs?: number) => call<T>('POST', path, body, timeoutMs)

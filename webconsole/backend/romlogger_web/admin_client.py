@@ -32,6 +32,10 @@ from .config import Settings
 PATH_RE = re.compile(r"^[a-z0-9-]+(/[A-Za-z0-9-]+)*$")
 QUERY_RE = re.compile(r"^[A-Za-z0-9_.,:=&%-]{0,512}$")
 MAX_BODY = 64 * 1024
+# Only the logger definition upload may be larger: 8 MiB as base64 plus the JSON around it
+# (docs/interfaces/logger_definition_delivery_v1.md §4.1).
+MAX_DEFINITION_BODY = 12 * 1024 * 1024
+DEFINITION_RE = re.compile(r"^vehicles/[0-9a-f-]{36}/logger-definition$")
 ASSERTION_ISSUER = "romlogger-web"
 ASSERTION_AUDIENCE = "romlogger-admin-api"
 ASSERTION_TTL_S = 60
@@ -105,7 +109,7 @@ class AdminClient:
             ctype = request.headers.get("content-type", "").split(";")[0].strip().lower()
             if ctype != "application/json":
                 return _json(415, "unsupported_media_type", "Content-Type: application/json が必要です")
-            if len(body) > MAX_BODY:
+            if len(body) > (MAX_DEFINITION_BODY if DEFINITION_RE.match(path) else MAX_BODY):
                 return _json(413, "too_large", "リクエストが大きすぎます")
             try:
                 json.loads(body or b"{}")

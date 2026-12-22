@@ -2,7 +2,7 @@
 // Business rules (expiry, single use, revocation) live in the Server; the UI only
 // mirrors input limits so the user gets an early, specific message.
 import { AdminError } from '@/shared/adminClient'
-import type { CodeState, DeviceState } from './api'
+import type { CodeState, DefinitionState, DeviceState } from './api'
 
 export const DISPLAY_NAME_MAX = 80
 // C0/C1 control characters (incl. tab/newline) and DEL are rejected by the API (422).
@@ -27,6 +27,29 @@ export const CODE_STATE: Record<CodeState, { label: string; color: string; note:
   consumed: { label: '使用済み', color: 'success', note: '端末の登録に使われました' },
   revoked: { label: '取消済み', color: 'grey', note: '取り消されたため使えません' },
   expired: { label: '期限切れ', color: 'warning', note: '有効期限を過ぎたため使えません' },
+}
+
+export const DEFINITION_STATE: Record<DefinitionState, { label: string; color: string }> = {
+  current: { label: '反映済み', color: 'success' },
+  different: { label: '別の定義を使用中', color: 'warning' },
+  unknown: { label: '端末から未報告', color: 'grey' },
+}
+
+export const DEFINITION_MAX_BYTES = 8 * 1024 * 1024
+
+/** Early message for an unusable file; the server makes the real checks. */
+export function checkDefinitionFile(file: { name: string; size: number }): string | null {
+  if (!file.size) return 'ファイルが空です'
+  if (file.size > DEFINITION_MAX_BYTES) return 'ファイルが大きすぎます（上限 8 MiB）'
+  return null
+}
+
+/** The original bytes as base64: no text decoding, so BOM and line ends survive. */
+export function toBase64(bytes: Uint8Array): string {
+  const chunk = 0x8000
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode(...bytes.subarray(i, i + chunk))
+  return btoa(binary)
 }
 
 export const TTL_CHOICES = [

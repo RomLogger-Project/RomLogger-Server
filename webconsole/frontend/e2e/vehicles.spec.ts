@@ -159,6 +159,42 @@ test('コードは期限切れで消去され、取消・状態表示が反映�
   await expect(page.locator('[data-test="codes-table"] tr[data-state="revoked"]').first()).toBeVisible()
 })
 
+test('ロガー定義XML：登録・同一内容・置き換え・取り違え・削除', async ({ page }, info) => {
+  const { mock, seen } = await setup(page)
+  mock.definitionState = 'current'
+  const vid = mock.vehicles[0].vehicle_id
+  await page.goto(`/vehicles/${vid}`)
+  const card = page.locator('[data-test="definition-card"]')
+  const notice = card.locator('[data-test="definition-notice"]')
+  const file = (text: string, name = 'logger_synthetic.xml') => ({ name, mimeType: 'text/xml', buffer: Buffer.from(text) })
+  const pick = (f: ReturnType<typeof file>) => card.locator('[data-test="definition-file"]').setInputFiles(f)
+  await expect(card.locator('[data-test="definition-none"]')).toBeVisible()
+
+  const text = '\ufeff<!DOCTYPE logger [\r\n<!ELEMENT logger ANY>\r\n]>\r\n<logger version="370"/>\r\n'
+  await pick(file(text))
+  await expect(notice).toContainText('登録しました')
+  await expect(card.locator('[data-test="definition-table"]')).toContainText('logger_synthetic.xml')
+  await expect(card.locator('[data-test="definition-device"]')).toHaveCount(1)
+  await expect(card.locator('[data-test="definition-device"]')).toContainText('反映済み')
+  const sent = mock.calls.at(-1)!.body as { content_base64: string }
+  expect(Buffer.from(sent.content_base64, 'base64').equals(Buffer.from(text))).toBe(true)
+  await shot(page, info.project.name, '4-definition')
+
+  await pick(file(text))
+  await expect(notice).toContainText('同じ内容')
+  await pick(file('<roms/>', 'ecu_defs.xml'))
+  await expect(card).toContainText('ロガー定義（<logger>）ではありません')
+  await expect(card.locator('[data-test="definition-table"]')).toContainText('logger_synthetic.xml')
+  await pick(file('<logger version="371"/>', 'next.xml'))
+  await expect(card.locator('[data-test="definition-table"]')).toContainText('next.xml')
+
+  await card.locator('[data-test="definition-remove"]').click()
+  await page.locator('[data-test="definition-remove-submit"]').click()
+  await expect(notice).toContainText('削除しました')
+  await expect(card.locator('[data-test="definition-none"]')).toBeVisible()
+  expect(seen.csrfMissing).toBe(0)
+})
+
 test('ペアリング無効・管理 API エラーの表示', async ({ page }) => {
   const { mock } = await setup(page, { enrollment: false })
   await page.goto('/vehicles')

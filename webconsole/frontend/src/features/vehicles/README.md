@@ -9,6 +9,7 @@
 | `rules.ts` | 表示名の入力規則、状態ラベル、エラーコード→案内文（Vue 非依存、単体試験あり） |
 | `useAdminMe.ts` | `/admin/v1/me`（`features.enrollment` で発行ボタンを無効化） |
 | `pages/` | 車両一覧 `/vehicles`、端末一覧 `/vehicles/devices`、車両詳細 `/vehicles/:vehicleId` |
+| `components/LoggerDefinitionCard.vue` | ロガー定義XMLの登録・置き換え・削除と端末への反映状況（[契約](../../../../../docs/interfaces/logger_definition_delivery_v1.md) §4）。元のバイト列を base64 で送り、文字として読まない |
 | `components/` | 登録・改名、コード発行、端末失効の各ダイアログ、表、`AdminGate`（管理 API が `ok` 以外なら操作を出さない） |
 | `mock/adminMock.ts` | 契約どおりに振る舞うメモリ内の模擬 API（単体試験と Playwright 用。アプリからは import しないので配布物に入らない） |
 
