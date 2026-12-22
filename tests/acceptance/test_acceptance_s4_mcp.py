@@ -187,6 +187,8 @@ def test_s4_final_end_to_end_through_mcp(stack, api, monkeypatch, caplog):
                                         "parameters": [{"parameter_id": "P8", "rate_hz": 10}],
                                         "device_id": str(uuid4())})
     assert (r["accepted"], r["reason"]) == (False, "device_not_permitted")
+    listed = call("list_plannable_parameters", {"vehicle_id": V, "sensor_kind": "ecu"})   # S11: sent over HTTP
+    assert listed["capability_snapshot_id"] and "P8" in {p["parameter_id"] for p in listed["parameters"]}
     r = call("apply_measurement_plan", {"vehicle_id": V, "purpose": "synthetic direct change",
                                         "parameters": [{"parameter_id": "P8"}]})
     assert (r["accepted"], r["state"], r["applied"]) == (True, "queued", False), r

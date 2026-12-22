@@ -315,6 +315,8 @@ def test_reporting_does_not_get_around_authentication_or_scope(env):  # noqa: F8
     refused(post(dev, failure), 401, "UNAUTHORIZED")
     assert (row(r)["status"], reports(r)) == ("received", ["received"])
     # The revoked device's open command does not hold back the newly paired one.
+    # It sends its own capabilities first, as after any registration (S11).
+    other.capabilities([("P8", "verified_readable"), ("P13", "verified_readable")])
     approval.set_device_delivery_mode(env["who"]("admin"), other.device, True)
     assert ask(env)["device_id"] == other.device
 

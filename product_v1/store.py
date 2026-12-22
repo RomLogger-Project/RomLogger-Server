@@ -128,6 +128,26 @@ def register_capability(device: dict, snapshot_id: str, payload: dict):
     return {"status":"registered" if inserted else "already_registered"}
 
 
+def current_capability_snapshot(db, vehicle_id, device_id=None):
+    """Snapshot ID that describes what can be measured now, or None (S11, IF-004).
+
+    A list belongs to the device that reported it. Without ``device_id`` the vehicle's only
+    device permitted to receive plans is meant; with none or several permitted, the newest list
+    of any active device is returned. Revoked devices never count. ``observed_at`` is the device
+    clock: a time ahead of our receipt is treated as the receipt time, so that one report made
+    with a wrong clock cannot hide all later ones."""
+    row = db.execute("""
+        SELECT s.snapshot_id FROM v1_capability_snapshots s
+        JOIN v1_devices d ON d.device_id=s.device_id AND d.revoked_at IS NULL
+        WHERE s.vehicle_id=%(v)s AND s.device_id=COALESCE(%(d)s::uuid, (
+            SELECT min(p.device_id::text)::uuid FROM v1_devices p
+            WHERE p.vehicle_id=%(v)s AND p.revoked_at IS NULL AND p.plan_delivery_mode='simulated'
+            HAVING count(*)=1), s.device_id)
+        ORDER BY LEAST(s.observed_at,s.created_at) DESC, s.created_at DESC, s.snapshot_id LIMIT 1
+    """, {"v": vehicle_id, "d": device_id}).fetchone()
+    return row["snapshot_id"] if row else None
+
+
 def _ensure_run(db, device, run_id):
     db.execute("""INSERT INTO v1_runs(run_id,device_id,vehicle_id) VALUES (%s,%s,%s)
         ON CONFLICT DO NOTHING""", (run_id,device["device_id"],device["vehicle_id"]))
