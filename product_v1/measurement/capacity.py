@@ -6,15 +6,17 @@ and 80 % of the resulting maximum rate. The latency, gap and margin are ASSUMPTI
 vehicle measurements.
 
 The Server does not know how many bytes a parameter needs, so it counts ONE address each:
-the cheapest possible case. A refusal here is therefore also a refusal on the device; an
-accepted plan can still be too slow (multi-byte items), and the device decides that.
+the cheapest case. An accepted plan can still be too slow (multi-byte items), and the
+device decides that. The app prices only the items it can actually read, so with many
+unverified items this check can be the stricter one.
 """
 from math import floor
 
 BYTE_MS = 10 * 1000 / 4800
 LATENCY_MS, GAP_MS, MARGIN = 20.0, 5.0, 0.8
 DEFAULT_ECU_HZ = 5.0           # the app's default when a plan names no ECU rate
-KINDS = ("ecu", "gnss", "imu")
+# Lowest rates the app accepts (ProfileLimits in MeasurementProfileValidator.kt).
+MIN_HZ = {"ecu": 0.1, "gnss": 0.2, "imu": 1.0}
 
 
 def recommended_max_hz(parameters: int) -> float:
@@ -30,13 +32,16 @@ def plan_rates(requested, entries):
     A sensor kind is polled in one cycle, so it has one rate; clients refuse mixed rates.
     An omitted ECU rate takes the plan's other ECU rate, else a default that fits."""
     problems, rates = [], {}
-    for kind in KINDS:
+    for kind, lowest in MIN_HZ.items():
         named = {p["rate_hz"] for p in requested if p["rate_hz"] is not None
                  and entries.get(p["parameter_id"], {}).get("sensor_kind") == kind}
         rates[kind] = named
         if len(named) > 1:
             problems.append({"severity": "error", "code": "MIXED_RATES", "sensor_kind": kind,
                              "rates_hz": sorted(named)})
+        if named and min(named) < lowest:
+            problems.append({"severity": "error", "code": "RATE_TOO_LOW", "sensor_kind": kind,
+                             "min_rate_hz": lowest})
     ecu = [p for p in requested if entries.get(p["parameter_id"], {}).get("sensor_kind") == "ecu"]
     if not ecu or len(rates["ecu"]) > 1:
         return requested, problems

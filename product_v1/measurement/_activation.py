@@ -50,6 +50,9 @@ def activate(db, vid, task_id, plan_id, content_hash, actor, seconds, reason):
         # the device keeps its current configuration until it applies the new one.
         db.execute("UPDATE v1_tasks SET state='completed' WHERE task_id=%s",
                    (previous["task_id"],))
+    # Waiting deliveries of older plans can no longer be claimed; say so.
+    db.execute("""UPDATE v1_command_requests SET status='cancelled',updated_at=now()
+        WHERE vehicle_id=%s AND action=%s AND status='queued'""", (vid, ACTION))
     db.execute("UPDATE v1_tasks SET state='active' WHERE task_id=%s", (task_id,))
     scope_id, now = uuid4(), _now()
     expires = now + timedelta(seconds=seconds)

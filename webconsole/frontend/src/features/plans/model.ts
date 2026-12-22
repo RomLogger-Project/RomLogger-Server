@@ -59,6 +59,7 @@ export function problemText(p: ValidationProblem): string {
     case 'RATE_TOO_HIGH': return `${pid}周期が上限（${p.max_rate_hz} Hz）を超えています`
     case 'TOO_MANY_PARAMETERS': return `${p.sensor_kind ? p.sensor_kind.toUpperCase() + ' の' : '全体の'}項目数 ${p.count} が上限 ${p.max_parameters} を超えています`
     case 'MIXED_RATES': return `${(p.sensor_kind ?? '').toUpperCase()} の周期が混在しています（${(p.rates_hz ?? []).join('、')} Hz）。1つの周期にそろえてください`
+    case 'RATE_TOO_LOW': return `${(p.sensor_kind ?? '').toUpperCase()} の周期が低すぎます。${p.min_rate_hz} Hz 以上にしてください`
     case 'KLINE_CAPACITY': return `ECU ${p.count} 項目を ${p.requested_rate_hz} Hz で読むと K-Line の通信容量を超える見込みです。${p.max_rate_hz} Hz 以下にするか、項目を減らしてください`
     default: return `${pid}${p.code}`
   }

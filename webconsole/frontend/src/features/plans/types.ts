@@ -45,7 +45,7 @@ export interface ValidationProblem {
   severity: 'error' | 'warning'; code: string
   parameter_id?: string; availability?: string; max_rate_hz?: number
   sensor_kind?: string | null; count?: number; max_parameters?: number
-  requested_rate_hz?: number; rates_hz?: number[]
+  requested_rate_hz?: number; min_rate_hz?: number; rates_hz?: number[]
 }
 export interface Validation { ok: boolean; problems: ValidationProblem[] }
 

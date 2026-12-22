@@ -96,7 +96,7 @@ def test_retry_and_concurrent_requests_queue_once(env):  # noqa: F811
 
 @pytest.mark.parametrize("params,hz,code", [
     (["P404"], 2, "UNKNOWN_PARAMETER"), (["P77"], 2, "UNSUPPORTED_PARAMETER"),
-    (["P8"], 11, "RATE_TOO_HIGH"),
+    (["P8"], 11, "RATE_TOO_HIGH"), (["P8"], 0.05, "RATE_TOO_LOW"), (["gnss.speed"], 0.1, "RATE_TOO_LOW"),
     ([f"X{i}" for i in range(8)], 8, "KLINE_CAPACITY"),
     ([f"X{i}" for i in range(21)], 1, "TOO_MANY_PARAMETERS"),
     ([{"parameter_id": "P8", "rate_hz": 2}, {"parameter_id": "P13", "rate_hz": 3}], None, "MIXED_RATES"),
@@ -198,6 +198,24 @@ def test_unknown_result_blocks_until_settled(env):  # noqa: F811
     s = st(env, r)
     assert (s["outcome"], s["commands"][0]["result_reason"]) == ("failed", "synthetic refusal")
     assert ask(env)["state"] == "queued"
+
+
+def test_lost_claim_response_is_reported_as_unresolved_not_as_waiting(env):  # noqa: F811
+    """The device never saw the lease, so it cannot settle it; nothing is replayed or hidden."""
+    r = ask(env)
+    env["dev"].reconcile()
+    env["dev"].claim()
+    sql("UPDATE v1_command_requests SET lease_until=now()-interval '1 second' WHERE command_id=%s", r["command_id"])
+    assert env["dev"].claim()["status"] == "none" and st(env, r)["outcome"] == "unknown"
+    assert ask(env)["reason"] == "device_state_unresolved"
+    approval.resolve_unknown_command(env["who"]("approver"), r["command_id"], "cancelled", "checked", True)
+    assert ask(env)["state"] == "queued"
+
+
+def test_manual_approval_also_closes_a_waiting_change(env):  # noqa: F811
+    r = ask(env)
+    approved_plan(env)
+    assert st(env, r)["outcome"] == "cancelled"
 
 
 def test_expired_request_is_not_delivered_and_can_be_repeated(env):  # noqa: F811

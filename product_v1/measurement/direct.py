@@ -58,6 +58,8 @@ def _suggestions(problems):
             out.append(f"Use {p['max_rate_hz']} Hz or less for the ECU items, or request fewer of them.")
         elif code == "MIXED_RATES":
             out.append(f"Use one rate for all {p['sensor_kind']} items.")
+        elif code == "RATE_TOO_LOW":
+            out.append(f"Use {p['min_rate_hz']} Hz or more for the {p['sensor_kind']} items.")
         elif code == "RATE_TOO_HIGH":
             out.append(f"Use {p['max_rate_hz']} Hz or less for {p['parameter_id']}.")
         elif code == "TOO_MANY_PARAMETERS":
@@ -166,9 +168,6 @@ def request_measurement_change(principal: Principal, vehicle_id, purpose, parame
         scope_id, issued, expires, previous = activate(
             db, vid, task_id, plan_id, content_hash, (DIRECT_ACTOR + principal.subject)[:256],
             expires_in_seconds, DIRECT_REASON)
-        # Waiting deliveries of older plans can no longer be claimed; say so.
-        db.execute("""UPDATE v1_command_requests SET status='cancelled',updated_at=now()
-            WHERE vehicle_id=%s AND action=%s AND status='queued'""", (vid, ACTION))
         command_id = insert_apply_command(db, vid, device, task_id, plan_id, scope_id,
                                           issued, expires)
     return _accepted("queued", plan_id, command_id, device, expires, shown, warnings,

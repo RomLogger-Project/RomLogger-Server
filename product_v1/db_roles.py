@@ -12,8 +12,9 @@ Three kinds of connection, one database:
 * **mcp** (``product-mcp``) — read model + MCP grant lookup + plan draft insert + the direct
   measurement change of M3.1 #154 (record the request, make it current, queue one command,
   cancel a waiting one). Never reads ``v1_devices.token_sha256`` (``COLUMN_SELECT``), cannot
-  permit a device, revoke an approval, change grants or edit a command's content; no DDL,
-  no PoC tables.
+  permit a device, change an approval's expiry or revocation, change grants or edit a
+  command's content; no DDL, no PoC tables. (Its INSERT/status grants are wider than what
+  its code does: only ``measurement.direct`` uses them.)
 * **admin** (optional management API for the Web Console, W3/W4 #129/#128) —
   vehicles (create/rename), pairing-code issue/revoke, device revocation, plan
   draft/approve/reject/revoke/simulated issue, append-only ``v1_admin_audit`` INSERT.

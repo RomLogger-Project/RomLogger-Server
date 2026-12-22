@@ -266,7 +266,7 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch):
     assert [v["vehicle_id"] for v in rm.list_vehicles(who)["vehicles"]] == [a["vehicle_id"]]
     rm.get_vehicle_status(who, vehicle_id=a["vehicle_id"], parameter_ids=["P8"])
 
-    # M3.1 #154: the runtime role really can run the direct change (every branch's SQL).
+    # M3.1 #154: the runtime role really can run the direct change.
     from product_v1 import measurement
     from product_v1.measurement import PlanError, approval
     from product_v1.principal import Principal
