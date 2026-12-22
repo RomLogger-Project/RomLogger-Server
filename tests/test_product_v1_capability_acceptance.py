@@ -191,6 +191,14 @@ def test_a_change_is_checked_against_the_device_that_will_apply_it(world):
     assert world.ask("P8")["accepted"]
 
 
+def test_before_the_owner_permits_a_device_impossible_items_are_still_explained(world):
+    dev = world.pair(permit=False)
+    assert world.ask("P8")["reason"] == "no_permitted_device"     # nothing reported either
+    register(dev)
+    assert codes(world.ask("P77")) == {"UNSUPPORTED_PARAMETER"}
+    assert world.ask("P8")["reason"] == "no_permitted_device"
+
+
 def test_several_permitted_devices_use_their_own_lists(world):
     a, b = world.pair(), world.pair()
     register(a, [("P8", "verified_readable")])

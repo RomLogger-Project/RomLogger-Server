@@ -9,7 +9,7 @@
 - 進んだ時計で送られた1件が、以後の能力情報を隠し続けることがあった。受信時刻より後の `observed_at` は受信時刻とみなす
 
 ### Changed
-- `apply_measurement_plan`：対象端末を決められないときは項目の検証より先に断る。能力情報が未登録なら `suggestions` で知らせる
+- `apply_measurement_plan`：指定端末が対象外、または許可端末が複数で決められないときは項目の検証より先に断る。能力情報が未登録なら `suggestions` で知らせる
 
 ### Compatibility
 - migration なし（0010 のまま）。API・JSON・エラーコードは不変。OpenAPI に既存の長さ・件数の上限を明記。契約は [capability_snapshot_v1](../docs/interfaces/capability_snapshot_v1.md)

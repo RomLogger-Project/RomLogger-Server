@@ -116,11 +116,11 @@ def request_measurement_change(principal: Principal, vehicle_id, purpose, parame
     with _connect() as db:
         db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE", (vid,))
         _vehicle_exists(db, vid)
-        # The device comes first: what can be measured is a property of the device that applies it.
+        # What can be measured is a property of the device that applies the change.
         device, refusal = _choose_device(db, vid, wanted)
-        if refusal:
-            return refusal
         snapshot_id, entries = _catalog(db, vid, device)
+        if refusal and (snapshot_id is None or refusal["reason"] != "no_permitted_device"):
+            return refusal     # no list to check against, or possibly another device's
         requested, extra = capacity.plan_rates(requested, entries)
         resolved, problems = validate_parameters(requested, entries)
         problems += extra
@@ -130,6 +130,8 @@ def request_measurement_change(principal: Principal, vehicle_id, purpose, parame
         if any(os.environ.get(f) != "true"
                for f in ("ROMLOGGER_ENABLE_COMMAND_CLAIM", delivery.ENV_FLAG)):
             return _refused("delivery_disabled")
+        if refusal:
+            return refusal
         if pending_safety_commands(db, vid):
             return _refused("safety_command_pending")
         commands = db.execute("""
