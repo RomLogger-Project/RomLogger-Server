@@ -102,7 +102,7 @@ Android との結合（Android 側の clone で実行。Server は上記を含�
 ```bash
 LIVE_SERVER_REPO=<RomRaiderServer の clone> LIVE_SIMULATED_PLAN_DELIVERY=1 \
   bash docs/testing/scripts/live-server-up.sh <Server の SHA>
-source <state>/env.sh
+source <state>/env.sh; export ROMLOGGER_LIVE_CONTRACT=m3
 ./gradlew :core:test --tests '*e2e.Live*'
 bash docs/testing/scripts/live-server-down.sh <state>
 ```
