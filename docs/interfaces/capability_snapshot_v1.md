@@ -107,7 +107,7 @@ source <state>/env.sh; export ROMLOGGER_LIVE_CONTRACT=m3
 bash docs/testing/scripts/live-server-down.sh <state>
 ```
 
-合格条件：試験コードの `LiveAdmin.putCapabilities` を使わず、**アプリ本体の送信**で登録した一覧だけを使い、新規登録 → 一覧に出る → 要求 → 適用 → 全項目の観測（合成なので `observed_synthetic`）まで通ること。
+`LiveCapabilitySyncE2ETest` は、試験コードからは一覧を登録せず、アプリ本体の `CapabilitySync` が送った一覧だけで、一覧に出る → 要求 → 適用 → 全項目の観測（合成なので `observed_synthetic`）まで通ることを確かめる。2026-12-22、Server `b1c781a` と Android `047db36`（`sprint/s11-android-capability`）で PASS。
 
 ## 6. 制限
 
