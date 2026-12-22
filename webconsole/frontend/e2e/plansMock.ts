@@ -101,6 +101,21 @@ export function installPlansMock(page: Page, vehicle: { id: string; name: string
       plans.set(p.plan_revision_id, p)
       return route.fulfill(json(201, { plan_revision_id: p.plan_revision_id, state: 'draft', content_hash: p.content_hash, validation: p.validation, approval: { required: true, state: 'pending' }, audit_recorded: true }))
     }
+    if (req.method() === 'POST' && path === 'plans/apply') {
+      const rates = [...new Set(body.parameters.map((x: any) => x.rate_hz))]
+      if (rates.length > 1) return route.fulfill(json(200, { accepted: false, state: 'refused', reason: 'validation_failed', message: 'x', problems: [{ severity: 'error', code: 'MIXED_RATES', sensor_kind: 'ecu', rates_hz: rates }], audit_recorded: true }))
+      const exp = iso(Date.now() + 900e3); const scope = '00000000-0000-4000-8000-0000000000e2'
+      const by = { origin: 'web_admin', hint: 'aaaaaaaaaaaa' }
+      const p = base(IDS.newDraft, 'd'.repeat(64), {
+        state: 'approved', purpose: body.purpose, created_by: by, created_at: iso(Date.now()), available_actions: ['issue', 'revoke'],
+        approval: { state: 'approved', approval_scope_id: scope, expires_at: exp, basis: 'direct_request' },
+        parameters: body.parameters.map((x: any) => ({ ...CATALOG.find((c) => c.parameter_id === x.parameter_id), rate_hz: x.rate_hz })),
+        history: [{ decision: 'approved', decided_at: iso(Date.now()), decided_by: { ...by, automatic: true }, reason: 'x', approval_expires_at: exp }],
+        commands: [{ command_id: '00000000-0000-4000-8000-0000000000c2', device_id: IDS.device, status: 'queued', updated_at: iso(Date.now()), expires_at: exp, stages: { accepted: 'approved', delivery: 'pending', application: 'not_started', quality: { state: 'not_applicable' } } }],
+      })
+      plans.set(p.plan_revision_id, p)
+      return route.fulfill(json(200, { accepted: true, state: 'queued', plan_revision_id: p.plan_revision_id, expires_at: exp, audit_recorded: true }))
+    }
     m = path.match(/^plans\/([^/]+)(?:\/(approve|reject|revoke|issue))?$/)
     const p = m ? plans.get(m[1]) : undefined
     if (!m || !p) return route.fulfill(err(404, 'not_found', 'Plan not found'))

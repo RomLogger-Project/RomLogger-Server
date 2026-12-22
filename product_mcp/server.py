@@ -50,11 +50,14 @@ SAFE_MESSAGES = {
 SAFE_DETAIL_KEYS = {"field", "max", "min", "limit", "supported"}
 
 INSTRUCTIONS = (
-    "RomLogger vehicle telemetry (read-only plus measurement-plan drafts). "
+    "RomLogger vehicle telemetry (reading, plus changing which items are measured). "
     "Values carry unit, captured_at/received_at, freshness and synthetic flags; "
     "missing values are null with missing_reason and are never filled in. "
     "Different parameters' latest values may come from different observations (see record_id). "
-    "Plan drafts are NOT applied to the vehicle; approval happens outside MCP."
+    "To change what is measured, call apply_measurement_plan once with the wanted items; no separate "
+    "approval is needed. It only queues the change: the device fetches and applies it later, so report "
+    "success only from get_plan_status (outcome). It never writes to the ECU. "
+    "submit_plan_draft only saves a draft and changes nothing."
 )
 
 
@@ -269,16 +272,43 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
             base_plan_revision_id: str | None = None,
             expires_in_seconds: Annotated[int, Field(ge=60, le=30 * 86400)] = 86400,
         ) -> dict:
-            """Save a measurement plan DRAFT for later human approval. It is not approved, sent or
-            applied to the vehicle by this call."""
+            """Save a measurement plan DRAFT for later review. It is not approved, sent or applied to
+            the vehicle by this call. To change the measurement now, use apply_measurement_plan."""
             return await _call("submit_plan_draft", "planner", plan.create_plan_draft, vehicle_id,
                                purpose=purpose, parameters=[p.model_dump() for p in parameters],
                                base_plan_revision_id=base_plan_revision_id,
                                expires_in_seconds=expires_in_seconds)
 
+        @mcp.tool(auth=require_scopes(SCOPE_READ, SCOPE_PLAN),
+                  annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                                              idempotentHint=False, openWorldHint=False))
+        async def apply_measurement_plan(
+            vehicle_id: str,
+            purpose: Annotated[str, Field(min_length=1, max_length=500, description="what the user wants to find out")],
+            parameters: Annotated[list[PlanParameter], Field(
+                min_length=1, max_length=50,
+                description="the COMPLETE new set of items (it replaces the current one). Omit rate_hz unless "
+                            "the user asked for a rate; all items of one sensor kind share one rate")],
+            device_id: Annotated[str | None, Field(description="only when several devices are permitted")] = None,
+            expires_in_seconds: Annotated[int, Field(
+                ge=60, le=3600, description="how long the device may still fetch this change")] = 900,
+        ) -> dict:
+            """Change what the vehicle's logger measures: checks that the items and rates are possible,
+            then queues the change for the permitted device in this one call (no approval step).
+            REPLACES the current set of measured items; recorded data is kept. Reading only: nothing is
+            written to the ECU. Item ids come from list_plannable_parameters. accepted=true means waiting
+            for the device, not applied: follow it with get_plan_status. accepted=false means nothing was
+            changed; see reason, problems and suggestions."""
+            return await _call("apply_measurement_plan", "planner", plan.request_measurement_change, vehicle_id,
+                               purpose=purpose, parameters=[p.model_dump() for p in parameters],
+                               device_id=device_id, expires_in_seconds=expires_in_seconds)
+
         @mcp.tool(auth=read_auth, annotations=READ_ONLY)
         async def get_plan_status(vehicle_id: str, plan_revision_id: str) -> dict:
-            """Approval and delivery state of a plan revision (accepted != applied on the vehicle)."""
+            """Result of a requested change. 'outcome' is the summary: waiting_for_device,
+            fetched_by_device, applying, applied_not_observed, observed (the Server received every
+            planned item afterwards), observed_synthetic (test data), failed, rejected, expired,
+            cancelled or unknown. 'state' only says whether the plan may still be delivered."""
             return await _call("get_plan_status", "reader", plan.get_plan_status, vehicle_id,
                                plan_revision_id=plan_revision_id)
 

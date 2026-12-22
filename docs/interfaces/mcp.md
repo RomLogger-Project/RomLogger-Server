@@ -29,6 +29,8 @@
 
 ## 3. ツールカテゴリと初期ツール名案
 
+> **2026-12-22 改訂（#154、ADR-033）**：計画ごとの承認と包括承認は通常の利用に要らない。Server は認証・車両の権限・端末の遠隔変更許可・技術検証を確かめ、1回の要求で配送まで登録する。以下の「包括承認」「承認範囲」は当初設計の記録で、この条件に読み替える。車載側の最終判断と安全条件は変わらない。
+
 名前は**MCPツールとして固定する設計案**。一部フィールドの詳細JSON Schemaは実装前にスキーマファイルへ起こし、同じ変更で本文を更新する。
 
 | ツール名 | 種別・必要権限 | 入力の中心 | 出力の中心 |
@@ -228,7 +230,7 @@ sequenceDiagram
 
 ## 9. 製品実装（S3-B, 2026-12-20）
 
-`product_mcp/`（別プロセス）が第1段階の参照系6ツール（`list_drive_sessions`・`list_events` を除く）と、計画draftの `list_plannable_parameters` / `submit_plan_draft` / `get_plan_status`、自己確認用 `get_my_access` を公開する。引数・結果は[共有契約 v0.2](server_s2_s4_shared_contracts.md) §3/§4 に従う。認証は OAuth（FastMCP プロキシ＋Entra ID）、認可はサーバー付与表（`0007_mcp_authz`）。`query_telemetry` の `where`/`anchor` は本版では `unsupported`。運用は [docs/ops/product_mcp.md](../ops/product_mcp.md)。ChatGPT実接続・Live は未検証（本書§8の外部検証依存は継続）。
+`product_mcp/`（別プロセス）が第1段階の参照系6ツール（`list_drive_sessions`・`list_events` を除く）と、計画draftの `list_plannable_parameters` / `submit_plan_draft` / `get_plan_status`、自己確認用 `get_my_access` を公開する。2026-12-22 #154 から、検証と配送登録を1回で行う `apply_measurement_plan` も公開する（[詳細](measurement_plan_v1.md)）。引数・結果は[共有契約 v0.2](server_s2_s4_shared_contracts.md) §3/§4 に従う。認証は OAuth（FastMCP プロキシ＋Entra ID）、認可はサーバー付与表（`0007_mcp_authz`）。`query_telemetry` の `where`/`anchor` は本版では `unsupported`。運用は [docs/ops/product_mcp.md](../ops/product_mcp.md)。ChatGPT実接続・Live は未検証（本書§8の外部検証依存は継続）。
 
 ## 改訂履歴
 
@@ -236,3 +238,4 @@ sequenceDiagram
 | --- | --- | --- |
 | 2026-10-12 | 0.1.0 | MCPツール一覧、SQL同等の列行・複合条件検索、認可境界、ライブ制約を初稿として規定 |\n| 2026-10-12 | 1.0.0 | 詳細設計、3値条件検索、機械可読な検索スキーマ、OAuth候補を整理 |
 | 2026-12-20 | 1.1.0 | §9 製品実装（S3-B）の公開範囲・認証方式を追記 |
+| 2026-12-22 | 1.2.0 | 直接の計測変更 `apply_measurement_plan` を追加（#154）。設計案の `request_plan_application`／`approval_scope_id` は採用しない |

@@ -11,9 +11,9 @@
 #   (any reverse proxy, run separately) forwards HTTPS to 127.0.0.1:18083 / :18090.
 # * db-setup runs once per `up`: migrations as the owner, then the least-privilege
 #   runtime roles (product_v1.db_roles). api-v1 and product-mcp never get the owner URL.
-# * Approved plan delivery is off unless ROMLOGGER_PLAN_DELIVERY=true is in
-#   .env.production (docs/ops/plan_delivery.md); even then only permitted devices get an
-#   approved, issued plan. Container logs rotate via the json-file driver options below.
+# * Measurement-plan delivery is off unless ROMLOGGER_PLAN_DELIVERY=true is in
+#   .env.production (docs/ops/plan_delivery.md); even then only devices the owner
+#   permitted get a validated plan (read items and rates only). Container logs rotate via the json-file driver options below.
 # Passwords must be URL-safe ([A-Za-z0-9_-]) because they are embedded in DB URLs.
 # ROMLOGGER_TARGET_DB (shell variable, default romlogger) points only the owner-side
 # one-shots (db-setup / ops / mcp-admin) at another database of the same server, e.g. a
@@ -100,6 +100,9 @@ services:
       dockerfile: Dockerfile.product-mcp
     environment:
       DATABASE_URL: postgresql://romlogger_mcp:${ROMLOGGER_MCP_DB_PASSWORD:?}@db:5432/romlogger
+      # Same switch as api-v1: a change is only accepted while it can be delivered (#154).
+      ROMLOGGER_ENABLE_COMMAND_CLAIM: ${ROMLOGGER_PLAN_DELIVERY:-false}
+      ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY: ${ROMLOGGER_PLAN_DELIVERY:-false}
       MCP_AUTH_PROVIDER: entra
       MCP_BACKEND: product
       MCP_GRANTS: db

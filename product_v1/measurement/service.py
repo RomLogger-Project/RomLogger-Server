@@ -3,10 +3,9 @@
 Contract: docs/interfaces/server_s2_s4_shared_contracts.md §4 and
 docs/interfaces/measurement_plan_v1.md. psycopg only (no MCP/FastAPI imports).
 
-These three functions are the ONLY ones the product MCP may call. They never
-approve, never issue a command and never contact a device. A draft created by
-an AI/MCP planner stays a draft until a human approves it through the
-management CLI (``product_v1.measurement.approval``).
+The functions here never make a plan deliverable: a draft stays a draft until someone
+approves it (``.approval``). The one function that validates AND queues a change in a
+single request is ``.direct.request_measurement_change`` (M3.1 #154).
 """
 from datetime import datetime, timedelta, timezone
 from math import isfinite
@@ -211,6 +210,40 @@ def validate_parameters(requested, entries):
     return resolved, problems
 
 
+def store_revision(db, vid, subject, purpose, snapshot_id, resolved, problems, expires_in_seconds,
+                   base=None, task_id=None, revision_number=1):
+    """Insert one immutable plan revision (state draft) in the caller's transaction."""
+    if task_id is None:
+        task_id = uuid4()
+        db.execute("INSERT INTO v1_tasks(task_id,vehicle_id,state) VALUES (%s,%s,'draft')",
+                   (task_id, vid))
+    plan_id = uuid4()
+    payload = {
+        "schema": PAYLOAD_SCHEMA,
+        "plan_revision_id": str(plan_id), "task_id": str(task_id),
+        "vehicle_id": str(vid), "revision_number": revision_number,
+        "base_plan_revision_id": str(base) if base else None,
+        "capability_snapshot_id": str(snapshot_id) if snapshot_id else None,
+        "purpose": purpose,
+        "parameters": [{k: p[k] for k in ("parameter_id", "name", "unit",
+                                          "sensor_kind", "rate_hz")}
+                       for p in resolved],
+    }
+    content_hash = store.digest(payload)
+    validation = {"ok": not any(p["severity"] == "error" for p in problems),
+                  "problems": problems}
+    db.execute("""INSERT INTO v1_plan_revisions
+        (plan_revision_id,task_id,revision_number,plan_payload) VALUES (%s,%s,%s,%s)""",
+               (plan_id, task_id, revision_number, Jsonb(payload)))
+    db.execute("""INSERT INTO v1_measurement_plans
+        (plan_revision_id,task_id,vehicle_id,base_plan_revision_id,capability_snapshot_id,
+         created_by,purpose,content_hash,validation,validation_ok,draft_expires_at)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now()+make_interval(secs=>%s))""",
+               (plan_id, task_id, vid, base, snapshot_id, subject[:256], purpose,
+                content_hash, Jsonb(validation), validation["ok"], expires_in_seconds))
+    return task_id, plan_id, content_hash, validation
+
+
 def create_plan_draft(principal: Principal, vehicle_id, purpose, parameters,
                       base_plan_revision_id=None, expires_in_seconds=None) -> dict:
     """Store an immutable plan revision as a DRAFT. Never approves or delivers."""
@@ -248,34 +281,9 @@ def create_plan_draft(principal: Principal, vehicle_id, purpose, parameters,
             # separate task, so an unapproved draft never supersedes the current plan.
         snapshot_id, entries = _catalog(db, vid)
         resolved, problems = validate_parameters(requested, entries)
-        ok = not any(p["severity"] == "error" for p in problems)
-        if task_id is None:
-            task_id = uuid4()
-            db.execute("INSERT INTO v1_tasks(task_id,vehicle_id,state) VALUES (%s,%s,'draft')",
-                       (task_id, vid))
-        plan_id = uuid4()
-        payload = {
-            "schema": PAYLOAD_SCHEMA,
-            "plan_revision_id": str(plan_id), "task_id": str(task_id),
-            "vehicle_id": str(vid), "revision_number": revision_number,
-            "base_plan_revision_id": str(base) if base else None,
-            "capability_snapshot_id": str(snapshot_id) if snapshot_id else None,
-            "purpose": text,
-            "parameters": [{k: p[k] for k in ("parameter_id", "name", "unit",
-                                              "sensor_kind", "rate_hz")}
-                           for p in resolved],
-        }
-        content_hash = store.digest(payload)
-        validation = {"ok": ok, "problems": problems}
-        db.execute("""INSERT INTO v1_plan_revisions
-            (plan_revision_id,task_id,revision_number,plan_payload) VALUES (%s,%s,%s,%s)""",
-                   (plan_id, task_id, revision_number, Jsonb(payload)))
-        db.execute("""INSERT INTO v1_measurement_plans
-            (plan_revision_id,task_id,vehicle_id,base_plan_revision_id,capability_snapshot_id,
-             created_by,purpose,content_hash,validation,validation_ok,draft_expires_at)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,now()+make_interval(secs=>%s))""",
-                   (plan_id, task_id, vid, base, snapshot_id, principal.subject[:256], text,
-                    content_hash, Jsonb(validation), ok, expires_in_seconds))
+        task_id, plan_id, content_hash, validation = store_revision(
+            db, vid, principal.subject, text, snapshot_id, resolved, problems,
+            expires_in_seconds, base, task_id, revision_number)
     return {"task_id": str(task_id), "plan_revision_id": str(plan_id),
             "revision_number": revision_number, "state": "draft",
             "content_hash": content_hash, "validation": validation,
@@ -301,7 +309,7 @@ def load_plan(db, plan_id, vid=None):
 
 def decisions(db, plan_id):
     rows = db.execute("""
-        SELECT d.decision, d.approval_scope_id, d.decided_at, d.content_hash,
+        SELECT d.decision, d.approval_scope_id, d.decided_at, d.decided_by, d.content_hash,
                a.starts_at, a.expires_at, a.revoked_at
         FROM v1_plan_decisions d
         LEFT JOIN v1_approval_scopes a ON a.approval_scope_id=d.approval_scope_id
@@ -457,6 +465,32 @@ def _quality(db, command, plan_payload):
             "time_basis": "device_clock_after_applied_report"}
 
 
+# Prefix of approved_by/decided_by for a change accepted by technical validation alone.
+# The rest is the authenticated requester; no human reviewed or confirmed the plan.
+DIRECT_ACTOR = "direct:"
+
+
+def approval_basis(approved) -> str | None:
+    if not approved:
+        return None
+    return "direct_request" if approved["decided_by"].startswith(DIRECT_ACTOR) else "manual"
+
+
+def outcome(commands) -> str | None:
+    """One-word result of the newest delivery. ``state`` only says whether the plan may
+    still be delivered (it becomes ``expired`` even after a successful application)."""
+    if not commands:
+        return None
+    last = commands[-1]
+    if last["status"] in ("applied_unverified", "verified"):
+        q = last["stages"]["quality"]
+        if q["state"] == "observed":
+            return "observed_synthetic" if q.get("synthetic") else "observed"
+        return "applied_not_observed"
+    return {"queued": "waiting_for_device", "leased": "fetched_by_device",
+            "received": "applying"}.get(last["status"], last["status"])
+
+
 def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
     vid = _require(principal, "reader", vehicle_id)
     pid = _uuid(plan_revision_id, "plan_revision_id")
@@ -474,6 +508,10 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
                    (c.lease_until IS NOT NULL OR EXISTS (
                       SELECT 1 FROM v1_command_reports cr WHERE cr.command_id=c.command_id
                    )) AS delivered_evidence,
+                   (SELECT cr.payload->>'result_reason' FROM v1_command_reports cr
+                    WHERE cr.command_id=c.command_id AND cr.state=c.status
+                      AND c.status IN ('failed','rejected')
+                    ORDER BY cr.received_at DESC, cr.report_id LIMIT 1) AS result_reason,
                    rs.resolved_status, rs.resolved_at, rs.previous_status
             FROM v1_command_requests c
             LEFT JOIN v1_command_resolutions rs ON rs.command_id=c.command_id
@@ -491,6 +529,8 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
                                        "previous_status": c["previous_status"],
                                        "resolved_status": c["resolved_status"],
                                        "resolved_at": c["resolved_at"].isoformat()}
+            if c["result_reason"]:
+                extra["result_reason"] = c["result_reason"]   # the device's own words
             commands.append({
                 "command_id": str(c["command_id"]), "device_id": str(c["device_id"]),
                 "status": c["status"], "updated_at": c["updated_at"].isoformat(),
@@ -513,7 +553,9 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
             "state": approval_state,
             "approval_scope_id": (str(approved["approval_scope_id"]) if approved else None),
             "expires_at": (approved["expires_at"].isoformat() if approved else None),
+            "basis": approval_basis(approved),
         },
+        "outcome": outcome(commands),
         "parameters": row["plan_payload"]["parameters"],
         "commands": commands,
     }

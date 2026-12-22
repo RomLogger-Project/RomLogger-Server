@@ -44,8 +44,11 @@ async function shot(page: Page, project: string, name: string) {
 test('車両登録 → コード発行（1回だけ表示）→ 模擬端末の交換 → 端末失効', async ({ page }, info) => {
   const { mock, seen, consoleText } = await setup(page)
   await page.goto('/')
-  if (info.project.name === 'mobile') await page.getByLabel('メニュー').click()
-  await page.locator('[data-test="nav-vehicle"]').click()
+  // the start page rewrites its own query once loaded, which closes a drawer opened before that
+  await expect(async () => {
+    if (info.project.name === 'mobile') await page.getByLabel('メニュー').click({ timeout: 2000 })
+    await page.locator('[data-test="nav-vehicle"]').click({ timeout: 2000 })
+  }).toPass()
   await expect(page).toHaveURL(/\/vehicles$/)
   await expect(page.locator('[data-test="vehicles-table"]')).toContainText('合成テスト車両A（架空）')
   await expect(page.locator('[data-test="admin-subject"]')).toContainText('3f2a9c0d1b7e')

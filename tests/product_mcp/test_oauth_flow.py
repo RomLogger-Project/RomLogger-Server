@@ -70,7 +70,9 @@ def test_tools_list_and_read_tools(srv, alice):
     r = rpc(srv, at, INIT)
     assert r.status_code == 200 and r.json()["result"]["serverInfo"]["name"] == "romlogger-product"
     tools = {t["name"]: t for t in rpc(srv, at, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]}
-    assert set(tools) == READ_TOOLS | {"submit_plan_draft"}
+    assert set(tools) == READ_TOOLS | {"submit_plan_draft", "apply_measurement_plan"}
+    a = tools["apply_measurement_plan"]["annotations"]
+    assert a["readOnlyHint"] is False and a["destructiveHint"] is True   # declared as a change
     assert all(tools[n]["annotations"]["readOnlyHint"] for n in READ_TOOLS)
     me = tool_result(call(srv, at, "get_my_access"))
     assert me["roles"] == ["planner", "reader"] and me["vehicle_count"] == 1 and me["granted"]
@@ -125,6 +127,9 @@ def test_vehicle_scope_and_roles(srv, idp, alice):
     assert [v["vehicle_id"] for v in tool_result(call(srv, bob, "list_vehicles"))["vehicles"]] == [V2]
     # reader without planner role cannot submit a draft even with the scope
     r = tool_result(call(srv, bob, "submit_plan_draft", {
+        "vehicle_id": V2, "purpose": "x", "parameters": [{"parameter_id": "P8"}]}))
+    assert r["tool_error"]["code"] == "forbidden"
+    r = tool_result(call(srv, bob, "apply_measurement_plan", {
         "vehicle_id": V2, "purpose": "x", "parameters": [{"parameter_id": "P8"}]}))
     assert r["tool_error"]["code"] == "forbidden"
     for tok in (mallory, stranger, admin):  # no grants / unknown subject / CLI-only roles -> fail closed
@@ -182,7 +187,7 @@ def test_tool_scope_without_plan_scope(srv):
     at = flow["token"]["access_token"]
     assert tool_result(call(srv, at, "list_vehicles"))["vehicles"]
     names = {t["name"] for t in rpc(srv, at, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]}
-    assert "submit_plan_draft" not in names and "list_vehicles" in names
+    assert not {"submit_plan_draft", "apply_measurement_plan"} & names and "list_vehicles" in names
     r = tool_result(call(srv, at, "submit_plan_draft", {
         "vehicle_id": V1, "purpose": "x", "parameters": [{"parameter_id": "P8"}]}))
     assert "Unknown tool" in r["tool_error"]["message"]

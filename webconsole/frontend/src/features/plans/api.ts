@@ -2,7 +2,7 @@
 // Identifiers are validated as UUIDs before they are put in a path.
 import { AdminError, adminGet, adminPost } from '@/shared/adminClient'
 import type {
-  ApproveRequest, ApproveResponse, DecisionResponse, DraftRequest, DraftResponse, IssueRequest,
+  ApplyRequest, ApplyResponse, ApproveRequest, ApproveResponse, DecisionResponse, DraftRequest, DraftResponse, IssueRequest,
   IssueResponse, PlanDetail, PlanListResponse, PlannableResponse, PlanStateFilter, SensorKind,
 } from './types'
 
@@ -30,6 +30,7 @@ export const plansApi = {
   list: (q: Parameters<typeof listPath>[0]) => adminGet<PlanListResponse>(listPath(q)),
   detail: (planId: string) => adminGet<PlanDetail>(`plans/${id(planId)}`),
   createDraft: (body: DraftRequest) => adminPost<DraftResponse>('plans', body),
+  apply: (body: ApplyRequest) => adminPost<ApplyResponse>('plans/apply', body),
   approve: (planId: string, body: ApproveRequest) => adminPost<ApproveResponse>(`plans/${id(planId)}/approve`, body),
   reject: (planId: string, reason: string | null) => adminPost<DecisionResponse>(`plans/${id(planId)}/reject`, { reason }),
   revoke: (planId: string, reason: string | null) => adminPost<DecisionResponse>(`plans/${id(planId)}/revoke`, { reason }),

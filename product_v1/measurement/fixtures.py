@@ -2,12 +2,13 @@
 
 Fictional UUIDs and parameters only. Enforces the same role/vehicle checks and
 error codes as the real service so the product MCP can be tested before
-integration. It never approves anything.
+integration. It never approves or delivers anything.
 """
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 from ..principal import Principal
+from .direct import _refused
 from .errors import PlanError
 from .service import LIMITS, _public_limits
 
@@ -82,6 +83,12 @@ class MockPlanService:
                 "content_hash": "0" * 64,
                 "validation": {"ok": ok, "problems": problems},
                 "approval": {"required": True, "state": "pending"}}
+
+    def request_measurement_change(self, principal, vehicle_id, purpose, parameters,
+                                   device_id=None, expires_in_seconds=900):
+        self._check(principal, "planner", vehicle_id)
+        # Synthetic data only: there is no device to deliver to.
+        return _refused("no_permitted_device")
 
     def get_plan_status(self, principal, vehicle_id, plan_revision_id):
         vid = self._check(principal, "reader", vehicle_id)
