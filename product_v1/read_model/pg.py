@@ -241,9 +241,7 @@ def list_parameters(principal, **args):
         last = {pid: h["captured_at"] for pid, h in _latest(db, vid, pids, synth).items()}
         caps = {r["parameter_id"]: r["availability"] for r in db.execute(
             """SELECT parameter_id, availability FROM v1_capability_parameters
-               WHERE snapshot_id = (SELECT snapshot_id FROM v1_capability_snapshots
-                 WHERE vehicle_id=%s ORDER BY observed_at DESC, snapshot_id DESC LIMIT 1)""",
-            (vid,))}
+               WHERE snapshot_id=%s""", (store.current_capability_snapshot(db, vid),))}
     return c.parameter_list(
         [(prid, p["created_at"], p["sensor_kind"],
           [(pid, nm, un) for pid, (nm, un) in p["params"].items()])

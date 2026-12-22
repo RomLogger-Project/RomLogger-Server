@@ -159,6 +159,7 @@ def test_never_guesses_between_devices(env):  # noqa: F811
     approval.set_device_delivery_mode(env["who"]("admin"), other.device, True)
     r = ask(env)
     assert r["reason"] == "device_ambiguous" and set(r["device_ids"]) == {other.device, env["dev"].device}
+    other.capabilities([("P8", "verified_readable"), ("P13", "verified_readable")])
     assert ask(env, device_id=other.device)["device_id"] == other.device
 
 
