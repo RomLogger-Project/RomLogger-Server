@@ -16,7 +16,7 @@ import os
 from ..principal import Principal
 from . import approval, delivery
 from .errors import PlanError
-from .service import _connect, _uuid, plan_state
+from .service import DIRECT_ACTOR, _connect, _uuid, plan_state
 
 STATES = ("draft", "approved", "rejected", "revoked", "expired", "superseded")
 STATE_ALIASES = {"pending": "draft"}   # "pending approval" == a current draft
@@ -28,6 +28,9 @@ def actor(subject: str | None) -> dict | None:
     """Origin + short hash of a stored actor string (created_by / decided_by)."""
     if not subject:
         return None
+    if subject.startswith(DIRECT_ACTOR):
+        # M3.1: accepted by technical validation on this requester's behalf, not reviewed.
+        return {**actor(subject[len(DIRECT_ACTOR):]), "automatic": True}
     if subject.startswith(("web:", "access:")):
         origin = "web_admin"           # "web:<user_id>" (W6 assertion); "access:" = pre-W6 rows
     elif subject.startswith("cli:"):

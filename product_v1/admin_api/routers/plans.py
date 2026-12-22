@@ -2,6 +2,7 @@
 
 A thin HTTP layer over the canonical measurement rules:
 - ``measurement.service``  : plannable parameters, immutable drafts (also used by MCP/CLI)
+- ``measurement.direct``   : validated change request, queued at once (daily use, M3.1)
 - ``measurement.approval`` : explicit approval with the 12-hex content-hash restatement,
                              reject, revoke, issuance to a permitted device
 - ``measurement.review``   : list / detail data for human review
@@ -20,7 +21,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
-from ...measurement import approval, review, service
+from ...measurement import approval, direct, review, service
 from ...measurement.errors import PlanError
 from ...principal import Principal
 from ..auth import require_owner
@@ -152,6 +153,27 @@ async def create_draft(request: Request, p: Principal = Depends(require_owner)):
     result["audit_recorded"] = await run_in_threadpool(
         _audit, p, "plan.draft", result["plan_revision_id"], "ok")
     return JSONResponse(result, status_code=201)
+
+
+@router.post("/plans/apply")
+async def apply_change(request: Request, p: Principal = Depends(require_owner)):
+    """M3.1 #154: validate and queue in one step. A refusal is a 200 with accepted=false."""
+    b = await _body(request, {"vehicle_id", "purpose", "parameters", "device_id",
+                              "expires_in_seconds"})
+    if isinstance(b, JSONResponse):
+        return b
+    try:
+        result = await run_in_threadpool(
+            direct.request_measurement_change, p, b.get("vehicle_id"), b.get("purpose"),
+            b.get("parameters"), b.get("device_id"),
+            b.get("expires_in_seconds", direct.DEFAULT_SECONDS))
+    except PlanError as exc:
+        await run_in_threadpool(_audit, p, "plan.apply", None, "denied:" + exc.code)
+        return _error(exc)
+    result["audit_recorded"] = await run_in_threadpool(
+        _audit, p, "plan.apply", result.get("plan_revision_id"),
+        "ok" if result["accepted"] else "denied:" + result["reason"])
+    return result
 
 
 @router.post("/plans/{plan_revision_id}/approve")

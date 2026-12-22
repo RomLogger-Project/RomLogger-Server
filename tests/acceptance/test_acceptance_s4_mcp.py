@@ -180,6 +180,37 @@ def test_s4_final_end_to_end_through_mcp(stack, api, monkeypatch, caplog):
     assert (status["approval"]["state"], stages["delivery"], stages["application"],
             stages["quality"]["state"]) == ("approved", "delivered", "applied_unverified", "observed")
 
+    assert status["approval"]["basis"] == "manual"
+
+    # 3b) M3.1 #154: one MCP call, no approval or issue step -> the same delivery and result
+    r = call("apply_measurement_plan", {"vehicle_id": V, "purpose": "synthetic direct change",
+                                        "parameters": [{"parameter_id": "P8", "rate_hz": 10}],
+                                        "device_id": str(uuid4())})
+    assert (r["accepted"], r["reason"]) == (False, "device_not_permitted")
+    r = call("apply_measurement_plan", {"vehicle_id": V, "purpose": "synthetic direct change",
+                                        "parameters": [{"parameter_id": "P8"}]})
+    assert (r["accepted"], r["state"], r["applied"]) == (True, "queued", False), r
+    direct = {"vehicle_id": V, "plan_revision_id": r["plan_revision_id"]}
+    assert call("get_plan_status", direct)["outcome"] == "waiting_for_device"
+    with api(url) as client:
+        seq = dev._seq
+        dev = SyntheticAgent(client, a["device_id"], a["vehicle_id"], a["token"], seed=agent.seed)
+        dev.profiles, dev._seq = dict(agent.profiles), seq
+        assert dev.report(issued["command_id"], "verified",
+                          observed_profile_revision_id=dev.profiles["ecu"]).status_code == 200
+        assert dev.reconcile("acceptance-rev-2").status_code == 200
+        lease = dev.claim(revision="acceptance-rev-2").json()
+        assert lease["command"]["command_id"] == r["command_id"], lease
+        for state in ("received", "applying"):
+            assert dev.report(r["command_id"], state).status_code == 200
+        assert dev.report(r["command_id"], "applied_unverified",
+                          observed_profile_revision_id=dev.profiles["ecu"]).status_code == 200
+        assert call("get_plan_status", direct)["outcome"] == "applied_not_observed"
+        after = datetime.now(timezone.utc) + timedelta(seconds=1)
+        assert dev.send(dev.ecu_records(2, start=after)).status_code == 200
+    done = call("get_plan_status", direct)
+    assert (done["outcome"], done["approval"]["basis"]) == ("observed_synthetic", "direct_request")
+
     # 4) denials: other vehicle, unauthenticated, grant revocation (same token), disabled subject
     for tool, args in (("get_vehicle_status", {"vehicle_id": b["vehicle_id"], "parameter_ids": ["P8"]}),
                        ("query_telemetry", {"vehicle_id": b["vehicle_id"],

@@ -266,6 +266,29 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch):
     assert [v["vehicle_id"] for v in rm.list_vehicles(who)["vehicles"]] == [a["vehicle_id"]]
     rm.get_vehicle_status(who, vehicle_id=a["vehicle_id"], parameter_ids=["P8"])
 
+    # M3.1 #154: the runtime role really can run the direct change (every branch's SQL).
+    from product_v1 import measurement
+    from product_v1.measurement import PlanError, approval
+    from product_v1.principal import Principal
+    ask = lambda w, hz: measurement.request_measurement_change(  # noqa: E731
+        w, a["vehicle_id"], "synthetic", [{"parameter_id": "gnss.speed", "rate_hz": hz}])
+    with pytest.raises(PlanError) as e:
+        ask(who, 1)                                  # reader only
+    assert e.value.code == "forbidden"
+    planner = Principal(subject, frozenset({"planner"}), who.vehicle_ids)
+    monkeypatch.setenv("ROMLOGGER_ENABLE_COMMAND_CLAIM", "true")
+    monkeypatch.setenv("ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY", "true")
+    assert ask(planner, 1)["reason"] == "no_permitted_device"
+    monkeypatch.setenv("DATABASE_URL", roles["owner"])
+    approval.set_device_delivery_mode(
+        Principal("cli:t", frozenset({"admin"}), who.vehicle_ids), a["device_id"], True)
+    monkeypatch.setenv("DATABASE_URL", url)
+    first, second = ask(planner, 1), ask(planner, 2)
+    assert first["state"] == second["state"] == "queued"
+    assert ask(planner, 2)["state"] == "already_requested"
+    st = lambda r: measurement.get_plan_status(planner, a["vehicle_id"], r["plan_revision_id"])  # noqa: E731
+    assert (st(first)["outcome"], st(second)["outcome"]) == ("cancelled", "waiting_for_device")
+
     for stmt in ("SELECT token_sha256 FROM v1_devices",
                  "SELECT * FROM samples",
                  "SELECT * FROM v1_mcp_grant_audit",
@@ -274,10 +297,16 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch):
                  "INSERT INTO v1_mcp_role_grants SELECT * FROM v1_mcp_role_grants LIMIT 0",
                  "UPDATE v1_mcp_subjects SET disabled_at=NULL",
                  "DELETE FROM v1_mcp_vehicle_grants",
-                 "INSERT INTO v1_plan_decisions SELECT * FROM v1_plan_decisions LIMIT 0",
-                 "INSERT INTO v1_approval_scopes SELECT * FROM v1_approval_scopes LIMIT 0",
-                 "UPDATE v1_command_requests SET status='leased'",
-                 "UPDATE v1_tasks SET state='approved'",
+                 # M3.1: may record and queue a direct change, but not touch these:
+                 "UPDATE v1_devices SET plan_delivery_mode='simulated'",
+                 "UPDATE v1_approval_scopes SET revoked_at=NULL",
+                 "UPDATE v1_approval_scopes SET expires_at=now()",
+                 "UPDATE v1_command_requests SET device_id=device_id",
+                 "UPDATE v1_command_requests SET expires_at=now()",
+                 "UPDATE v1_plan_decisions SET reason='x'",
+                 "DELETE FROM v1_command_requests",
+                 "INSERT INTO v1_command_reports SELECT * FROM v1_command_reports LIMIT 0",
+                 "INSERT INTO v1_command_resolutions SELECT * FROM v1_command_resolutions LIMIT 0",
                  "INSERT INTO v1_records SELECT * FROM v1_records LIMIT 0",
                  "UPDATE v1_vehicles SET display_name='x'",
                  "DELETE FROM v1_measurement_plans",

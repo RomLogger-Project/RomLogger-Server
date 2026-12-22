@@ -154,9 +154,10 @@ def test_explicit_approval_requires_hash_and_role(veh):
     assert code(approval.reject_plan, veh["who"]("approver"), pid) == "conflict"
 
 
-def test_mcp_boundary_does_not_export_approval():
+def test_mcp_boundary_does_not_export_manual_approval():
     assert set(measurement.__all__) == {"PlanError", "LIMITS", "list_plannable_parameters",
-                                        "create_plan_draft", "get_plan_status"}
+                                        "create_plan_draft", "get_plan_status",
+                                        "request_measurement_change"}   # M3.1 direct change
     for name in ("approve_plan", "issue_apply_command", "revoke_approval", "reject_plan"):
         assert not hasattr(measurement, name)
 

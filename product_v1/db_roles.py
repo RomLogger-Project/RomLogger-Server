@@ -9,9 +9,11 @@ Three kinds of connection, one database:
   anonymous pairing-code exchange (#101: INSERT into ``v1_devices``, consume a code,
   count attempts; residual risk in docs/ops/device_enrollment.md). No DDL,
   no DELETE/TRUNCATE, no write to plan approval or MCP grant tables, no PoC tables.
-* **mcp** (``product-mcp``) — read model + MCP grant lookup + plan *draft* insert.
-  Cannot read ``v1_devices`` (device token hashes), cannot approve/issue plans,
-  cannot change grants, no DDL, no PoC tables.
+* **mcp** (``product-mcp``) — read model + MCP grant lookup + plan draft insert + the direct
+  measurement change of M3.1 #154 (record the request, make it current, queue one command,
+  cancel a waiting one). Never reads ``v1_devices.token_sha256`` (``COLUMN_SELECT``), cannot
+  permit a device, revoke an approval, change grants or edit a command's content; no DDL,
+  no PoC tables.
 * **admin** (optional management API for the Web Console, W3/W4 #129/#128) —
   vehicles (create/rename), pairing-code issue/revoke, device revocation, plan
   draft/approve/reject/revoke/simulated issue, append-only ``v1_admin_audit`` INSERT.
@@ -84,14 +86,14 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "v1_device_status":         (RI,  R,   R),
     "v1_capability_snapshots":  (RI,  R,   R),
     "v1_capability_parameters": (RI,  R,   R),
-    "v1_command_requests":      (R,   R,   RI),   # admin: simulated plan delivery (W4)
+    "v1_command_requests":      (R,   RI,  RI),   # mcp: direct change (M3.1); admin: W4
     "v1_command_reports":       (RI,  R,   R),
     "v1_reconciliations":       (RI,  (),  ()),
     "v1_tasks":                 (R,   RI,  RI),
-    "v1_approval_scopes":       (R,   R,   RI),
+    "v1_approval_scopes":       (R,   RI,  RI),
     "v1_measurement_plans":     (R,   RI,  RI),
     "v1_plan_revisions":        (R,   RI,  RI),
-    "v1_plan_decisions":        (R,   R,   RI),
+    "v1_plan_decisions":        (R,   RI,  RI),
     "v1_mcp_subjects":          ((),  R,   ()),
     "v1_mcp_role_grants":       ((),  R,   ()),
     "v1_mcp_vehicle_grants":    ((),  R,   ()),
@@ -105,7 +107,10 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
 # role must never read. Only for tables whose table-level policy has no SELECT.
 COLUMN_SELECT: dict[str, dict[str, tuple[str, ...]]] = {
     "app": {},
-    "mcp": {},
+    "mcp": {
+        "v1_devices": ("device_id", "vehicle_id", "revoked_at",
+                       "plan_delivery_mode"),                       # not token_sha256
+    },
     "admin": {
         "v1_devices": ("device_id", "vehicle_id", "revoked_at", "created_at",
                        "plan_delivery_mode"),                       # not token_sha256
@@ -126,7 +131,11 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
         "v1_enrollment_codes": ("consumed_at", "device_id"),
         "v1_enrollment_attempts": ("attempts",),
     },
-    "mcp": {"v1_vehicles": LOCK_COLUMN},
+    "mcp": {
+        "v1_vehicles": LOCK_COLUMN,
+        "v1_tasks": ("state",),                          # measurement.direct (M3.1)
+        "v1_command_requests": ("status", "updated_at"),
+    },
     "admin": {
         "v1_vehicles": ("display_name",),        # rename; also enables SELECT ... FOR UPDATE
         "v1_devices": ("revoked_at",),           # credentials.revoke_device

@@ -9,7 +9,8 @@ export type PlanStateFilter = PlanState | 'pending'
 export type SensorKind = 'ecu' | 'gnss' | 'imu'
 
 /** creator / decider: never the full identity, only its origin and a short hash */
-export interface Actor { origin: 'mcp' | 'web_admin' | 'cli' | 'other'; hint: string }
+/** automatic: accepted by technical validation on this requester's behalf (M3.1), nobody reviewed it */
+export interface Actor { origin: 'mcp' | 'web_admin' | 'cli' | 'other'; hint: string; automatic?: true }
 
 export interface PlannableParameter {
   parameter_id: string; name: string | null; unit: string | null; sensor_kind: SensorKind
@@ -44,6 +45,7 @@ export interface ValidationProblem {
   severity: 'error' | 'warning'; code: string
   parameter_id?: string; availability?: string; max_rate_hz?: number
   sensor_kind?: string | null; count?: number; max_parameters?: number
+  requested_rate_hz?: number; rates_hz?: number[]
 }
 export interface Validation { ok: boolean; problems: ValidationProblem[] }
 
@@ -59,6 +61,8 @@ export interface CommandStages {
 export interface PlanCommand {
   command_id: string; device_id: string; status: string; updated_at: string; expires_at: string
   stages: CommandStages
+  /** the device's own words for failed / rejected */
+  result_reason?: string
 }
 export interface Decision {
   decision: 'approved' | 'rejected' | 'revoked'; decided_at: string; decided_by: Actor | null
@@ -71,7 +75,7 @@ export interface PlanDetail {
   /** first 12 hex of content_hash: shown to the user, never auto-filled */
   confirm_hash: string
   validation: Validation; draft_expires_at: string
-  approval: { state: ApprovalState; approval_scope_id: string | null; expires_at: string | null }
+  approval: { state: ApprovalState; approval_scope_id: string | null; expires_at: string | null; basis?: 'direct_request' | 'manual' | null }
   parameters: PlanParameter[]; commands: PlanCommand[]
   created_by: Actor | null; created_at: string; capability_snapshot_id: string | null
   base: { plan_revision_id: string; parameters: PlanParameter[] | null } | null
@@ -88,6 +92,16 @@ export interface DraftRequest {
   vehicle_id: string; purpose: string
   parameters: { parameter_id: string; rate_hz: number | null }[]
   base_plan_revision_id: string | null; expires_in_seconds: number
+}
+/** M3.1: validate and queue in one request (POST plans/apply) */
+export interface ApplyRequest {
+  vehicle_id: string; purpose: string; parameters: { parameter_id: string; rate_hz: number | null }[]
+  device_id: string | null
+}
+export type ApplyResponse = {
+  accepted: true; state: 'queued' | 'already_requested'; plan_revision_id: string; expires_at: string; audit_recorded: boolean
+} | {
+  accepted: false; reason: string; message: string; problems?: ValidationProblem[]; device_ids?: string[]; audit_recorded: boolean
 }
 export interface DraftResponse {
   plan_revision_id: string; state: 'draft'; content_hash: string; validation: Validation

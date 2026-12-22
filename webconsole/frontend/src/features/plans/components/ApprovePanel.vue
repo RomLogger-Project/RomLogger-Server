@@ -39,7 +39,7 @@ async function approve() {
 
 <template>
   <div class="mb-4" data-test="approve-panel">
-    <div class="text-subtitle-2 mb-1">承認</div>
+    <div class="text-subtitle-2 mb-1">手動で承認する（通常は不要）</div>
     <div class="text-body-2 mb-2">内容を確認したら、内容ハッシュの先頭12桁を入力してください。</div>
     <v-text-field v-model="confirm" label="内容ハッシュ（先頭12桁以上）" density="compact" class="mono"
                   autocomplete="off" spellcheck="false" maxlength="64" data-test="approve-confirm"

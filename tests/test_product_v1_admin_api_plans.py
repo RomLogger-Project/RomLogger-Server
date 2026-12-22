@@ -342,3 +342,28 @@ def test_rejected_attempt_with_malformed_id_is_audited_without_raw_value(env):
     rows = [row for row in env["audit"].rows if row[1] == "plan.approve"]
     assert rows and rows[-1][3] == "None" and rows[-1][4] != "ok"
     assert all("bad_id" not in str(row) for row in env["audit"].rows)
+
+
+def test_direct_change_queues_without_approval_and_is_audited(env):
+    """M3.1 #154: the Web uses the same direct path as the MCP tool."""
+    env["mp"].setenv("ROMLOGGER_ENABLE_COMMAND_CLAIM", "true")
+    env["mp"].setenv("ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY", "true")
+    body = {"vehicle_id": str(env["vehicle"]), "purpose": "synthetic direct",
+            "parameters": [{"parameter_id": "P8", "rate_hz": 2}]}
+    r = post(env, "/plans/apply", body)
+    assert r.status_code == 200 and r.json()["reason"] == "no_permitted_device"
+    approval.set_device_delivery_mode(
+        Principal("cli:t", frozenset({"admin"}), frozenset({env["vehicle"]})), env["dev"].device, True)
+    r = post(env, "/plans/apply", {**body, "parameters": [{"parameter_id": "P10"}]})
+    assert r.json()["problems"][0]["code"] == "UNSUPPORTED_PARAMETER"
+    ok = post(env, "/plans/apply", body).json()
+    assert ok["accepted"] and ok["audit_recorded"]
+    err(post(env, "/plans/apply", {**body, "x": 1}), 422, "invalid_argument")
+    err(post(env, "/plans/apply", {**body, "vehicle_id": str(uuid4())}), 404, "not_found")
+    assert [(a, t, res) for _, a, _, t, res in env["audit"].rows] == [
+        ("plan.apply", "None", "denied:no_permitted_device"), ("plan.apply", "None", "denied:validation_failed"),
+        ("plan.apply", ok["plan_revision_id"], "ok"), ("plan.apply", "None", "denied:not_found")]
+    d = get(env, f"/plans/{ok['plan_revision_id']}").json()
+    assert d["approval"]["basis"] == "direct_request" and d["outcome"] == "waiting_for_device"
+    assert d["history"][0]["decided_by"]["automatic"] is True
+    assert "revoke" in d["available_actions"]

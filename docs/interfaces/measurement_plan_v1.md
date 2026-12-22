@@ -8,7 +8,44 @@
 | 実装 | `product_v1/measurement/`、migration `0006_measurement_plans` |
 | 解禁状態 | 既定は無効。2026-12-22 #151 から、所有者が有効にした環境では、許可した端末（`plan_delivery_mode='simulated'`、歴史的な名前）へ承認・発行済みの計画を常設で配送できる（[運用手順](../ops/plan_delivery.md)）。以下の「模擬端末」は「配送を許可した端末」と読み替える。実車での動作は未確認 |
 
-## 1. 流れと状態
+## 0. 直接の計測変更（2026-12-22 #154、通常の経路）
+
+`request_measurement_change(principal, vehicle_id, purpose, parameters, device_id=None, expires_in_seconds=900)`。MCP `apply_measurement_plan` と管理 API `POST /admin/v1/plans/apply` が使う。**1回の要求で検証・記録・配送登録まで行い、人の承認・ハッシュ入力・発行操作は要らない。** §3 の手動承認は互換のため残す。
+
+**受け付ける条件（すべて）**：`planner` 役割と車両の権限（MCP ではスコープ `plan.draft` も）、配送スイッチ（2フラグ）、未失効で配送を許可した端末、下の技術検証。端末が複数なら `device_id` を求め、推測しない。要求の期限は60〜3600秒（既定900秒）で、延長しない。
+
+**技術検証**（§2 の検証に追加）：
+
+| コード | 内容 |
+| --- | --- |
+| `KLINE_CAPACITY` | ECU 項目数と周期が K-Line の見込み容量を超える。Android の `KLineCapacity` と同じ式（4800 bps、ECU 応答 20 ms、アダプター 5 ms、余裕 80%。**遅延と余裕は仮定値で実測ではない**）。Server は項目ごとの応答バイト数を知らないため、最も軽い1バイトとして数える。拒否されるものは端末でも拒否されるが、合格しても端末で容量超過になることはある |
+| `MIXED_RATES` | 同じ種別（ECU／GNSS／IMU）の中で周期が異なる。1周期で読むため、端末も拒否する |
+
+ECU の周期を省略すると、同じ要求のほかの ECU 項目の周期、なければ 5 Hz（容量を超えるなら収まる値）を Server が決めて結果に示す。未検証（`UNVERIFIED_CAPABILITY`）は警告だけで受け付け、読めるかは端末が確かめる。
+
+**結果**：
+
+- 受付：`accepted: true`、`state` は `queued` か `already_requested`（同じ端末・項目・周期の要求がまだ完了していない。二重登録も期限延長もしない）、`applied: false`、`plan_revision_id`、`command_id`、`device_id`、`expires_at`、`parameters`、`warnings`。
+- 拒否：`accepted: false`、`reason`、`message`。**何も変更しない**（いまの計画・タスク・配送待ちはそのまま）。
+
+| `reason` | 意味 |
+| --- | --- |
+| `validation_failed` | 技術検証に不合格。`problems` と `suggestions`（下げるべき周期など）を返す |
+| `delivery_disabled` | Server の配送スイッチが無効 |
+| `no_permitted_device` / `device_not_permitted` / `device_ambiguous` | 許可端末なし／指定端末が対象外／複数あり（`device_ids` を返す） |
+| `change_in_progress` | 端末が前の変更を取得・適用中。途中で置き換えると結果が不明になるため待つ |
+| `device_state_unresolved` | 前の変更の結果が不明。端末の報告か `resolve-unknown`（§3）が必要。登録しても配送されないため受け付けない |
+| `safety_command_pending` | 未完了の停止指示がある |
+
+本人・権限・入力形式の問題は従来どおり `PlanError`。配送待ちのまま新しい要求が来たら、古い方を `cancelled` にして置き換える。
+
+**記録**：`v1_approval_scopes`／`v1_plan_decisions` は配送契約に必要なので作るが、`approved_by`／`decided_by` は `direct:<要求者>`、`reason` は「技術検証に合格、人の承認なし」の固定文。範囲はその要求だけで、期限も要求と同じ。取消は手動承認と同じ `revoke`。
+
+**`get_plan_status` の追加キー**：`approval.basis`（`direct_request`／`manual`）、`commands[].result_reason`（端末が報告した失敗・拒否の理由）、`outcome`（最新の配送の要約：`waiting_for_device`／`fetched_by_device`／`applying`／`applied_not_observed`／`observed`／`observed_synthetic`／`failed`／`rejected`／`expired`／`cancelled`／`unknown`、配送なしは null）。`state` は「まだ配送できるか」だけを示し、適用後でも期限が来れば `expired` になる。結果は `outcome` で見る。
+
+端末との通信（claim／report／reconcile）と DB の構成は変えていない。
+
+## 1. 流れと状態（手動承認の経路）
 
 ```
 能力snapshot ─▶ create_plan_draft (planner/MCP可) ─▶ [draft]
@@ -36,7 +73,7 @@
 ## 2. 公開関数（MCP 境界、共有契約 §4）
 
 `from product_v1.measurement import list_plannable_parameters, create_plan_draft, get_plan_status, PlanError, LIMITS`。
-承認・却下・失効・配送発行は `product_v1.measurement.approval`（`__init__` から再公開しない）で、管理CLIと管理API（[admin_api_v1_plans.md](admin_api_v1_plans.md)、Access JWT＋オーナー許可リストで認証。2026-12-21 W4-A 追記）からのみ使う。MCP からは使わない。
+直接の計測変更は `request_measurement_change`（§0）。手動の承認・却下・失効・配送発行は `product_v1.measurement.approval`（`__init__` から再公開しない）で、管理CLIと管理API（[admin_api_v1_plans.md](admin_api_v1_plans.md)、Access JWT＋オーナー許可リストで認証。2026-12-21 W4-A 追記）からのみ使う。MCP からは使わない。
 
 - 全関数の先頭で `Principal.may_access(vehicle_id)` と役割を検証。他車両・不存在は同じ `not_found`。
 - `list_plannable_parameters`（reader / planner / approver）: 最新 capability snapshot の ECU 項目（`verified = availability=='verified_readable'`、`unsupported` も表示）＋ #68 固定表の GNSS/IMU（Server に証跡がないため常に `verified=false`, `availability="defined"`）。

@@ -28,7 +28,7 @@ ChatGPT/Claude ──HTTPS──> Cloudflare＋cloudflared＋nginx（deploy/ingr
 | MCPトークン（署名・issuer・audience=`<base>/mcp`・期限） | FastMCP | HTTP 401 |
 | 上流トークン（Entra: JWKS/iss/aud/scp、oidc: id_token の JWKS/iss/aud=client_id/exp） | FastMCP（プロキシが上流トークンを暗号化保存し毎回検証、期限切れは上流refresh） | HTTP 401 |
 | サーバー全体の必須スコープ `telemetry.read` | FastMCP | **HTTP 401**（4.2.10 の実挙動。403ではない。§7） |
-| ツール別スコープ `plan.draft`（`submit_plan_draft`） | FastMCP `require_scopes` | ツールが tools/list に出ず、呼ぶと `Unknown tool`（§7） |
+| ツール別スコープ `plan.draft`（`submit_plan_draft`・`apply_measurement_plan`） | FastMCP `require_scopes` | ツールが tools/list に出ず、呼ぶと `Unknown tool`（§7） |
 | 役割（reader/planner）・車両 | `product_mcp.authz`＋付与表。`iss|sub` からのみ導出 | ツールエラー `forbidden` / `not_found`（他車両と不存在は同じ） |
 | 役割・車両（二重） | 参照層・計画サービス自身 | 同上 |
 
@@ -94,7 +94,9 @@ docker compose ... exec product-mcp python -m product_mcp.admin grant-vehicle --
 | `list_vehicles` / `get_vehicle_status` / `list_parameters` / `list_measurement_runs` / `query_telemetry` / `get_telemetry_stats` | telemetry.read | reader | 契約§3の薄いadapter。`where`/`anchor` は `unsupported` |
 | `list_plannable_parameters` / `get_plan_status` | telemetry.read | reader | S3-C が在るときのみ登録 |
 | `submit_plan_draft` | telemetry.read＋plan.draft | planner | draft保存のみ。承認・配送・車両適用はしない |
+| `apply_measurement_plan` | telemetry.read＋plan.draft | planner | #154。技術検証に合格すると、許可済みの端末へ1回で配送登録する。結果は `get_plan_status` の `outcome`。変更系（`readOnlyHint=false`、いまの項目を置き換えるため `destructiveHint=true`）と宣言しており、クライアントが確認を求めることがある |
 
+- **`planner` は #154 から実際の計測変更を許す役割**（スコープ名 `plan.draft` は歴史的な名前）。許可した端末がなければ何も配送されない。下書きだけ許す役割はない。
 - 応答は単位・時刻（captured/received）・鮮度・欠測理由・合成フラグを保持。合成は既定で除外。
 - エラーは `{"error":{"code","message","details?"}}`。message は固定文、details は `field/max/min/limit/supported` のみ。SQL・token・位置値は返さず、ログにも subject は12桁ハッシュのみ。
 
