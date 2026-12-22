@@ -91,7 +91,7 @@ def request_display_change(principal: Principal, vehicle_id, preset_id=None, wid
                     {"code": "UNKNOWN_PRESET", "supported": list(presets.BUILT_IN)}])
             source = "built_in"
         else:
-            _, entries = _catalog(db, vid)
+            _, entries = _catalog(db, vid, device)
             preset, problems = presets.build_custom(
                 "AI display" if name is None else name, widgets, presets.items(entries))
             if problems:
