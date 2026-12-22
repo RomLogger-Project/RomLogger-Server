@@ -173,6 +173,17 @@ def test_admin_role_runs_plan_approval_path(roles3, monkeypatch):
     owner = Principal(subject="web:acceptance", roles=frozenset({"reader", "planner", "approver", "admin"}),
                       vehicle_ids=frozenset({UUID(a["vehicle_id"])}))
     approval.set_device_delivery_mode(owner, a["device_id"], True)
+    # S12 #94: request, supersede, list and cancel a display as the admin role.
+    from product_v1 import display
+    with monkeypatch.context() as mp:
+        mp.setenv("DATABASE_URL", roles3["admin_url"])
+        for flag in ("ROMLOGGER_ENABLE_COMMAND_CLAIM", "ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY"):
+            mp.setenv(flag, "true")
+        assert display.request_display_change(owner, a["vehicle_id"], "engine")["accepted"]
+        r = display.request_display_change(owner, a["vehicle_id"], widgets=[{"parameterId": "ecu.boost"}])
+        display.cancel_display_request(owner, a["vehicle_id"], r["display_request_id"])
+        assert [x["outcome"] for x in display.list_display_requests(owner, a["vehicle_id"])["requests"]] == [
+            "cancelled", "superseded"]
 
     monkeypatch.setenv("DATABASE_URL", roles3["admin_url"])
     params = [{"parameter_id": "P8", "rate_hz": None}]

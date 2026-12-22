@@ -211,6 +211,25 @@ def test_s4_final_end_to_end_through_mcp(stack, api, monkeypatch, caplog):
     done = call("get_plan_status", direct)
     assert (done["outcome"], done["approval"]["basis"]) == ("observed_synthetic", "direct_request")
 
+    # 3c) S12 #94: MCP display request -> device pull -> held -> applied, readable through MCP
+    r = call("apply_display_preset", {"vehicle_id": V, "widgets": [{"parameterId": "ecu.boost", "scale": 2}]})
+    assert "accepted" not in r, r                          # unknown key: refused by the tool schema
+    r = call("apply_display_preset", {"vehicle_id": V, "name": "synthetic", "widgets": [
+        {"parameterId": "ecu.boost"}, {"parameterId": "P8", "label": "RPM", "min": 0, "max": 8000}]})
+    assert (r["accepted"], r["state"], r["applied"]) == (True, "queued", False), r
+    shown = {"vehicle_id": V, "display_request_id": r["display_request_id"]}
+    with api(url) as client:
+        base = {"protocol_version": 1, "device_id": a["device_id"], "vehicle_id": V}
+        h = {"Authorization": "Bearer " + a["token"]}
+        d = client.post("/api/agent/v1/display/claim", headers=h, json=base).json()["display"]
+        assert d["preset"] == r["preset"]
+        for state, extra in (("held", {"result_reason": "stop_state_unknown"}),
+                             ("applied", {"displayed_preset_id": "custom", "displayed_preset_version": 1})):
+            assert client.post(f"/api/agent/v1/display/{d['display_request_id']}/reports", headers=h, json={
+                **base, "display_request_id": d["display_request_id"], "report_id": str(uuid4()), "state": state,
+                "reported_at": datetime.now(timezone.utc).isoformat(), **extra}).status_code == 200
+            assert call("get_display_status", shown)["request"]["outcome"] == state
+
     # 4) denials: other vehicle, unauthenticated, grant revocation (same token), disabled subject
     for tool, args in (("get_vehicle_status", {"vehicle_id": b["vehicle_id"], "parameter_ids": ["P8"]}),
                        ("query_telemetry", {"vehicle_id": b["vehicle_id"],
