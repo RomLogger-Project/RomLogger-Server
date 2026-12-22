@@ -86,7 +86,7 @@ web コンテナ（1個, 127.0.0.1 のみ bind）
 | `features/info` | 情報・設定 |
 | `features/auth` | ログイン画面（`/login`。モードに応じてフォーム／SSO ボタン、初期設定が必要な旨の表示） |
 | `features/access` | アクセス設定（`/settings/access`、owner のみ）。認証モード、OIDC 設定の表示、利用者一覧、SSO 紐付け。Web のログインだけを扱い、MCP の設定とは別 |
-| `features/vehicles`・`features/plans` | 管理機能（W3・W4）。`requiresAdmin: true` |
+| `features/vehicles`・`features/plans`・`features/display` | 管理機能（W3・W4・S12）。`requiresAdmin: true` |
 
 依存の向き：`features → shared`、`app → features`。機能どうしは import しません（共有が必要になったら `shared/` へ移す）。
 

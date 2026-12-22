@@ -11,11 +11,12 @@ import secrets
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from psycopg.errors import IntegrityError
 from psycopg import OperationalError
 
 from . import store, commands, enrollment
+from .display import delivery as display_delivery
 
 
 class StrictModel(BaseModel):
@@ -161,6 +162,40 @@ class CommandReportRequest(StrictModel):
         return check_aware(value)
 
 
+class DisplayClaimRequest(StrictModel):
+    protocol_version: Literal[1]
+    device_id: UUID
+    vehicle_id: UUID
+
+
+class DisplayReportRequest(StrictModel):
+    # Contract display_delivery_v1 §2.2.
+    protocol_version: Literal[1]
+    device_id: UUID
+    vehicle_id: UUID
+    display_request_id: UUID
+    report_id: UUID
+    state: Literal["held","applied","rejected","failed","expired"]
+    result_reason: str | None = Field(default=None,pattern=r"^[a-z0-9_.:-]{1,128}$")
+    displayed_preset_id: str | None = Field(default=None,pattern=r"^[a-z0-9_.-]{1,64}$")
+    displayed_preset_version: int | None = Field(default=None,ge=1,le=2**31-1)
+    reported_at: datetime
+
+    @field_validator("reported_at")
+    @classmethod
+    def aware(cls, value):
+        return check_aware(value)
+
+    @model_validator(mode="after")
+    def complete(self):
+        if self.state == "applied":
+            if self.displayed_preset_id is None or self.displayed_preset_version is None:
+                raise ValueError("applied must name the displayed preset")
+        elif self.result_reason is None:
+            raise ValueError("result_reason is required")
+        return self
+
+
 class ReconcileRequest(StrictModel):
     protocol_version: Literal[1]
     device_id: UUID
@@ -281,7 +316,7 @@ async def request_guard(request: Request, call_next):
     max_bytes = (
         512 * 1024 if path == "/api/agent/v1/telemetry/batches"
         else 64 * 1024 if path == "/api/agent/v1/reconcile"
-        else 16 * 1024 if path.startswith("/api/agent/v1/commands/")
+        else 16 * 1024 if path.startswith(("/api/agent/v1/commands/", "/api/agent/v1/display/"))
         else None
     )
     if max_bytes is not None:
@@ -451,3 +486,14 @@ def agent_report(command_id: UUID, request: CommandReportRequest,
                  device=Depends(require_device)):
     return commands.report(device,command_id,request.model_dump(mode="json",exclude_none=True))
 
+
+@app.post("/api/agent/v1/display/claim")
+def agent_display_claim(request: DisplayClaimRequest, device=Depends(require_device)):
+    return display_delivery.claim(device,request.model_dump(mode="json"))
+
+
+@app.post("/api/agent/v1/display/{display_request_id}/reports")
+def agent_display_report(display_request_id: UUID, request: DisplayReportRequest,
+                         device=Depends(require_device)):
+    return display_delivery.report(device,display_request_id,
+                                   request.model_dump(mode="json",exclude_none=True))

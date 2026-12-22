@@ -6,6 +6,7 @@ import trips from '@/features/trips'
 import exportFeature from '@/features/export'
 import vehicles from '@/features/vehicles'
 import plans from '@/features/plans'
+import display from '@/features/display'
 import info from '@/features/info'
 import access from '@/features/access'
 import auth from '@/features/auth'
@@ -19,6 +20,7 @@ export const FEATURES: FeatureDef[] = [
   exportFeature,
   vehicles,
   plans,
+  display,
   info,
   access,
   auth,

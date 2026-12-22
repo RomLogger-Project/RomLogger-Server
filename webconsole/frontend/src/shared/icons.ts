@@ -5,6 +5,7 @@ import {
   mdiAlertCircleOutline, mdiCheckCircleOutline, mdiFlaskOutline, mdiDatabaseOutline, mdiRefresh,
   mdiMagnify, mdiClose, mdiMapOutline, mdiOpenInNew, mdiClockOutline, mdiHelpCircleOutline, mdiClipboardCheckOutline,
   mdiAccountCircleOutline, mdiLogout, mdiLogin, mdiKeyOutline, mdiShieldAccountOutline, mdiLinkVariant, mdiLinkVariantOff,
+  mdiGauge,
 } from '@mdi/js'
 
 export const icons = {
@@ -13,7 +14,7 @@ export const icons = {
   vehicle: mdiCarOutline, prev: mdiChevronLeft, next: mdiChevronRight, error: mdiAlertCircleOutline,
   ok: mdiCheckCircleOutline, synthetic: mdiFlaskOutline, real: mdiDatabaseOutline, refresh: mdiRefresh,
   search: mdiMagnify, close: mdiClose, map: mdiMapOutline, open: mdiOpenInNew, clock: mdiClockOutline,
-  help: mdiHelpCircleOutline, plans: mdiClipboardCheckOutline,
+  help: mdiHelpCircleOutline, plans: mdiClipboardCheckOutline, display: mdiGauge,
   account: mdiAccountCircleOutline, logout: mdiLogout, login: mdiLogin, key: mdiKeyOutline,
   access: mdiShieldAccountOutline, link: mdiLinkVariant, unlink: mdiLinkVariantOff,
 }

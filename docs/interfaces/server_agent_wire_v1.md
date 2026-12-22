@@ -334,6 +334,7 @@ HTTP契約の基本的意味論とURIをv1設計選択として置いたが、**
 | 2026-12-19 | 1.1.0 | #68：§4.5 任意GNSS/IMU観測（profile `sensor_kind`、観測 `source_kind=device_sensor`、固定項目表）を後方互換追加。OpenAPI 1.1.0-draft |
 | 2026-12-20 | 1.2.0 | #71：IF-005 lease の任意 `measurement_plan`、apply 報告の観測profile必須を後方互換追加。配送は模擬端末のみ。OpenAPI 1.2.0-draft |
 | 2026-12-21 | 1.3.0 | M3 #146/#145：claim の任意 `applied_plan_revision_id`、apply 報告の任意 `observed_profile_revision_ids` を後方互換追加。OpenAPI 1.3.0-draft |
+| 2026-12-22 | — | wire v1 の変更なし。車載表示の配送は別契約 [display_delivery_v1](display_delivery_v1.md)（`/display/claim`・`/display/{id}/reports`）とし、commands／reconcile を使わない |
 
 ## Agent-local RLC2 integration candidate
 

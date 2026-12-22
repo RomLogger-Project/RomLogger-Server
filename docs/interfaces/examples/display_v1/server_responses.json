@@ -1,0 +1,12 @@
+{
+  "recorded": {
+    "status": "recorded"
+  },
+  "already_recorded": {
+    "status": "already_recorded"
+  },
+  "held_but_closed": {
+    "http_status": 409,
+    "code": "DISPLAY_NOT_OPEN"
+  }
+}
