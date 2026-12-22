@@ -2,6 +2,16 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [定義XML] ロガー定義XMLの登録と端末への配送（2026-12-22、Draft PR #164／未マージ）
+
+### Added
+- 所有者が車両ごとに RomRaider のロガー定義XMLを登録し、ペアリング済みの端末が取得する。契約は [logger_definition_delivery_v1](../docs/interfaces/logger_definition_delivery_v1.md)。端末 API `logger-definition/check`・`logger-definition/{sha256}/content`、管理 API `/admin/v1/vehicles/{id}/logger-definition`、CLI `python -m product_v1.logger_definition`、Web「車両・端末」の登録欄
+- `0012_logger_definitions`（down=0011、1表の追加のみ、自動 down なし）。置き換え・削除で前の版の本文を消し、履歴だけを残す
+
+### Compatibility
+- 既存の端末 API・計測・表示の配送は不変。旧端末は新しい API を呼ばないので影響を受けない
+- 新しい環境変数はない。`store.SCHEMA_VERSION` は 0012。DB と全イメージを同じ更新窓で入れ替え、`db_roles apply` を実行する
+
 ## [S13-F] 結果報告・復旧の整合（#144 / #145 / #150 / #151 / #154、2026-12-22、Draft PR／未マージ）
 
 ### Fixed

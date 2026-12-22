@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 
 from . import sensors
 
-SCHEMA_VERSION = "0011_display_requests"
+SCHEMA_VERSION = "0012_logger_definitions"
 
 
 class DomainError(Exception):

@@ -104,6 +104,7 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "v1_admin_audit":           ((),  (),  I),    # W3 0009: append-only, INSERT only
     "v1_display_requests":      (R,   RI,  RI),   # S12 0011: app progress via COLUMN_UPDATE
     "v1_display_reports":       (RI,  R,   R),
+    "v1_logger_definitions":    (R,   (),  I),    # 0012: device API reads; admin COLUMN_SELECT, no content
     "v1_command_resolutions":   ((),  R,   R),    # M3 0010: CLI(owner) writes; status read
 }
 # Column-level SELECT per role kind, for tables that hold a secret-derived column the
@@ -119,6 +120,9 @@ COLUMN_SELECT: dict[str, dict[str, tuple[str, ...]]] = {
                        "plan_delivery_mode"),                       # not token_sha256
         "v1_enrollment_codes": ("enrollment_id", "vehicle_id", "created_at", "expires_at",
                                 "consumed_at", "device_id", "revoked_at"),  # not code_hmac
+        "v1_logger_definitions": ("definition_id", "vehicle_id", "sha256", "size_bytes",
+                                  "file_label", "definition_version", "registered_at",
+                                  "ended_at"),                       # not content
         "v1_enrollment_attempts": ("slot",),                       # WHERE of the prune DELETE
     },
 }
@@ -149,6 +153,7 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
         "v1_approval_scopes": ("revoked_at",),
         "v1_command_requests": ("status", "updated_at"),
         "v1_display_requests": ("status", "status_reason", "updated_at"),   # S12 supersede/cancel
+        "v1_logger_definitions": ("ended_at", "content"),   # 0012: end + erase (trigger-enforced)
     },
 }
 # Tables whose serial sequence the role must be able to use (INSERT with default id).

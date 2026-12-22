@@ -205,6 +205,32 @@ def test_admin_role_runs_plan_approval_path(roles3, monkeypatch):
         approval.set_device_delivery_mode(owner, a["device_id"], False)
 
 
+def test_logger_definition_with_restricted_roles(roles3, monkeypatch):
+    """0012: the admin role registers/replaces/removes, the app role only delivers."""
+    from product_v1 import logger_definition as definitions
+    from product_v1.api import app as agent_app
+
+    a = provision(roles3["owner"], "XML")
+    vid, first, second = UUID(a["vehicle_id"]), b"<logger version='1'/>", b"<logger version='2'/>"
+    monkeypatch.setenv("DATABASE_URL", roles3["admin_url"])
+    old = definitions.register(vid, "a.xml", first)
+    new = definitions.register(vid, "b.xml", second)
+    assert definitions.register(vid, "b.xml", second)["status"] == "already_registered"
+    assert definitions.overview(vid)["devices"][0]["state"] == "unknown"
+
+    root, h = "/api/agent/v1/logger-definition", {"Authorization": "Bearer " + a["token"]}
+    body = {"protocol_version": 1, "device_id": a["device_id"], "vehicle_id": a["vehicle_id"]}
+    monkeypatch.setenv("DATABASE_URL", roles3["app_url"])
+    with TestClient(agent_app) as client:
+        shown = client.post(f"{root}/check", headers=h, json=body).json()
+        assert shown["definition"]["sha256"] == new["sha256"]
+        assert client.get(f"{root}/{new['sha256']}/content", headers=h).content == second
+        assert client.get(f"{root}/{old['sha256']}/content", headers=h).status_code == 404
+
+    monkeypatch.setenv("DATABASE_URL", roles3["admin_url"])
+    assert definitions.remove(vid, new["sha256"])["status"] == "removed"
+
+
 def test_admin_role_forbidden_operations(roles3):
     url = roles3["admin_url"]
     for stmt in ("SELECT token_sha256 FROM v1_devices",
@@ -241,5 +267,8 @@ def test_admin_role_forbidden_operations(roles3):
                  "UPDATE v1_enrollment_attempts SET attempts=0",
                  "UPDATE v1_command_requests SET device_id=device_id",
                  "UPDATE v1_plan_revisions SET plan_payload=plan_payload",
+                 "SELECT content FROM v1_logger_definitions",
+                 "UPDATE v1_logger_definitions SET file_label=file_label",
+                 "DELETE FROM v1_logger_definitions",
                  "DELETE FROM v1_plan_decisions"):
         denied(url, stmt)
