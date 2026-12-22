@@ -588,14 +588,17 @@
         "properties": {
           "parameter_id": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 120
           },
           "name": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 256
           },
           "unit": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 64
           },
           "availability": {
             "type": "string",
@@ -608,7 +611,8 @@
             ]
           },
           "evidence": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 512
           }
         }
       },
@@ -638,14 +642,17 @@
           },
           "logger_version": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 120
           },
           "definition_fingerprint": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 256
           },
           "ecu_identity": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 256
           },
           "observed_at": {
             "type": "string",
@@ -653,6 +660,7 @@
           },
           "parameters": {
             "type": "array",
+            "maxItems": 1000,
             "items": {
               "$ref": "#/components/schemas/ParameterCapability"
             }

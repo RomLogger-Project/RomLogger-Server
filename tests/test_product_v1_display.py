@@ -398,6 +398,20 @@ def test_several_permitted_devices_must_be_named(env):  # noqa: F811
         a["display_request_id"], b["display_request_id"])
 
 
+def test_items_are_checked_against_the_target_device_only(env):  # noqa: F811
+    other = make_device(env["client"], env["vehicle"])
+    sql("UPDATE v1_devices SET plan_delivery_mode='simulated' WHERE device_id=%s", other.device)
+    other.capabilities([("P77", "verified_readable")])      # the newest list of the vehicle
+    want = {"P8": env["dev"].device, "P77": other.device}
+    for pid, owner in want.items():
+        for device in want.values():
+            r = ask(env, widgets=[{"parameterId": pid, "min": 0, "max": 1}], device_id=device)
+            if device == owner:
+                assert r["accepted"], r
+            else:
+                assert r["problems"] == [{"code": "UNKNOWN_PARAMETER", "parameter_id": pid}]
+
+
 def test_stored_content_and_reports_are_immutable(env):  # noqa: F811
     r = ask(env)
     report(env["dev"], claim(env["dev"]), "applied")

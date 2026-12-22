@@ -1,0 +1,19 @@
+{
+  "protocol_version": 1,
+  "device_id": "00000000-0000-4000-8000-0000000000d1",
+  "vehicle_id": "00000000-0000-4000-8000-0000000000c1",
+  "logger_version": "romlogger-android/0.0.0-synthetic",
+  "definition_fingerprint": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "ecu_identity": "synthetic-ecu",
+  "observed_at": "2026-12-22T00:00:00Z",
+  "parameters": [
+    {"parameter_id": "P8", "name": "Engine speed", "unit": "rpm",
+     "availability": "verified_readable", "evidence": "synthetic example: a value was read from the connected ECU in this session"},
+    {"parameter_id": "P9", "name": "Vehicle speed", "unit": "km/h",
+     "availability": "possibly_supported", "evidence": "capability bit set; not read yet"},
+    {"parameter_id": "P11", "name": "Intake air temperature", "unit": "C",
+     "availability": "defined", "evidence": "definition file only; no ECU connected"},
+    {"parameter_id": "P77", "name": "Synthetic unsupported item", "unit": "%",
+     "availability": "unsupported", "evidence": "capability bit clear"}
+  ]
+}

@@ -79,7 +79,7 @@
 
 Server は配送前に次を検査し、不合格なら登録しない。端末も `DisplayPresetValidator` で独立に検査する。
 
-- 項目：標準語彙（ECU 12・GNSS 9・IMU 6）または対象車両の能力一覧にあること。重複なし、1〜12 個。読み取り非対応（`unsupported`）と分かっている項目は `custom` で拒否する
+- 項目：標準語彙（ECU 12・GNSS 9・IMU 6）または表示する端末自身の最新の能力一覧（[S11](capability_snapshot_v1.md)）にあること。重複なし、1〜12 個。読み取り非対応（`unsupported`）と分かっている項目は `custom` で拒否する
 - 単位：項目の単位と同じか、次の表示変換だけ。`scale` は Server が決める。`C`→`°C`、`m/s^2`→`m/s²`、`multiplier`→空文字（いずれも 1）、`m/s`→`km/h`（3.6）
 - 形式：`ANALOG` / `DIGITAL` / `BAR`
 - 数値：有限で絶対値 1,000,000 以下、`min < max`、`warnLow < warnHigh`、`decimals` 0〜4、`staleAfterMs` 500〜600000

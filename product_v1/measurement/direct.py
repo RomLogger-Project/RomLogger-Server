@@ -50,8 +50,11 @@ def _refused(reason, **facts):
             "message": MESSAGES[reason], **facts}
 
 
-def _suggestions(problems):
+def _suggestions(problems, snapshot_id):
     out = []
+    if snapshot_id is None and any(p["code"] == "UNKNOWN_PARAMETER" for p in problems):
+        out.append("The device has not reported which ECU items it can read. It sends the list "
+                   "itself once connected; ask again after list_plannable_parameters shows ECU items.")
     for p in problems:
         code = p["code"]
         if code == "KLINE_CAPACITY":
@@ -113,17 +116,20 @@ def request_measurement_change(principal: Principal, vehicle_id, purpose, parame
     with _connect() as db:
         db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE", (vid,))
         _vehicle_exists(db, vid)
-        snapshot_id, entries = _catalog(db, vid)
+        # What can be measured is a property of the device that applies the change.
+        device, refusal = _choose_device(db, vid, wanted)
+        snapshot_id, entries = _catalog(db, vid, device)
+        if refusal and (snapshot_id is None or refusal["reason"] != "no_permitted_device"):
+            return refusal     # no list to check against, or possibly another device's
         requested, extra = capacity.plan_rates(requested, entries)
         resolved, problems = validate_parameters(requested, entries)
         problems += extra
         if any(p["severity"] == "error" for p in problems):
             return _refused("validation_failed", problems=problems,
-                            suggestions=_suggestions(problems))
+                            suggestions=_suggestions(problems, snapshot_id))
         if any(os.environ.get(f) != "true"
                for f in ("ROMLOGGER_ENABLE_COMMAND_CLAIM", delivery.ENV_FLAG)):
             return _refused("delivery_disabled")
-        device, refusal = _choose_device(db, vid, wanted)
         if refusal:
             return refusal
         if pending_safety_commands(db, vid):
