@@ -30,5 +30,5 @@ Claude Code / Codex 等に渡す実装・研究指示書をこのディレクト
 | [S6: Server MVP ドキュメント最新化](2026-12-20_S6_documentation_refresh.md) | #119 / #74 / #70 / #72 | 文書整理・MVP引継ぎ |
 | [Web Console: W1レビュー修正・W2〜W4並列開発](2026-12-21_WEB_W1-W4_parallel.md) | #126 / #127 / #129 / #128 | 統合実装・管理UI・Lab受入 |
 | [Web Console: W6 ローカル認証・汎用OIDC SSO](2026-12-21_WEB_W6_auth_portability.md) | #140 / #139 | 認証汎用化・並列開発・Lab受入 |
-| [M3.1 都度承認を廃止・技術検証後に直接配送](2026-12-22_M3_1_direct_plan_delivery.md) | #154 | 実装・Draft PR（本番反映は要承認） |
+| [M3.1 都度承認を廃止・技術検証後に直接配送](2026-12-22_M3_1_direct_plan_delivery.md) | #154 | 完了（#155、2026-12-22 本番反映済み） |
 | [M3 承認済み読取計画の常設配送](2026-12-22_M3_production_delivery.md) | #151 / #150 / #149 | 実装・本番反映（要承認） |
