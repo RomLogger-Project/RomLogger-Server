@@ -11,7 +11,7 @@ Three kinds of connection, one database:
   no DELETE/TRUNCATE, no write to plan approval or MCP grant tables, no PoC tables.
 * **mcp** (``product-mcp``) — read model + MCP grant lookup + plan draft insert + the direct
   measurement change of M3.1 #154 (record the request, make it current, queue one command,
-  cancel a waiting one). Never reads ``v1_devices.token_sha256`` (``COLUMN_SELECT``), cannot
+  cancel a waiting one) and the display requests of S12 #94. Never reads ``v1_devices.token_sha256`` (``COLUMN_SELECT``), cannot
   permit a device, change an approval's expiry or revocation, change grants or edit a
   command's content; no DDL, no PoC tables. (Its INSERT/status grants are wider than what
   its code does: only ``measurement.direct`` uses them.)
@@ -102,6 +102,8 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "v1_enrollment_codes":      (R,   (),  I),    # #101; admin issue (COLUMN_SELECT, no code_hmac)
     "v1_enrollment_attempts":   (RI,  (),  D),    # #101; admin prunes old slots in issue_code
     "v1_admin_audit":           ((),  (),  I),    # W3 0009: append-only, INSERT only
+    "v1_display_requests":      (R,   RI,  RI),   # S12 0011: app progress via COLUMN_UPDATE
+    "v1_display_reports":       (RI,  R,   R),
     "v1_command_resolutions":   ((),  R,   R),    # M3 0010: CLI(owner) writes; status read
 }
 # Column-level SELECT per role kind, for tables that hold a secret-derived column the
@@ -131,11 +133,13 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
         "v1_command_requests": ("status", "lease_until", "updated_at"),
         "v1_enrollment_codes": ("consumed_at", "device_id"),
         "v1_enrollment_attempts": ("attempts",),
+        "v1_display_requests": ("status", "status_reason", "fetched_at", "updated_at"),
     },
     "mcp": {
         "v1_vehicles": LOCK_COLUMN,
         "v1_tasks": ("state",),                          # measurement.direct (M3.1)
         "v1_command_requests": ("status", "updated_at"),
+        "v1_display_requests": ("status", "status_reason", "updated_at"),   # S12 supersede
     },
     "admin": {
         "v1_vehicles": ("display_name",),        # rename; also enables SELECT ... FOR UPDATE
@@ -144,6 +148,7 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
         "v1_tasks": ("state",),                  # measurement.approval (W4)
         "v1_approval_scopes": ("revoked_at",),
         "v1_command_requests": ("status", "updated_at"),
+        "v1_display_requests": ("status", "status_reason", "updated_at"),   # S12 supersede/cancel
     },
 }
 # Tables whose serial sequence the role must be able to use (INSERT with default id).

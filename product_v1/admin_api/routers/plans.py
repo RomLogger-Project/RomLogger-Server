@@ -76,7 +76,8 @@ async def _body(request: Request, allowed: set[str]) -> dict | JSONResponse:
     return data
 
 
-def _audit(principal: Principal, action: str, target_id: str, result: str) -> bool:
+def _audit(principal: Principal, action: str, target_id: str, result: str,
+           kind: str = TARGET) -> bool:
     """Best-effort admin audit after the operation's own transaction.
 
     The measurement tables already record decided_by/approved_by atomically; this
@@ -86,7 +87,7 @@ def _audit(principal: Principal, action: str, target_id: str, result: str) -> bo
     # A malformed path id (rejected attempt) is still logged, without the raw value.
     tid = target_id if target_id and _TARGET_RE.fullmatch(str(target_id)) else None
     try:
-        _audit_mod.record_new(principal, action, TARGET, tid, result)
+        _audit_mod.record_new(principal, action, kind, tid, result)
         return True
     except Exception:  # noqa: BLE001 - never mask the committed operation's result
         log.warning("admin audit write failed for %s", action)

@@ -243,7 +243,7 @@ def test_app_role_forbidden_operations(roles):
     denied(url, "INSERT INTO v1_vehicles(vehicle_id,display_name) VALUES (%s,'x')", (vid,))
 
 
-def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch):
+def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch, api):
     owner, url = roles["owner"], roles["mcp_url"]
     a = provision(owner, "A")
     from product_mcp import admin as admin_mod
@@ -289,6 +289,21 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch):
     st = lambda r: measurement.get_plan_status(planner, a["vehicle_id"], r["plan_revision_id"])  # noqa: E731
     assert (st(first)["outcome"], st(second)["outcome"]) == ("cancelled", "waiting_for_device")
 
+    # S12 #94: request (mcp role) -> claim/report (app role) -> result (mcp role).
+    from product_v1 import display
+    show = lambda **kw: display.request_display_change(planner, a["vehicle_id"], **kw)  # noqa: E731
+    old, new = show(preset_id="engine"), show(widgets=[{"parameterId": "ecu.boost"}])
+    assert new["superseded_request_id"] == old["display_request_id"]
+    with api(roles["app_url"]) as client:
+        base = {"protocol_version": 1, "device_id": a["device_id"], "vehicle_id": a["vehicle_id"]}
+        h = {"Authorization": "Bearer " + a["token"]}
+        d = client.post("/api/agent/v1/display/claim", headers=h, json=base).json()["display"]
+        assert client.post(f"/api/agent/v1/display/{d['display_request_id']}/reports", headers=h, json={
+            **base, "display_request_id": d["display_request_id"], "report_id": str(uuid4()), "state": "failed",
+            "result_reason": "display_save_failed", "reported_at": "2026-12-22T00:00:00Z"}).status_code == 200
+    monkeypatch.setenv("DATABASE_URL", url)
+    assert display.get_display_status(planner, a["vehicle_id"])["request"]["outcome"] == "failed"
+
     for stmt in ("SELECT token_sha256 FROM v1_devices",
                  "SELECT * FROM samples",
                  "SELECT * FROM v1_mcp_grant_audit",
@@ -309,6 +324,9 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch):
                  "INSERT INTO v1_command_resolutions SELECT * FROM v1_command_resolutions LIMIT 0",
                  "INSERT INTO v1_records SELECT * FROM v1_records LIMIT 0",
                  "UPDATE v1_vehicles SET display_name='x'",
+                 "UPDATE v1_display_requests SET preset='{}'",
+                 "DELETE FROM v1_display_requests",
+                 "INSERT INTO v1_display_reports SELECT * FROM v1_display_reports LIMIT 0",
                  "DELETE FROM v1_measurement_plans",
                  "SELECT * FROM v1_enrollment_codes",
                  "SELECT * FROM v1_enrollment_attempts"):

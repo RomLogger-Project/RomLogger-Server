@@ -53,6 +53,10 @@ def test_all_seven_product_agent_routes_match_committed_spec():
     # #101 anonymous pairing exchange has its own contract
     # (docs/interfaces/device_enrollment_v1.md), not one of the seven operations.
     actual.discard((ROOT+"/enrollment/exchange", "post"))
+    # S12 display delivery likewise (docs/interfaces/display_delivery_v1.md; checked in
+    # tests/test_product_v1_display.py). Old clients never call it.
+    actual.discard((ROOT+"/display/claim", "post"))
+    actual.discard((ROOT+"/display/{display_request_id}/reports", "post"))
     assert expected == actual
 
 

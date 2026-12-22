@@ -1,6 +1,6 @@
 # 管理機能（W3/W4）との境界（W6 2026-12-21 時点）
 
-Web Console は製品 DB を **読むだけ** です。車両・端末・ペアリング・計測計画の管理操作は、Server の管理 API（`product_v1/admin_api`、`/admin/v1/*`）を経由します。契約は [admin_api_v1](../../docs/interfaces/admin_api_v1.md)（認証は §1.2）、[admin_api_v1_plans](../../docs/interfaces/admin_api_v1_plans.md)、Web 側の認証は [web_auth_v1](../../docs/interfaces/web_auth_v1.md)（§6）。
+Web Console は製品 DB を **読むだけ** です。車両・端末・ペアリング・計測計画・車載表示の管理操作は、Server の管理 API（`product_v1/admin_api`、`/admin/v1/*`）を経由します。契約は [admin_api_v1](../../docs/interfaces/admin_api_v1.md)（認証は §1.2）、[admin_api_v1_plans](../../docs/interfaces/admin_api_v1_plans.md)、表示の変更は [display_delivery_v1 §8](../../docs/interfaces/display_delivery_v1.md)、Web 側の認証は [web_auth_v1](../../docs/interfaces/web_auth_v1.md)（§6）。
 
 ## 原則
 

@@ -12,7 +12,7 @@
 - `docs/interfaces/measurement_plan_recovery_v1.md`（場面ごとの報告と応答）と復旧試験
 
 ### Compatibility
-- migration なし（0010 のまま）。wire v1 の JSON・エラーコード・状態は不変
+- migration なし。wire v1 の JSON・エラーコード・状態は不変
 
 ## [S11-B] 能力情報の選択を端末ごとに（#71 / #154、2026-12-22、Draft PR／未マージ）
 
@@ -25,6 +25,17 @@
 
 ### Compatibility
 - migration なし（0010 のまま）。API・JSON・エラーコードは不変。OpenAPI に既存の長さ・件数の上限を明記。契約は [capability_snapshot_v1](../docs/interfaces/capability_snapshot_v1.md)
+
+## [S12-C] 表示設定の配送（#76 / #94、2026-12-22、Draft PR／未マージ）
+
+### Added
+- 車載端末の表示を変える要求・配送・結果報告。契約は [display_delivery_v1](../docs/interfaces/display_delivery_v1.md)。端末 API `display/claim`・`display/{id}/reports`、管理 API `/admin/v1/display/*`、MCP `apply_display_preset`・`get_display_status`、Web「車載表示」
+- `0011_display_requests`（down=0010、2表の追加のみ、自動 down なし）
+
+### Compatibility
+- 既存の端末 API・計測の配送は不変。旧端末は新しい API を呼ばないので影響を受けない
+- 新しい環境変数はない。計測配送のスイッチと端末許可を表示にも使う
+- `store.SCHEMA_VERSION` は 0011。DB と全イメージを同じ更新窓で入れ替える
 
 ## [M3] 承認済み読取計画の常設配送（#151 / #150、2026-12-22、Draft PR／未マージ）
 

@@ -50,14 +50,16 @@ SAFE_MESSAGES = {
 SAFE_DETAIL_KEYS = {"field", "max", "min", "limit", "supported"}
 
 INSTRUCTIONS = (
-    "RomLogger vehicle telemetry (reading, plus changing which items are measured). "
+    "RomLogger vehicle telemetry (reading, plus changing which items are measured or shown). "
     "Values carry unit, captured_at/received_at, freshness and synthetic flags; "
     "missing values are null with missing_reason and are never filled in. "
     "Different parameters' latest values may come from different observations (see record_id). "
     "To change what is measured, call apply_measurement_plan once with the wanted items; no separate "
     "approval is needed. It only queues the change: the device fetches and applies it later, so report "
     "success only from get_plan_status (outcome). It never writes to the ECU. "
-    "submit_plan_draft only saves a draft and changes nothing."
+    "submit_plan_draft only saves a draft and changes nothing. "
+    "What the phone in the car SHOWS is separate from what is measured: use apply_display_preset, and "
+    "report success only from get_display_status (outcome applied)."
 )
 
 
@@ -90,6 +92,21 @@ class PlanParameter(BaseModel):
     model_config = ConfigDict(extra="forbid")
     parameter_id: str = Field(min_length=1, max_length=200)
     rate_hz: float | None = Field(default=None, gt=0, le=100)
+
+
+class DisplayWidget(BaseModel):
+    """Same key names as the phone app's preset JSON."""
+    model_config = ConfigDict(extra="forbid")
+    parameterId: str = Field(min_length=1, max_length=120)
+    label: str | None = Field(default=None, max_length=24)
+    unit: str | None = Field(default=None, max_length=32, description="omit unless asked; km/h is possible for gnss.speed")
+    style: Literal["ANALOG", "DIGITAL", "BAR"] | None = None
+    min: float | None = None
+    max: float | None = None
+    warnLow: float | None = None
+    warnHigh: float | None = None
+    decimals: int | None = Field(default=None, ge=0, le=4)
+    staleAfterMs: int | None = Field(default=None, ge=500, le=600_000)
 
 
 def _dump(model: BaseModel | None) -> dict | None:
@@ -311,6 +328,49 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
             cancelled or unknown. 'state' only says whether the plan may still be delivered."""
             return await _call("get_plan_status", "reader", plan.get_plan_status, vehicle_id,
                                plan_revision_id=plan_revision_id)
+
+    display = backends.display
+    if display is not None:
+        @mcp.tool(auth=require_scopes(SCOPE_READ, SCOPE_PLAN),
+                  annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True,
+                                              idempotentHint=False, openWorldHint=False))
+        async def apply_display_preset(
+            vehicle_id: str,
+            preset_id: Annotated[Literal["standard", "engine", "driving", "logger"] | None, Field(
+                description="a built-in display. Give this OR widgets")] = None,
+            widgets: Annotated[list[DisplayWidget] | None, Field(
+                min_length=1, max_length=12,
+                description="the items to show, in order. Usually parameterId alone is enough; items the app "
+                            "has no default look for also need min and max")] = None,
+            name: Annotated[str | None, Field(max_length=40, description="short title, only with widgets")] = None,
+            after_plan_revision_id: Annotated[str | None, Field(
+                description="plan_revision_id from apply_measurement_plan: show this display only after that "
+                            "measurement change succeeded. Omit to change the display on its own")] = None,
+            device_id: Annotated[str | None, Field(description="only when several devices are permitted")] = None,
+            expires_in_seconds: Annotated[int, Field(
+                ge=60, le=86400, description="how long the device may still switch")] = 3600,
+        ) -> dict:
+            """Change which items the phone in the car SHOWS and how. It never changes what is measured:
+            an item that is not measured is shown as 'not acquired' (to measure it, call
+            apply_measurement_plan first). Replaces an earlier display request that is still open.
+            accepted=true means queued, not shown: the device switches only while the vehicle is stopped.
+            Follow it with get_display_status. accepted=false means nothing was changed; see reason and problems."""
+            return await _call("apply_display_preset", "planner", display.request_display_change, vehicle_id,
+                               preset_id=preset_id, name=name, device_id=device_id,
+                               widgets=None if widgets is None else [_dump(w) for w in widgets],
+                               after_plan_revision_id=after_plan_revision_id,
+                               expires_in_seconds=expires_in_seconds)
+
+        @mcp.tool(auth=read_auth, annotations=READ_ONLY)
+        async def get_display_status(vehicle_id: str, display_request_id: Annotated[
+                str | None, Field(description="omit for the newest request")] = None) -> dict:
+            """Result of a display change. 'outcome': waiting_for_measurement, waiting_for_device,
+            fetched_by_device, held (the device waits until the vehicle is confirmed stopped), applied (the
+            device reports it is shown), rejected, failed, expired, superseded or cancelled; 'reason' says why.
+            Unless it is applied, the previous display stays. last_reported_display is what the device last
+            said it shows."""
+            return await _call("get_display_status", "reader", display.get_display_status, vehicle_id,
+                               display_request_id=display_request_id)
 
     @mcp.custom_route("/healthz", methods=["GET"])
     async def healthz(_: Request) -> JSONResponse:
