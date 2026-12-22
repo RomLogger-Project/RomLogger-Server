@@ -159,14 +159,15 @@ def test_failed_change_with_restored_settings_is_a_failure(env, reached):  # noq
         dev.send(prof, ["P8", "P13"])
         assert st(env, r)["outcome"] == "observed_synthetic"     # for a moment, truthfully
     restored = dev.profile(["P9"])
-    failure = body(dev, r, "failed", result_reason="ecu_no_response;previous_restored",
+    reason = "verification_failed:ecu_no_response;previous_restored"
+    failure = body(dev, r, "failed", result_reason=reason,
                    observed_profile_revision_id=restored)
     ok(dev, failure)
     dev.send(restored, ["P9"])
     assert post(dev, failure).json()["status"] == "already_recorded"
     s = st(env, r)
     c = s["commands"][0]
-    assert (s["outcome"], c["result_reason"]) == ("failed", "ecu_no_response;previous_restored")
+    assert (s["outcome"], c["result_reason"]) == ("failed", reason)
     assert c["stages"]["application"] == "failed"
     assert c["stages"]["quality"] == {"state": "not_applicable"}
     # A failure is final: a later success claim does not turn it around.
