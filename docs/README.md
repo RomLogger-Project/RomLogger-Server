@@ -39,8 +39,8 @@
 | [端末ペアリング登録 契約 v1](interfaces/device_enrollment_v1.md) | 8桁コードの交換 API | 実装済み（#103） |
 | [製品参照層 v1](interfaces/read_model_v1.md) | 検索・統計の境界 | 実装済み（#88） |
 | [計測計画 v1](interfaces/measurement_plan_v1.md) | 下書き・明示承認・模擬配送 | 実装済み（#88・#147。常設配送は #151） |
-| [表示設定の配送 v1](interfaces/display_delivery_v1.md) | 車載表示の変更要求・配送・停車待ち・結果報告、[合成JSON例](interfaces/examples/display_v1/) | 実装済み（S12-C） |
 | [能力情報 v1](interfaces/capability_snapshot_v1.md) | 計測できる項目の送信内容、更新・失効、端末ごとの選択、合成例 | 実装済み（S11-B） |
+| [表示設定の配送 v1](interfaces/display_delivery_v1.md) | 車載表示の変更要求・配送・停車待ち・結果報告、[合成JSON例](interfaces/examples/display_v1/) | 実装済み（S12-C） |
 | [S2〜S4 共有契約](interfaces/server_s2_s4_shared_contracts.md) | 参照層・MCP・計画の関数境界（状態欄 v0.4） | 実装済み |
 | [MCP インターフェース（設計）](interfaces/mcp.md) | AI からのツールと生データアクセスの設計目標 | 一部のみ実装。現行ツールは[運用ガイド §6](ops/product_mcp.md) |
 | [MCP Query v1 JSON Schema](interfaces/telemetry_query_v1.schema.json) | 行・列・条件検索の定義 | 設計目標。where／anchor は未実装 |
