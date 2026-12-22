@@ -20,8 +20,8 @@ async function fillLogin(page: Page, username: string, password: string) {
 
 /** open the nav drawer on mobile so nav links are visible */
 async function openNav(page: Page) {
-  const btn = page.getByRole('button', { name: 'メニュー' })
-  if (await btn.isVisible()) await btn.click()
+  // click() waits for the app to mount; an instant isVisible() check skipped it on slow starts
+  if (test.info().project.name === 'mobile') await page.getByRole('button', { name: 'メニュー' }).click()
 }
 
 test('local: 未ログインは /login へ。ログイン成功で元のページへ戻り、データ API はログイン後だけ', async ({ page }, info) => {
