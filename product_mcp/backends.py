@@ -1,8 +1,9 @@
 """Select the data backends behind the MCP tools.
 
 ``product``: the S2 read model (``product_v1.read_model``) and the S3-C plan
-service (``product_v1.measurement``, planner/reader functions only; approval and
-delivery live in ``product_v1.measurement.approval`` and are never imported here).
+service (``product_v1.measurement``, planner/reader functions only, including the direct
+change request of M3.1 #154; manual approval lives in ``product_v1.measurement.approval``
+and is never imported here).
 
 ``mock``: the contract owners' synthetic fixtures (``MockReadModel`` /
 ``MockPlanService``) for CI and local demos. No real data, no database reads.
@@ -16,7 +17,8 @@ from product_v1.measurement.fixtures import MockPlanService
 from product_v1.read_model.fixtures import VEHICLE_1, VEHICLE_2
 
 READ_FUNCS = read_model.FUNCTIONS
-PLAN_FUNCS = ("list_plannable_parameters", "create_plan_draft", "get_plan_status")
+PLAN_FUNCS = ("list_plannable_parameters", "create_plan_draft", "get_plan_status",
+              "request_measurement_change")
 ERROR_TYPES = (read_model.ReadError, measurement.PlanError)
 
 

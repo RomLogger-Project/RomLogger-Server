@@ -16,7 +16,7 @@ const router = useRouter()
 const STATES = new Set(FILTERS.map((f) => f.value).filter(Boolean))
 
 const state = ref<PlanStateFilter | null>(
-  route.query.state === 'all' ? null : STATES.has(route.query.state as PlanStateFilter) ? route.query.state as PlanStateFilter : 'pending')
+  STATES.has(route.query.state as PlanStateFilter) ? route.query.state as PlanStateFilter : null)
 const vehicleId = ref<string | null>(isUuid(route.query.vehicle) ? route.query.vehicle : null)
 const plans = ref<PlanListItem[]>([])
 const truncated = ref(false)
@@ -36,7 +36,7 @@ async function load() {
 }
 
 watch([state, vehicleId], () => {
-  router.replace({ query: { ...(state.value ? { state: state.value } : { state: 'all' }), ...(vehicleId.value ? { vehicle: vehicleId.value } : {}) } })
+  router.replace({ query: { ...(state.value ? { state: state.value } : {}), ...(vehicleId.value ? { vehicle: vehicleId.value } : {}) } })
   load()
 })
 watch(adminOk, (ok) => { if (ok) load() }, { immediate: true })
@@ -50,11 +50,11 @@ const fmt = (t: string | null) => fmtDateTime(t, store.displayTz, false)
     <div class="d-flex align-center flex-wrap ga-2 mb-2">
       <div class="text-h6">計測計画</div>
       <v-spacer />
-      <v-btn v-if="adminOk" color="primary" variant="tonal" to="/plans/new" data-test="plans-new">下書きを作成</v-btn>
+      <v-btn v-if="adminOk" color="primary" variant="tonal" to="/plans/new" data-test="plans-new">計測を変更する</v-btn>
     </div>
     <AdminGate>
       <v-alert type="info" variant="tonal" density="compact" class="mb-3 text-body-2">
-        AI（MCP）や Web で作られた計画案を確認し、承認・却下します。承認は計画を許可するだけで、端末への配送・適用は別の段階です。
+        AI（MCP）や Web からの計測変更と、その結果を確認します。変更は Server の技術検証に合格すると、許可済みの端末へ配送されます。端末の適用と観測の確認は別の段階です。
         配送できるのは、配送を許可した端末だけです。
       </v-alert>
       <div class="d-flex flex-wrap ga-2 align-center mb-2">
@@ -88,7 +88,7 @@ const fmt = (t: string | null) => fmtDateTime(t, store.displayTz, false)
               <td><div>{{ fmt(p.created_at) }}</div><div class="text-caption text-medium-emphasis">{{ actorText(p.created_by) }}</div></td>
               <td class="text-caption">
                 <template v-if="p.state === 'draft'">下書き {{ fmt(p.draft_expires_at) }}</template>
-                <template v-else-if="p.approval_expires_at">承認 {{ fmt(p.approval_expires_at) }}</template>
+                <template v-else-if="p.approval_expires_at">配送 {{ fmt(p.approval_expires_at) }}</template>
                 <template v-else>—</template>
               </td>
             </tr>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Create a draft (or a new revision of an existing plan via ?base=<id>). Saving creates an
-// immutable draft on the server; it is validated there again and still needs approval.
+// Choose items and rates (?base=<id> starts from an existing plan). The main button asks the
+// Server to validate and queue the change at once (M3.1); a draft can be saved instead.
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { store } from '@/shared/store'
@@ -8,8 +8,8 @@ import { icons } from '@/shared/icons'
 import StateBlock from '@/shared/components/StateBlock.vue'
 import AdminGate from './components/AdminGate.vue'
 import { errorText, isUuid, plansApi } from './api'
-import { availabilityLabel, buildDraft, checkDraft, DRAFT_EXPIRY_OPTIONS, parseRate, PURPOSE_MAX, type Selection } from './model'
-import type { PlannableParameter, PlanLimits, SensorKind } from './types'
+import { availabilityLabel, buildDraft, checkDraft, DRAFT_EXPIRY_OPTIONS, parseRate, problemText, PURPOSE_MAX, refusalText, type Selection } from './model'
+import type { ApplyResponse, PlannableParameter, PlanLimits, SensorKind } from './types'
 
 const route = useRoute()
 const router = useRouter()
@@ -77,6 +77,22 @@ async function save() {
     router.push(`/plans/${r.plan_revision_id}`)
   } catch (e) { saveError.value = `保存できませんでした：${errorText(e)}` } finally { saving.value = false }
 }
+const applying = ref(false)
+const refusal = ref<Extract<ApplyResponse, { accepted: false }> | null>(null)
+const deviceIds = ref<string[]>([])
+const deviceId = ref<string | null>(null)
+watch(vehicleId, () => { refusal.value = null; deviceIds.value = []; deviceId.value = null })
+
+async function apply() {
+  if (!vehicleId.value || !check.value.ok) return
+  applying.value = true; saveError.value = null; refusal.value = null
+  try {
+    const { vehicle_id, purpose: text, parameters } = buildDraft(vehicleId.value, purpose.value, selection.value, 0, null)
+    const r = await plansApi.apply({ vehicle_id, purpose: text, parameters, device_id: deviceId.value })
+    if (r.accepted) router.push(`/plans/${r.plan_revision_id}`)
+    else { refusal.value = r; if (r.device_ids) deviceIds.value = r.device_ids }
+  } catch (e) { saveError.value = `変更を登録できませんでした：${errorText(e)}` } finally { applying.value = false }
+}
 const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.display_name, value: v.vehicle_id })))
 </script>
 
@@ -84,12 +100,11 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
   <div>
     <div class="d-flex align-center flex-wrap ga-2 mb-2">
       <v-btn :prepend-icon="icons.prev" variant="text" size="small" to="/plans">一覧</v-btn>
-      <div class="text-h6">{{ baseId ? '計測計画の新しい改訂' : '計測計画の下書き' }}</div>
+      <div class="text-h6">計測を変更する</div>
     </div>
     <AdminGate>
       <v-alert type="info" variant="tonal" density="compact" class="mb-3 text-body-2">
-        保存すると<b>下書き</b>になります。端末には何も送られません。承認は詳細画面で内容ハッシュを入力して行います。
-        <template v-if="baseId">改訂元の計画は「置き換え済み」になり、承認できなくなります。</template>
+        選んだ項目が、いまの計測項目を<b>すべて置き換えます</b>。変わるのは読み取る項目と周期だけです。Server が検証し、許可済みの端末へ配送します。端末が受け取って適用するまでは変わりません。
       </v-alert>
       <v-row density="compact">
         <v-col cols="12" md="4">
@@ -152,7 +167,15 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
           <ul class="pl-4"><li v-for="w in check.warnings" :key="w">{{ w }}</li></ul>
         </v-alert>
         <v-alert v-if="saveError" type="error" variant="tonal" density="compact" class="mb-2" data-test="draft-save-error">{{ saveError }}</v-alert>
-        <v-btn color="primary" variant="flat" :disabled="!check.ok || saving || !vehicleId" :loading="saving" data-test="draft-save" @click="save">下書きとして保存</v-btn>
+        <v-alert v-if="refusal" type="warning" variant="tonal" density="compact" class="mb-2" data-test="apply-refused">
+          {{ refusalText(refusal) }}
+          <ul v-if="refusal.problems?.length" class="pl-4"><li v-for="(p, i) in refusal.problems" :key="i">{{ problemText(p) }}</li></ul>
+        </v-alert>
+        <v-select v-if="deviceIds.length" v-model="deviceId" :items="deviceIds" label="配送先の端末" density="compact" hide-details class="mb-2 mono" style="max-width: 420px" data-test="apply-device" />
+        <div class="d-flex flex-wrap ga-2">
+          <v-btn color="primary" variant="flat" :disabled="!check.ok || saving || applying || !vehicleId" :loading="applying" data-test="apply-submit" @click="apply">この内容で計測を変更する</v-btn>
+          <v-btn variant="text" :disabled="!check.ok || saving || applying || !vehicleId" :loading="saving" data-test="draft-save" @click="save">下書きとして保存</v-btn>
+        </div>
       </div>
     </AdminGate>
   </div>

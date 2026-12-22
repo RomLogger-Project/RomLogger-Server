@@ -90,7 +90,7 @@ test('MCPの計画案を確認し、内容ハッシュを手入力して承認 �
   await page.locator('[data-test="plan-revoke"]').click()
   await page.locator('[data-test="confirm-reason"] input').fill('試験終了')
   await page.locator('[data-test="confirm-ok"]').click()
-  await expect(page.locator('[data-test="plan-notice"]')).toContainText('承認を取り消しました')
+  await expect(page.locator('[data-test="plan-notice"]')).toContainText('配送を取り消しました')
   await expect(page.locator('[data-test="plan-state"]').first()).toHaveAttribute('data-state', 'revoked')
   await expect(page.locator('[data-test="plan-no-actions"]')).toBeVisible()
   await shot(page, info.project.name, '3-revoked')
@@ -136,7 +136,33 @@ test('配送を許可した端末がない承認済み計画には配送ボタ�
   await expect(page.locator('[data-test="issue-submit"]')).toHaveCount(0)
 })
 
-test('下書きを作成すると詳細（承認待ち）へ移る', async ({ page }, info) => {
+test('承認なしで計測を変更できる：検証に通らない内容は理由を示し、通れば配送待ちになる', async ({ page }, info) => {
+  const v = await vehicleA(page)
+  const mock = installPlansMock(page, v)
+  await page.goto(`/plans/${IDS.mcpDraft}`)
+  await page.locator('[data-test="plan-use"]').click()
+  await expect(page.locator('[data-test="draft-rate-P13"] input')).toHaveValue('5')
+  const submit = page.locator('[data-test="apply-submit"]')
+  await submit.click()                                   // P8 10 Hz + P13 5 Hz
+  await expect(page.locator('[data-test="apply-refused"]')).toContainText('変更していません')
+  await expect(page.locator('[data-test="apply-refused"]')).toContainText('周期が混在')
+  await shot(page, info.project.name, '5-refused')
+  await page.locator('[data-test="draft-rate-P8"] input').fill('5')
+  await submit.click()
+  await expect(page).toHaveURL(new RegExp(`/plans/${IDS.newDraft}$`))
+  await expect(page.locator('[data-test="step-queued"]')).toHaveAttribute('data-state', 'current')
+  await expect(page.locator('[data-test="step-approval"]')).toContainText('人の承認なし')
+  await expect(page.locator('[data-test="plan-history"]')).toContainText('自動受付')
+  await expect(page.locator('[data-test="approve-panel"], [data-test="issue-submit"]')).toHaveCount(0)
+  await shot(page, info.project.name, '6-direct')
+  expect(mock.posted.map((p) => p.path)).toEqual(['plans/apply', 'plans/apply'])
+  expect(mock.posted[1].body).toEqual({
+    vehicle_id: v.id, purpose: '加速時の点火時期を確認（AI提案）', device_id: null,
+    parameters: [{ parameter_id: 'P8', rate_hz: 5 }, { parameter_id: 'P13', rate_hz: 5 }],
+  })
+})
+
+test('下書きを作成すると詳細へ移る', async ({ page }, info) => {
   const v = await vehicleA(page)
   const mock = installPlansMock(page, v)
   await page.goto('/plans/new')

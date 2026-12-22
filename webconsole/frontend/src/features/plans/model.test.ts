@@ -34,6 +34,8 @@ describe('availability is never shown as supported unless verified', () => {
     expect(problemText({ severity: 'error', code: 'RATE_TOO_HIGH', parameter_id: 'P8', max_rate_hz: 10 })).toContain('10 Hz')
     expect(problemText({ severity: 'error', code: 'TOO_MANY_PARAMETERS', sensor_kind: 'ecu', count: 21, max_parameters: 20 })).toContain('ECU')
     expect(problemText({ severity: 'warning', code: 'X_NEW' })).toBe('X_NEW')
+    expect(problemText({ severity: 'error', code: 'KLINE_CAPACITY', count: 8, requested_rate_hz: 8, max_rate_hz: 6.7 })).toContain('6.7 Hz 以下')
+    expect(problemText({ severity: 'error', code: 'MIXED_RATES', sensor_kind: 'ecu', rates_hz: [2, 3] })).toContain('2、3 Hz')
   })
 })
 

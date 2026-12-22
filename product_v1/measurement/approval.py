@@ -1,5 +1,7 @@
 """Explicit human approval and command issuance for measurement plans.
 
+Manual path. Daily use is ``.direct`` (M3.1 #154), which needs none of this.
+
 NOT exported to the product MCP (contract §2/§4): reached only through the
 management CLI ``python -m product_v1.measurement.cli`` and the owner-only
 management API (``product_v1.admin_api.routers.plans``, W4-A). Each function requires
@@ -15,20 +17,13 @@ from datetime import timedelta
 from uuid import uuid4
 
 from ..principal import Principal
+from ._activation import ACTION, COMMAND_MAX_SECONDS, activate, insert_apply_command
 from .errors import PlanError
 from .service import (_connect, _now, _uuid, LIMITS, _catalog, decisions, load_plan,
                       plan_state, validate_parameters)
 
-ACTION = "apply_measurement_plan"
-# A measurement approval must not take away the non-actuating safety controls
-# of the vehicle's active task (suspend_ai_changes; restore_basic_logging is
-# included for when it becomes deliverable). Delivery is still restricted by
-# commands.DELIVERABLE_ACTIONS / simulated-only gates.
-APPROVED_ACTIONS = [ACTION, "suspend_ai_changes", "restore_basic_logging"]
-OPEN_STATUSES = ["queued", "leased", "received", "applying", "applied_unverified", "unknown"]
 MIN_CONFIRM = 12
 APPROVAL_MAX_SECONDS = 24 * 3600
-COMMAND_MAX_SECONDS = 3600
 
 
 def _actor(principal, role, vehicle_id):
@@ -91,46 +86,12 @@ def approve_plan(principal: Principal, plan_revision_id, confirm_hash: str,
         if unverified and not accept_unverified:
             raise PlanError("conflict", "Plan includes unverified capabilities",
                             {"unverified_parameter_ids": unverified})
-        previous = db.execute("""
-            SELECT t.task_id, (SELECT p.plan_revision_id FROM v1_plan_revisions p
-                               WHERE p.task_id=t.task_id
-                               ORDER BY revision_number DESC LIMIT 1) AS plan_revision_id
-            FROM v1_tasks t WHERE t.vehicle_id=%s AND t.state='active'
-        """, (vid,)).fetchone()
-        if previous:
-            pending = db.execute("""SELECT command_id, action, status FROM v1_command_requests
-                WHERE task_id=%s AND action<>%s AND status=ANY(%s)
-                ORDER BY issued_at, command_id""",
-                                 (previous["task_id"], ACTION, OPEN_STATUSES)).fetchall()
-            if pending:
-                # Never silently strand a safety command of the current task.
-                raise PlanError("conflict",
-                                "Active task has unresolved safety commands; resolve them first",
-                                {"commands": [{"command_id": str(r["command_id"]),
-                                               "action": r["action"], "status": r["status"]}
-                                              for r in pending]})
-            # The previously active plan is superseded on the Server. Already
-            # leased commands of it are invalidated as UNKNOWN by claim();
-            # the device keeps its current configuration until it applies the new one.
-            db.execute("UPDATE v1_tasks SET state='completed' WHERE task_id=%s",
-                       (previous["task_id"],))
-        db.execute("UPDATE v1_tasks SET state='active' WHERE task_id=%s", (row["task_id"],))
-        scope_id, now = uuid4(), _now()
-        expires = now + timedelta(seconds=approval_seconds)
-        db.execute("""INSERT INTO v1_approval_scopes
-            (approval_scope_id,task_id,vehicle_id,approved_by,allowed_actions,starts_at,expires_at)
-            VALUES (%s,%s,%s,%s,%s,%s,%s)""",
-                   (scope_id, row["task_id"], vid, actor, APPROVED_ACTIONS, now, expires))
-        db.execute("""INSERT INTO v1_plan_decisions
-            (decision_id,plan_revision_id,decision,decided_by,approval_scope_id,content_hash,reason)
-            VALUES (%s,%s,'approved',%s,%s,%s,%s)""",
-                   (uuid4(), pid, actor, scope_id, row["content_hash"], reason))
+        scope_id, _, expires, previous = activate(
+            db, vid, row["task_id"], pid, row["content_hash"], actor, approval_seconds, reason)
     return {"plan_revision_id": str(pid), "state": "approved",
             "approval_scope_id": str(scope_id), "expires_at": expires.isoformat(),
             "accepted_unverified_parameter_ids": unverified,
-            "previous_plan_revision_id": (str(previous["plan_revision_id"])
-                                          if previous and previous["plan_revision_id"]
-                                          else None)}
+            "previous_plan_revision_id": str(previous) if previous else None}
 
 
 def reject_plan(principal: Principal, plan_revision_id, reason: str | None = None) -> dict:
@@ -225,13 +186,8 @@ def issue_apply_command(principal: Principal, plan_revision_id, device_id,
         expires = min(now + timedelta(seconds=expires_in_seconds), approved["expires_at"])
         if expires <= now:
             raise PlanError("conflict", "Approval expired")
-        command_id = uuid4()
-        db.execute("""INSERT INTO v1_command_requests
-            (command_id,vehicle_id,device_id,task_id,plan_revision_id,approval_scope_id,
-             action,expected_profile_revision_id,issued_at,expires_at)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                   (command_id, vid, did, row["task_id"], pid, approved["approval_scope_id"],
-                    ACTION, expected, now, expires))
+        command_id = insert_apply_command(db, vid, did, row["task_id"], pid,
+                                          approved["approval_scope_id"], now, expires, expected)
     return {"command_id": str(command_id), "plan_revision_id": str(pid),
             "device_id": str(did), "status": "queued", "expires_at": expires.isoformat()}
 

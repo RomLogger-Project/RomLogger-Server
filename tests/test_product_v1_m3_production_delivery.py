@@ -149,9 +149,11 @@ def test_only_the_permitted_device_gets_a_plan_when_delivery_is_always_on(env): 
     assert other.claim()["status"] == "none"
 
 
-def test_production_compose_has_one_default_off_switch_for_both_services():
+def test_production_compose_has_one_default_off_switch_for_every_service():
     want = "${ROMLOGGER_PLAN_DELIVERY:-false}"
     for name in ("compose.production.yaml", "compose.webconsole.yaml"):
         text = (ROOT / name).read_text(encoding="utf-8")
         for var in ("ROMLOGGER_ENABLE_COMMAND_CLAIM", "ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY"):
-            assert f"{var}: {want}" in text, (name, var)
+            # api-v1 and product-mcp in the first file, admin-api in the overlay
+            n = 2 if name == "compose.production.yaml" else 1
+            assert text.count(f"{var}: {want}") == n, (name, var)

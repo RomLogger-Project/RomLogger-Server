@@ -28,7 +28,7 @@
 
 - 生成者は製品MCPのみ。**検証済みaccess token**（issuer/audience/期限/署名/scope）から subject を得て、Server側の付与表（§6 の `0007_mcp_authz`、S3-B所有）から roles・vehicle_ids を引く。tokenのclaimやリクエスト本文に書かれたroles/車両を信用しない。付与が無ければ空集合＝全拒否（fail closed）。
 - 車載端末Bearer（`v1_devices.token_sha256`）からPrincipalを作らない。製品APIの端末認証はPrincipalを使わない。
-- 役割: `reader`（§3全関数）、`planner`（§4 の draft 作成・照会）、`approver`（明示承認。**MCPには公開しない**、管理CLIのみ）、`admin`（付与管理・端末登録、管理CLIのみ）。
+- 役割: `reader`（§3全関数）、`planner`（§4 の draft 作成・照会。2026-12-22 #154 から直接の計測変更を含む）、`approver`（明示承認。**MCPには公開しない**、管理CLIのみ）、`admin`（付与管理・端末登録、管理CLIのみ）。
 - 参照層・計画サービスは**全関数の先頭で** `principal.may_access(vehicle_id)` と役割を検証する（MCP層の検証と二重）。他車両・不存在は同じ `not_found` を返し存在を漏らさない。
 
 ## 3. 参照層（S2）— 6関数
