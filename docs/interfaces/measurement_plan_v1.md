@@ -22,7 +22,7 @@
 | `RATE_TOO_LOW` | 端末アプリの下限（ECU 0.1、GNSS 0.2、IMU 1.0 Hz）より低い |
 | `MIXED_RATES` | 同じ種別（ECU／GNSS／IMU）の中で周期が異なる。1周期で読むため、端末も拒否する |
 
-ECU の周期を省略すると、同じ要求のほかの ECU 項目の周期、なければ 5 Hz（容量を超えるなら収まる値）を Server が決めて結果に示す。未検証（`UNVERIFIED_CAPABILITY`）は警告だけで受け付け、読めるかは端末が確かめる。
+ECU の周期を省略すると、同じ要求のほかの ECU 項目の周期、なければ 5 Hz（容量を超えるなら収まる値）を Server が決めて結果に示す。検証には、適用する端末自身の[能力情報](capability_snapshot_v1.md)を使う（対象端末を決められないときは、項目の検証より先に断る）。未検証（`UNVERIFIED_CAPABILITY`）は警告だけで受け付け、読めるかは端末が確かめる。
 
 **結果**：
 
@@ -77,7 +77,7 @@ ECU の周期を省略すると、同じ要求のほかの ECU 項目の周期�
 直接の計測変更は `request_measurement_change`（§0）。手動の承認・却下・失効・配送発行は `product_v1.measurement.approval`（`__init__` から再公開しない）で、管理CLIと管理API（[admin_api_v1_plans.md](admin_api_v1_plans.md)、Access JWT＋オーナー許可リストで認証。2026-12-21 W4-A 追記）からのみ使う。MCP からは使わない。
 
 - 全関数の先頭で `Principal.may_access(vehicle_id)` と役割を検証。他車両・不存在は同じ `not_found`。
-- `list_plannable_parameters`（reader / planner / approver）: 最新 capability snapshot の ECU 項目（`verified = availability=='verified_readable'`、`unsupported` も表示）＋ #68 固定表の GNSS/IMU（Server に証跡がないため常に `verified=false`, `availability="defined"`）。
+- `list_plannable_parameters`（reader / planner / approver）: 最新 capability snapshot（端末ごと。選び方は[能力情報 v1 §3](capability_snapshot_v1.md)）の ECU 項目（`verified = availability=='verified_readable'`、`unsupported` も表示）＋ #68 固定表の GNSS/IMU（Server に証跡がないため常に `verified=false`, `availability="defined"`）。
 - `create_plan_draft`（planner）: 引数は契約どおり。`expires_in_seconds` は 60〜604800 の整数（必須）。結果に `content_hash` を**追加**（契約キーはすべて維持）。
   - 構造エラー（空、201件以上、重複ID、未知キー、rate≤0、目的0/501文字超、期限範囲外）は保存せず `invalid_argument`／`limit_exceeded`。
   - 意味エラーは保存して `validation.ok=false`: `UNKNOWN_PARAMETER`、`UNSUPPORTED_PARAMETER`、`RATE_TOO_HIGH`、`TOO_MANY_PARAMETERS`。警告: `UNVERIFIED_CAPABILITY`。

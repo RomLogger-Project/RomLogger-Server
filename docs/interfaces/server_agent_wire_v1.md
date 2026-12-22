@@ -263,7 +263,7 @@ Serverは連続したsequenceを前提に到着を待たず、欠番は「未着
 
 `PUT /api/agent/v1/capability-snapshots/{snapshot_id}`
 
-device_id, vehicle_id, logger_version, definition_fingerprint, ecu_identity（分かる場合）, observed_at, parameters（ID・名称・単位・`availability`: `defined|possibly_supported|verified_readable|unsupported|unknown`、根拠）を保存。スナップショットは不変。同じsnapshot_idの異なる内容は409。Serverは古いスナップショットを現在の対応状況と断定しない。パラメーターの「verified_readable」は実ECUの観測履歴等の確認根拠を要する。
+device_id, vehicle_id, logger_version, definition_fingerprint, ecu_identity（分かる場合）, observed_at, parameters（ID・名称・単位・`availability`: `defined|possibly_supported|verified_readable|unsupported|unknown`、根拠）を保存。スナップショットは不変。同じsnapshot_idの異なる内容は409。Serverは古いスナップショットを現在の対応状況と断定しない。パラメーターの「verified_readable」は実ECUの観測履歴等の確認根拠を要する。許容値、更新・失効・選択の規則、再送、合成例は [能力情報 v1](capability_snapshot_v1.md)。
 
 ### IF-005 操作要求取得
 

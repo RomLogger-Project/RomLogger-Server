@@ -76,23 +76,15 @@ def _vehicle_exists(db, vid):
         raise PlanError("not_found", "Vehicle not found")
 
 
-def _latest_snapshot(db, vid):
-    return db.execute("""
-        SELECT snapshot_id, observed_at FROM v1_capability_snapshots
-        WHERE vehicle_id=%s ORDER BY observed_at DESC, created_at DESC, snapshot_id
-        LIMIT 1
-    """, (vid,)).fetchone()
-
-
-def _catalog(db, vid):
-    """Return (snapshot_id|None, {parameter_id: entry})."""
-    snap = _latest_snapshot(db, vid)
+def _catalog(db, vid, device_id=None):
+    """Return (snapshot_id|None, {parameter_id: entry}) for the target device's own list."""
+    snap = store.current_capability_snapshot(db, vid, device_id)
     entries = {}
     if snap:
         for row in db.execute("""
             SELECT parameter_id,name,unit,availability FROM v1_capability_parameters
             WHERE snapshot_id=%s ORDER BY parameter_id
-        """, (snap["snapshot_id"],)).fetchall():
+        """, (snap,)).fetchall():
             if row["parameter_id"].startswith(sensors.RESERVED_PREFIXES):
                 continue  # GNSS/IMU are never ECU capabilities
             entries[row["parameter_id"]] = {
@@ -111,7 +103,7 @@ def _catalog(db, vid):
                 "availability": "defined", "verified": False,
                 "max_rate_hz": LIMITS["per_sensor"][kind]["max_rate_hz"],
             }
-    return (snap["snapshot_id"] if snap else None), entries
+    return snap, entries
 
 
 def _public_limits():

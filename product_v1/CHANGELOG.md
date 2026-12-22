@@ -2,6 +2,18 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [S11-B] 能力情報の選択を端末ごとに（#71 / #154、2026-12-22、Draft PR／未マージ）
+
+### Fixed
+- 計測変更の検証と一覧が、車両内の別の端末や失効した端末の能力情報を使うことがあった。適用する端末自身の一覧だけを使う
+- 進んだ時計で送られた1件が、以後の能力情報を隠し続けることがあった。受信時刻より後の `observed_at` は受信時刻とみなす
+
+### Changed
+- `apply_measurement_plan`：対象端末を決められないときは項目の検証より先に断る。能力情報が未登録なら `suggestions` で知らせる
+
+### Compatibility
+- migration なし（0010 のまま）。API・JSON・エラーコードは不変。OpenAPI に既存の長さ・件数の上限を明記。契約は [capability_snapshot_v1](../docs/interfaces/capability_snapshot_v1.md)
+
 ## [M3] 承認済み読取計画の常設配送（#151 / #150、2026-12-22、Draft PR／未マージ）
 
 ### Added
