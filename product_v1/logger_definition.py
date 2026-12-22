@@ -69,7 +69,8 @@ def inspect(content: bytes) -> str | None:
     root: list[tuple[str, str | None]] = []
 
     def declaration(_version, encoding, _standalone):
-        if encoding is not None and encoding.upper() not in ENCODINGS:
+        declared = (encoding or "UTF-8").upper()
+        if declared not in ENCODINGS or ("ASCII" in declared and not content.isascii()):
             raise encoding_error
 
     def start(name, attributes):
@@ -78,7 +79,8 @@ def inspect(content: bytes) -> str | None:
             parser.StartElementHandler = None
 
     # expat neither reads external DTDs nor external entities unless a handler asks for it.
-    parser = expat.ParserCreate()
+    # The bytes are UTF-8 (checked above); expat itself does not know the alias "UTF8".
+    parser = expat.ParserCreate("UTF-8")
     parser.XmlDeclHandler = declaration
     parser.StartElementHandler = start
     try:

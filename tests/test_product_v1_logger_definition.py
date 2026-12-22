@@ -174,11 +174,19 @@ def test_accepted_doctypes(doctype):
     assert definitions.inspect(xml(doctype=doctype)) == "370"
 
 
+@pytest.mark.parametrize("head", ["", '<?xml version="1.0"?>', '<?xml version="1.0" encoding="utf-8"?>',
+                                  '<?xml version="1.0" encoding="UTF8"?>'])
+def test_accepted_utf8_declarations(head):
+    assert definitions.inspect(xml(head=head)) == "370"
+    assert definitions.inspect(b"\xef\xbb\xbf" + xml(head=head)) == "370"
+
+
 @pytest.mark.parametrize("data,code", [
     (b"", "definition_size"),
     (xml().decode().encode("utf-16"), "definition_encoding"),
     (xml().replace("合成".encode(), b"\x8d\x87"), "definition_encoding"),
     (xml(head='<?xml version="1.0" encoding="Shift_JIS"?>'), "definition_encoding"),
+    (xml(head='<?xml version="1.0" encoding="US-ASCII"?>'), "definition_encoding"),
     (xml(doctype='<!DOCTYPE logger [<!ENTITY a "b">]>'), "definition_entity"),
     (xml(doctype='<!DOCTYPE logger [<!ENTITY % p SYSTEM "file:///etc/passwd">%p;]>'), "definition_entity"),
     (xml()[:-20], "definition_malformed"),
