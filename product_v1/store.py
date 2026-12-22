@@ -173,6 +173,36 @@ def _ensure_segment(db, run_id, segment_id, profile_id):
             raise DomainError(409, "SEGMENT_PROFILE_CONFLICT", "Segment profile changed without a new segment")
 
 
+def _load_profiles(db, profile_ids):
+    if not profile_ids:
+        return {}
+    return {str(r["profile_revision_id"]): {
+                "device_id": r["device_id"], "vehicle_id": r["vehicle_id"],
+                "sensor_kind": r["payload"].get("sensor_kind", "ecu"),
+                "supported": {p["parameter_id"] for p in r["payload"]["parameters"]}}
+            for r in db.execute("""SELECT profile_revision_id,device_id,vehicle_id,payload
+                FROM v1_profile_revisions WHERE profile_revision_id=ANY(%s::uuid[])""",
+                (list(profile_ids),))}
+
+
+def _insert_records(db, vehicle_id, records, values):
+    """Store validated records in batch order; ingest_seq stays consecutive per vehicle."""
+    last = db.execute("""UPDATE v1_ingest_clock SET last_seq=last_seq+%s
+           WHERE vehicle_id=%s RETURNING last_seq""", (len(records), vehicle_id)).fetchone()["last_seq"]
+    first = last - len(records) + 1
+    with db.cursor() as cur:
+        cur.executemany("""INSERT INTO v1_records(record_id,device_id,vehicle_id,run_id,
+             segment_id,kind,sequence,captured_at,source_kind,profile_revision_id,
+             content_hash,payload,sensor_kind,ingest_seq)
+             VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            [(*row, first + i) for i, row in enumerate(records)])
+    if values:
+        record_ids, parameter_ids, numbers = zip(*values)
+        db.execute("""INSERT INTO v1_values(record_id,parameter_id,value)
+              SELECT * FROM unnest(%s::uuid[],%s::text[],%s::float8[])""",
+            (list(record_ids), list(parameter_ids), [float(n) for n in numbers]))
+
+
 def ingest_batch(device: dict, payload: dict):
     if payload["device_id"] != str(device["device_id"]) or payload["vehicle_id"] != str(device["vehicle_id"]):
         raise DomainError(403, "DEVICE_SCOPE", "Device or vehicle mismatch")
@@ -180,7 +210,7 @@ def ingest_batch(device: dict, payload: dict):
     ids = [rec["record_id"] for rec in recs]
     if len(ids) != len(set(ids)):
         raise DomainError(422, "DUPLICATE_RECORD_IN_BATCH", "Repeated record ID in a single batch")
-    new_count = duplicate_count = 0
+    duplicate_count = 0
     with connect() as db:
         vehicle_id = device["vehicle_id"]
         # Serializes both ingest commits and cursor watermark creation, per vehicle.
@@ -191,31 +221,40 @@ def ingest_batch(device: dict, payload: dict):
         _ensure_run(db, device, payload["run_id"])
         db.execute("""INSERT INTO v1_ingest_clock(vehicle_id,last_seq) VALUES (%s,0)
             ON CONFLICT DO NOTHING""", (vehicle_id,))
+        # One lookup per batch, not per record: a full batch is 128 records and every
+        # round trip is multiplied by it. The vehicle lock above keeps these answers valid
+        # until commit; what this batch itself adds is tracked in seen_sequences/segments.
+        known = {str(r["record_id"]): r["content_hash"] for r in db.execute(
+            "SELECT record_id,content_hash FROM v1_records WHERE record_id=ANY(%s::uuid[])",
+            (ids,))}
+        observations = [rec for rec in recs if rec["kind"] == "observation"]
+        profiles = _load_profiles(db, {rec["profile_revision_id"] for rec in observations})
+        seen_sequences = {r["sequence"] for r in db.execute(
+            """SELECT sequence FROM v1_records
+               WHERE run_id=%s AND kind='observation' AND sequence=ANY(%s)""",
+            (payload["run_id"], [rec["sequence"] for rec in observations]))} if observations else set()
+        segments = set()
+        new_records, new_values = [], []
         for rec in recs:
             rec_hash = digest({"device_id": payload["device_id"], "vehicle_id": payload["vehicle_id"],
                                "run_id": payload["run_id"], "record": rec})
-            old = db.execute("SELECT content_hash FROM v1_records WHERE record_id=%s",
-                             (rec["record_id"],)).fetchone()
-            if old:
-                if old["content_hash"] != rec_hash:
+            if rec["record_id"] in known:
+                if known[rec["record_id"]] != rec_hash:
                     raise DomainError(409, "RECORD_ID_CONFLICT",
                                       "Record ID is already used for different data",
                                       {"record_id": rec["record_id"]})
                 duplicate_count += 1
                 continue
             if rec["kind"] == "observation":
-                p = db.execute("""SELECT device_id,vehicle_id,payload
-                     FROM v1_profile_revisions WHERE profile_revision_id=%s""",
-                    (rec["profile_revision_id"],)).fetchone()
+                p = profiles.get(rec["profile_revision_id"])
                 if not p:
                     raise DomainError(422, "UNKNOWN_PROFILE_REVISION", "Register profile definition first",
                                       {"record_id": rec["record_id"]})
                 if p["device_id"] != device["device_id"] or p["vehicle_id"] != vehicle_id:
                     raise DomainError(409, "PROFILE_SCOPE", "Profile belongs to another device or vehicle")
-                sensor_kind = p["payload"].get("sensor_kind", "ecu")
-                supported = {p["parameter_id"] for p in p["payload"]["parameters"]}
+                sensor_kind = p["sensor_kind"]
                 fields = [v["parameter_id"] for v in rec["values"]]
-                if len(fields) != len(set(fields)) or not set(fields).issubset(supported):
+                if len(fields) != len(set(fields)) or not p["supported"].issuperset(fields):
                     raise DomainError(422, "PARAMETER_MISMATCH", "Invalid or duplicate parameter",
                                       {"record_id": rec["record_id"]})
                 if rec["source_kind"] not in sensors.ALLOWED_SOURCES[sensor_kind]:
@@ -229,35 +268,29 @@ def ingest_batch(device: dict, payload: dict):
                     raise DomainError(422, bad_value[0], "Sensor value failed validation",
                                       {"record_id": rec["record_id"],
                                        "parameter_id": bad_value[1]})
-                collision = db.execute("""SELECT record_id FROM v1_records
-                     WHERE run_id=%s AND kind='observation' AND sequence=%s""",
-                      (payload["run_id"],rec["sequence"])).fetchone()
-                if collision:
+                if rec["sequence"] in seen_sequences:
                     raise DomainError(409, "SEQUENCE_CONFLICT", "Sequence already used by another record",
                                       {"record_id": rec["record_id"]})
-                _ensure_segment(db,payload["run_id"],rec["segment_id"],rec["profile_revision_id"])
+                seen_sequences.add(rec["sequence"])
+                segment = (rec["segment_id"], rec["profile_revision_id"])
+                new_values += [(rec["record_id"], v["parameter_id"], v["value"]) for v in rec["values"]]
             else:
                 sensor_kind = None
                 if rec["source_kind"] not in ("ecu", "synthetic", "agent"):
                     raise DomainError(422, "SOURCE_KIND_MISMATCH",
                                       "device_sensor is valid only for GNSS/IMU observations",
                                       {"record_id": rec["record_id"]})
-                _ensure_segment(db,payload["run_id"],rec.get("segment_id"),None)
-            seq = db.execute("""UPDATE v1_ingest_clock SET last_seq=last_seq+1
-                   WHERE vehicle_id=%s RETURNING last_seq""",(vehicle_id,)).fetchone()["last_seq"]
-            db.execute("""INSERT INTO v1_records(record_id,device_id,vehicle_id,run_id,
-                 segment_id,kind,sequence,captured_at,source_kind,profile_revision_id,
-                 content_hash,payload,ingest_seq,sensor_kind)
-                 VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-                (rec["record_id"],device["device_id"],vehicle_id,payload["run_id"],
+                segment = (rec.get("segment_id"), None)
+            if segment not in segments:
+                _ensure_segment(db, payload["run_id"], *segment)
+                segments.add(segment)
+            new_records.append((rec["record_id"],device["device_id"],vehicle_id,payload["run_id"],
                  rec.get("segment_id"),rec["kind"],rec.get("sequence"),
                  rec["captured_at"],rec["source_kind"],rec.get("profile_revision_id"),
-                 rec_hash,Jsonb(rec),seq,sensor_kind))
-            if rec["kind"] == "observation":
-                for value in rec["values"]:
-                    db.execute("""INSERT INTO v1_values(record_id,parameter_id,value)
-                          VALUES(%s,%s,%s)""",(rec["record_id"],value["parameter_id"],value["value"]))
-            new_count += 1
+                 rec_hash,Jsonb(rec),sensor_kind))
+        if new_records:
+            _insert_records(db, vehicle_id, new_records, new_values)
+        new_count = len(new_records)
         # db context commits only if all checks, inserts and indexes succeeded.
     return {"status":"committed","batch_id":payload["batch_id"],
             "record_count":len(recs),"inserted_count":new_count,"duplicate_count":duplicate_count}

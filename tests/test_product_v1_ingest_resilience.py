@@ -226,3 +226,87 @@ def test_stale_status_does_not_overwrite_fresher_state(subject):
                           (subject["device"],)).fetchone()
     assert record["state"]["logger_state"]=="logging"
     assert record["reported_at"].isoformat()=="2026-10-13T01:02:00+00:00"
+
+
+def send(subject, run, records):
+    return post(subject, batch(subject, run, records))
+
+
+def stored(run):
+    with store.connect() as db:
+        return db.execute("""SELECT record_id,sequence,ingest_seq,
+              (SELECT count(*) FROM v1_values v WHERE v.record_id=r.record_id) AS n
+              FROM v1_records r WHERE run_id=%s ORDER BY ingest_seq""", (run,)).fetchall()
+
+
+def test_full_batch_needs_a_bounded_number_of_statements(subject, monkeypatch):
+    """A vehicle sends about 35 records/s; per-record round trips made the ACK take 2 s."""
+    calls = []
+    original = psycopg.Connection.execute
+    monkeypatch.setattr(psycopg.Connection, "execute",
+                        lambda self, *a, **k: (calls.append(a[0]), original(self, *a, **k))[1])
+    run, segment = uuid4(), uuid4()
+    counts = []
+    for start, size in ((0, 1), (1, 128)):
+        calls.clear()
+        assert send(subject, run, [one(subject, run, start+i, segment) for i in range(size)]
+                    ).status_code == 200
+        counts.append(len(calls))
+    assert counts[0] == counts[1]
+    assert len(stored(run)) == 129
+
+
+def test_partial_replay_keeps_batch_order_and_consecutive_ingest_seq(subject):
+    run, segment = uuid4(), uuid4()
+    first = [one(subject, run, i, segment) for i in range(3)]
+    assert send(subject, run, first).json()["inserted_count"] == 3
+    new = [one(subject, run, i, segment) for i in (5, 4)]
+    mixed = [first[2], new[0], first[0], new[1]]
+    body = send(subject, run, mixed).json()
+    assert (body["record_count"], body["inserted_count"], body["duplicate_count"]) == (4, 2, 2)
+    rows = stored(run)
+    assert [r["sequence"] for r in rows] == [0, 1, 2, 5, 4]
+    assert [r["ingest_seq"] for r in rows] == [1, 2, 3, 4, 5]
+    assert all(r["n"] == 1 for r in rows)
+    # A pure replay does not advance the clock.
+    assert send(subject, run, mixed).json()["inserted_count"] == 0
+    assert send(subject, run, [one(subject, run, 6, segment)]).status_code == 200
+    assert stored(run)[-1]["ingest_seq"] == 6
+
+
+@pytest.mark.parametrize("within_batch", [True, False])
+def test_sequence_reuse_is_rejected_atomically(subject, within_batch):
+    run, segment = uuid4(), uuid4()
+    records = [one(subject, run, 7, segment), one(subject, run, 7, segment)]
+    if not within_batch:
+        assert send(subject, run, records[:1]).status_code == 200
+        records = [one(subject, run, 8, segment), records[1]]
+    response = send(subject, run, records)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "SEQUENCE_CONFLICT"
+    assert len(stored(run)) == (0 if within_batch else 1)
+
+
+def test_segment_checks_apply_to_every_distinct_segment_in_the_batch(subject):
+    run, other_run, segment, foreign = uuid4(), uuid4(), uuid4(), uuid4()
+    assert send(subject, other_run, [one(subject, other_run, 0, foreign)]).status_code == 200
+    response = send(subject, run, [one(subject, run, 0, segment), one(subject, run, 1, segment),
+                                   one(subject, run, 2, foreign)])
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "SEGMENT_CONFLICT"
+    assert stored(run) == []
+
+
+def test_events_without_segment_and_before_the_first_observation(subject):
+    run, segment = uuid4(), uuid4()
+    def event(segment_id):
+        rec = {"record_id": str(uuid4()), "kind": "event", "captured_at": "2026-10-13T01:00:00Z",
+               "source_kind": "agent", "event_type": "synthetic", "data": {}}
+        return {**rec, "segment_id": str(segment_id)} if segment_id else rec
+    assert send(subject, run, [event(None), event(segment)]).status_code == 200
+    assert send(subject, run, [event(segment), one(subject, run, 0, segment)]).status_code == 200
+    with store.connect() as db:
+        row = db.execute("SELECT profile_revision_id FROM v1_segments WHERE segment_id=%s",
+                         (segment,)).fetchone()
+    assert str(row["profile_revision_id"]) == subject["profile"]
+    assert len(stored(run)) == 4
