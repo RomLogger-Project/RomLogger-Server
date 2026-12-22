@@ -230,7 +230,7 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 | `audit_id` | UUID |
 | `at` | 時刻（DB の now()） |
 | `subject_sha256` | 呼び出し主体の SHA-256。0.2 以降は assertion の `sub`（`web:<user_id>`）、0.1 の行は `access:<sub>`（メールアドレス・ユーザー名は記録しない） |
-| `action` | `vehicle.create` / `vehicle.rename` / `device.revoke` / `enrollment_code.issue` / `enrollment_code.revoke_pending`（W4 は `plan.*`） |
+| `action` | `vehicle.create` / `vehicle.rename` / `device.revoke` / `enrollment_code.issue` / `enrollment_code.revoke_pending`（W4 は `plan.*`、S12 は `display.apply`・`display.cancel`、対象は `display_request`） |
 | `target_kind` / `target_id` | `vehicle` / `device` / `plan_revision` 等と ID |
 | `result` | `ok` または `denied:<code>` / `error:<code>` |
 

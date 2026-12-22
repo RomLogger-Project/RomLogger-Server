@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 版 | **1.0**（2026-12-22）。以後の変更は後方互換の追加だけにし、互換性を壊す場合は `/display/v2` を設ける |
-| 指示書 | [S11〜S13](../instructions/2026-12-22_S11-S13_ai_integration.md) C 節 |
+| 指示書 | [S11〜S13](https://github.com/zawa356/RomRaiderServer/blob/aa0cd3ef260b7145929dd0c8150e0fd7015aed94/docs/instructions/2026-12-22_S11-S13_ai_integration.md) C 節 |
 | 対象 | Server（`product_v1/display/`）と Android（`RemoteDisplayPresetReceiver`、`DisplayPresetValidator`） |
 | 表示 JSON | Android の既存形式 schemaVersion 1（`DisplayPreset.kt`、Android main `8d4a494`）を**そのまま**使う |
 | 合成例 | [examples/display_v1/](examples/display_v1/)（ID・値はすべて架空。Server の試験で実装と照合する） |

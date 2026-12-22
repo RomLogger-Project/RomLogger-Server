@@ -69,7 +69,7 @@ def _suggestions(problems):
     return list(dict.fromkeys(out))
 
 
-def choose_device(db, vid, wanted):
+def _choose_device(db, vid, wanted):
     """Return (device_id, None) or (None, refusal). Never guesses between devices."""
     permitted = [r["device_id"] for r in db.execute("""
         SELECT device_id FROM v1_devices WHERE vehicle_id=%s AND revoked_at IS NULL
@@ -123,7 +123,7 @@ def request_measurement_change(principal: Principal, vehicle_id, purpose, parame
         if any(os.environ.get(f) != "true"
                for f in ("ROMLOGGER_ENABLE_COMMAND_CLAIM", delivery.ENV_FLAG)):
             return _refused("delivery_disabled")
-        device, refusal = choose_device(db, vid, wanted)
+        device, refusal = _choose_device(db, vid, wanted)
         if refusal:
             return refusal
         if pending_safety_commands(db, vid):

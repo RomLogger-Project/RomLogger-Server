@@ -230,7 +230,7 @@ sequenceDiagram
 
 ## 9. 製品実装（S3-B, 2026-12-20）
 
-`product_mcp/`（別プロセス）が第1段階の参照系6ツール（`list_drive_sessions`・`list_events` を除く）と、計画draftの `list_plannable_parameters` / `submit_plan_draft` / `get_plan_status`、自己確認用 `get_my_access` を公開する。2026-12-22 #154 から、検証と配送登録を1回で行う `apply_measurement_plan` も公開する（[詳細](measurement_plan_v1.md)）。引数・結果は[共有契約 v0.2](server_s2_s4_shared_contracts.md) §3/§4 に従う。認証は OAuth（FastMCP プロキシ＋Entra ID）、認可はサーバー付与表（`0007_mcp_authz`）。`query_telemetry` の `where`/`anchor` は本版では `unsupported`。運用は [docs/ops/product_mcp.md](../ops/product_mcp.md)。ChatGPT実接続・Live は未検証（本書§8の外部検証依存は継続）。
+`product_mcp/`（別プロセス）が第1段階の参照系6ツール（`list_drive_sessions`・`list_events` を除く）と、計画draftの `list_plannable_parameters` / `submit_plan_draft` / `get_plan_status`、自己確認用 `get_my_access` を公開する。2026-12-22 #154 から、検証と配送登録を1回で行う `apply_measurement_plan` も公開する（[詳細](measurement_plan_v1.md)）。S12 から、車載表示を変える `apply_display_preset` と結果照会の `get_display_status` も公開する（[詳細](display_delivery_v1.md)）。引数・結果は[共有契約 v0.2](server_s2_s4_shared_contracts.md) §3/§4 に従う。認証は OAuth（FastMCP プロキシ＋Entra ID）、認可はサーバー付与表（`0007_mcp_authz`）。`query_telemetry` の `where`/`anchor` は本版では `unsupported`。運用は [docs/ops/product_mcp.md](../ops/product_mcp.md)。ChatGPT実接続・Live は未検証（本書§8の外部検証依存は継続）。
 
 ## 改訂履歴
 
@@ -239,3 +239,4 @@ sequenceDiagram
 | 2026-10-12 | 0.1.0 | MCPツール一覧、SQL同等の列行・複合条件検索、認可境界、ライブ制約を初稿として規定 |\n| 2026-10-12 | 1.0.0 | 詳細設計、3値条件検索、機械可読な検索スキーマ、OAuth候補を整理 |
 | 2026-12-20 | 1.1.0 | §9 製品実装（S3-B）の公開範囲・認証方式を追記 |
 | 2026-12-22 | 1.2.0 | 直接の計測変更 `apply_measurement_plan` を追加（#154）。設計案の `request_plan_application`／`approval_scope_id` は採用しない |
+| 2026-12-22 | 1.3.0 | 表示の変更 `apply_display_preset`・`get_display_status` を追加（S12、#94） |

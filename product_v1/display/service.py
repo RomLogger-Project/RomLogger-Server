@@ -11,7 +11,7 @@ from psycopg.types.json import Jsonb
 from .. import store
 from ..measurement import delivery as plan_delivery
 from ..measurement._activation import pending_safety_commands
-from ..measurement.direct import MESSAGES as DIRECT_MESSAGES, choose_device
+from ..measurement.direct import MESSAGES as DIRECT_MESSAGES, _choose_device
 from ..measurement.errors import PlanError
 from ..measurement.review import actor
 from ..measurement.service import _catalog, _connect, _require, _uuid, _vehicle_exists
@@ -81,6 +81,9 @@ def request_display_change(principal: Principal, vehicle_id, preset_id=None, wid
     with _connect() as db:
         db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE", (vid,))
         _vehicle_exists(db, vid)
+        device, refusal = _choose_device(db, vid, wanted)
+        if refusal:
+            return refusal
         if preset_id is not None:
             preset = presets.BUILT_IN.get(preset_id) if isinstance(preset_id, str) else None
             if preset is None:
@@ -96,9 +99,6 @@ def request_display_change(principal: Principal, vehicle_id, preset_id=None, wid
             source = "custom"
         if not delivery_enabled():
             return _refused("delivery_disabled")
-        device, refusal = choose_device(db, vid, wanted)
-        if refusal:
-            return refusal
         if pending_safety_commands(db, vid):
             return _refused("safety_command_pending")
         if after is not None:
