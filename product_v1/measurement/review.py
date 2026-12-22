@@ -196,11 +196,10 @@ def plan_detail(principal: Principal, plan_revision_id) -> dict:
             status["state"], meta["validation_ok"],
             status["approval"]["approval_scope_id"] is not None),
         "delivery": {
-            # Facts only. Delivery to a real vehicle does not exist in v1.
+            # Facts only. "simulated" is a historical name for "delivery permitted" (#151).
             "simulated_devices": devices,
             "command_claim_enabled": os.environ.get("ROMLOGGER_ENABLE_COMMAND_CLAIM") == "true",
             "simulated_delivery_enabled": os.environ.get(delivery.ENV_FLAG) == "true",
-            "real_vehicle_delivery": "unsupported",
         },
     })
     return status

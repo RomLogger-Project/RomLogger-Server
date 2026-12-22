@@ -466,7 +466,10 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
         state, approval_state = plan_state(row, decided)
         approved = decided.get("approved")
         cmds = db.execute("""
-            SELECT c.command_id, c.device_id, c.vehicle_id, c.status, c.issued_at,
+            SELECT c.command_id, c.device_id, c.vehicle_id, c.issued_at,
+                   CASE WHEN c.status='queued' AND c.lease_until IS NULL
+                             AND c.expires_at<=now()
+                        THEN 'expired' ELSE c.status END AS status,
                    c.expires_at, c.updated_at,
                    (c.lease_until IS NOT NULL OR EXISTS (
                       SELECT 1 FROM v1_command_reports cr WHERE cr.command_id=c.command_id

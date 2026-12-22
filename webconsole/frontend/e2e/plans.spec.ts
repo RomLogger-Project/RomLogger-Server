@@ -29,7 +29,7 @@ test('管理APIが無効なら計測計画のメニューも操作もない', as
   await expect(page.locator('[data-test="plans-new"], [data-test="approve-submit"], [data-test="plan-reject"]')).toHaveCount(0)
 })
 
-test('MCPの計画案を確認し、内容ハッシュを手入力して承認 → 模擬端末へ配送登録', async ({ page }, info) => {
+test('MCPの計画案を確認し、内容ハッシュを手入力して承認 → 端末へ配送登録', async ({ page }, info) => {
   const v = await vehicleA(page)
   const mock = installPlansMock(page, v)
   await page.goto('/plans')
@@ -125,7 +125,7 @@ test('承認が拒否されたら成功表示を出さない', async ({ page }) 
   await expect(page.locator('[data-test="plan-state"]').first()).toHaveAttribute('data-state', 'draft')
 })
 
-test('模擬端末がない承認済み計画には配送ボタンを置かない', async ({ page }) => {
+test('配送を許可した端末がない承認済み計画には配送ボタンを置かない', async ({ page }) => {
   const v = await vehicleA(page)
   installPlansMock(page, v, { simulatedDevices: false })
   await page.goto(`/plans/${IDS.mcpDraft}`)

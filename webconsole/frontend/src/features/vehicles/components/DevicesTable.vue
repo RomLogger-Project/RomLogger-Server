@@ -39,7 +39,7 @@ defineEmits<{ revoke: [device: AdminDevice] }>()
           <template v-if="d.last_run_at">{{ fmtDateTime(d.last_run_at, store.displayTz, false) }}</template>
           <span v-else class="text-medium-emphasis">なし</span>
         </td>
-        <td>{{ d.plan_delivery === 'simulated' ? '模擬' : '無効' }}</td>
+        <td>{{ d.plan_delivery === 'simulated' ? '許可' : '未許可' }}</td>
         <td class="text-right">
           <v-btn v-if="d.state === 'active'" size="small" color="error" variant="text" :data-test="'device-revoke-' + d.device_id"
                  @click="$emit('revoke', d)">失効</v-btn>

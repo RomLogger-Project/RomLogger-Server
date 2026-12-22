@@ -39,7 +39,7 @@ export function installPlansMock(page: Page, vehicle: { id: string; name: string
     approval: { state: 'pending', approval_scope_id: null, expires_at: null }, parameters: [], commands: [],
     created_by: { origin: 'mcp', hint: '3f2a9c1b7d4e' }, created_at: iso(now - 60e3), capability_snapshot_id: null,
     base: null, task_revisions: [], history: [], available_actions: ['approve', 'reject'],
-    delivery: { simulated_devices: opts.simulatedDevices === false ? [] : [{ device_id: IDS.device, plan_delivery_mode: 'simulated' }], command_claim_enabled: false, simulated_delivery_enabled: false, real_vehicle_delivery: 'unsupported' },
+    delivery: { simulated_devices: opts.simulatedDevices === false ? [] : [{ device_id: IDS.device, plan_delivery_mode: 'simulated' }], command_claim_enabled: false, simulated_delivery_enabled: false },
     ...extra,
   })
   plans.set(IDS.mcpDraft, base(IDS.mcpDraft, HASH_A, {

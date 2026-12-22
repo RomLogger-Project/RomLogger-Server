@@ -240,6 +240,10 @@ jobs:
             case " $mcp " in *" $bad "*) echo "product-mcp has $bad" >&2; exit 1;; esac
           done
           test "$($PROD exec -T api-v1 python -c 'import os;print(os.environ["ROMLOGGER_ENABLE_COMMAND_CLAIM"])')" = "false"
+          # #151: only ROMLOGGER_PLAN_DELIVERY=true turns approved-plan delivery on.
+          flags() { "$@" config --format json | python3 -c 'import json,sys;e=json.load(sys.stdin)["services"]["api-v1"]["environment"];print(e["ROMLOGGER_ENABLE_COMMAND_CLAIM"],e["ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY"])'; }
+          test "$(flags $PROD)" = "false false"
+          test "$(ROMLOGGER_PLAN_DELIVERY=true flags $PROD)" = "true true"
           test "$($PROD exec -T api-v1 python -c 'import os;print(os.environ["ROMLOGGER_ENROLLMENT_ALLOW_HTTP"])')" = "false"
           who() { $PROD exec -T "$1" python -c 'import os,psycopg;print(psycopg.connect(os.environ["DATABASE_URL"]).execute("select current_user").fetchone()[0])'; }
           test "$(who api-v1)" = "romlogger_app"

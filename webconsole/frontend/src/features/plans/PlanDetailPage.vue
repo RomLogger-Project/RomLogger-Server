@@ -146,8 +146,8 @@ async function decide(reason: string | null) {
                     </tbody>
                   </v-table>
                   <div class="text-caption text-medium-emphasis mt-2">
-                    実車への配送機能はありません。模擬端末の配送には Server 側で配送フラグの有効化が必要です
-                    （現在：command claim {{ plan.delivery.command_claim_enabled ? '有効' : '無効' }}、模擬配送 {{ plan.delivery.simulated_delivery_enabled ? '有効' : '無効' }}）。
+                    変更されるのは読み取る項目と周期だけです。Server の配送機能：<span data-test="delivery-switch">{{ plan.delivery.command_claim_enabled && plan.delivery.simulated_delivery_enabled ? '有効' : '無効' }}</span>。
+                    端末の報告だけでは計測できたことになりません。観測確認が「計画どおりの観測を確認」になるまでは未確認です。
                   </div>
                 </v-card-text>
               </v-card>

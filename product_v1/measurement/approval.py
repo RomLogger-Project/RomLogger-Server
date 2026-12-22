@@ -8,8 +8,8 @@ approval requires the operator to restate the plan's content hash prefix so that
 neither natural language nor an AI suggestion alone can approve a plan.
 
 Nothing here contacts a vehicle. Issued ``apply_measurement_plan`` commands are
-only deliverable to devices flagged ``plan_delivery_mode='simulated'`` while
-``ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true`` (see delivery.py).
+only deliverable to devices the operator permitted (``plan_delivery_mode='simulated'``;
+historical name) while ``ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true`` (see delivery.py).
 """
 from datetime import timedelta
 from uuid import uuid4
@@ -201,14 +201,19 @@ def issue_apply_command(principal: Principal, plan_revision_id, device_id,
             raise PlanError("not_found", "Device not found for this vehicle",
                             {"field": "device_id"})
         if device["plan_delivery_mode"] != "simulated":
-            # Never queue a plan for a non-mock device, even if it could only be
-            # delivered after someone later flips the mode.
-            raise PlanError("conflict", "Device is not a simulated plan-delivery client",
+            # Never queue a plan for a device without permission, even if it could only
+            # be delivered after someone later flips the mode.
+            raise PlanError("conflict", "Plan delivery is not permitted for this device",
                             {"field": "device_id"})
         if expected is not None and not db.execute("""SELECT 1 FROM v1_profile_revisions
                 WHERE profile_revision_id=%s AND device_id=%s""", (expected, did)).fetchone():
             raise PlanError("not_found", "Expected profile revision not found",
                             {"field": "expected_profile_revision_id"})
+        # Never handed to a device and past its expiry: closed, so the still approved
+        # plan can be issued again (#151). A command that was ever leased stays open.
+        db.execute("""UPDATE v1_command_requests SET status='expired',updated_at=now()
+            WHERE plan_revision_id=%s AND device_id=%s AND status='queued'
+              AND lease_until IS NULL AND expires_at<=now()""", (pid, did))
         open_cmd = db.execute("""SELECT command_id FROM v1_command_requests
             WHERE plan_revision_id=%s AND device_id=%s AND status NOT IN
               ('rejected','failed','expired','cancelled') LIMIT 1""", (pid, did)).fetchone()
@@ -232,7 +237,8 @@ def issue_apply_command(principal: Principal, plan_revision_id, device_id,
 
 
 def set_device_delivery_mode(principal: Principal, device_id, simulated: bool) -> dict:
-    """admin: mark a MOCK client. There is no mode for a real vehicle."""
+    """admin: permit (True) or withdraw (False) plan delivery for ONE device.
+    The stored value 'simulated' is a historical name; it does not mark data synthetic."""
     did = _uuid(device_id, "device_id")
     with _connect() as db:
         row = db.execute("SELECT vehicle_id FROM v1_devices WHERE device_id=%s",

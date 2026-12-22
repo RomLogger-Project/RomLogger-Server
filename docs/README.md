@@ -12,6 +12,7 @@
 | --- | --- |
 | [本番運用の最小準備](ops/production_readiness.md) | **本番の正本**。`compose.production.yaml` の起動、環境変数の許可リスト、DB ロール分離、公開前チェックリスト、暗号化バックアップと復元、ログ、監視 |
 | [入口（nginx と Cloudflare Tunnel）](../deploy/ingress/README.md) | ホスト・パス限定の入口、`/register` のレート制限、path-only ログ、実経路ゲートの判定 |
+| [計測計画の常設配送](ops/plan_delivery.md) | 本番の日常運用：有効化、端末許可、承認・発行、停止、取消しの境界（#151） |
 | [Server runbook](ops/server_runbook.md) | ローカル・使い捨て環境での起動・停止、migration、障害の切り分け、計測計画の承認と模擬配送 |
 | [製品MCP運用ガイド](ops/product_mcp.md) | product-mcp の構成、認証と認可の分離、環境変数、利用者の付与、ツール一覧 |
 | [Entra／ChatGPT／Claude 接続手順](ops/product_mcp_entra_chatgpt_setup.md) | Entra アプリ登録、client secret の扱い、コネクタ追加、付与、D1〜D6、よくある失敗 |
@@ -37,7 +38,7 @@
 | [Agent API v1 OpenAPI 3.1](interfaces/agent_api_v1.openapi.json) | 上記の機械可読定義（CI で実装と照合） | 実装済み |
 | [端末ペアリング登録 契約 v1](interfaces/device_enrollment_v1.md) | 8桁コードの交換 API | 実装済み（#103） |
 | [製品参照層 v1](interfaces/read_model_v1.md) | 検索・統計の境界 | 実装済み（#88） |
-| [計測計画 v1](interfaces/measurement_plan_v1.md) | 下書き・明示承認・模擬配送 | 実装済み（#88、模擬端末のみ） |
+| [計測計画 v1](interfaces/measurement_plan_v1.md) | 下書き・明示承認・模擬配送 | 実装済み（#88・#147。常設配送は #151） |
 | [S2〜S4 共有契約](interfaces/server_s2_s4_shared_contracts.md) | 参照層・MCP・計画の関数境界（状態欄 v0.4） | 実装済み |
 | [MCP インターフェース（設計）](interfaces/mcp.md) | AI からのツールと生データアクセスの設計目標 | 一部のみ実装。現行ツールは[運用ガイド §6](ops/product_mcp.md) |
 | [MCP Query v1 JSON Schema](interfaces/telemetry_query_v1.schema.json) | 行・列・条件検索の定義 | 設計目標。where／anchor は未実装 |

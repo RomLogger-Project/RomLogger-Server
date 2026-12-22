@@ -102,7 +102,6 @@ def test_draft_list_and_detail_show_hash_and_pending(env):
     assert det["confirm_hash"] == d["content_hash"][:12]
     assert det["history"] == [] and det["base"] is None
     assert [p["parameter_id"] for p in det["parameters"]] == ["P8", "P13"]
-    assert det["delivery"]["real_vehicle_delivery"] == "unsupported"
     assert det["delivery"]["simulated_devices"] == []        # device not flagged yet
     # The principal subject is never shown in full.
     assert "web:" not in str(listed) and "web:" not in str(det)
