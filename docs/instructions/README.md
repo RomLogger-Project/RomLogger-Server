@@ -32,3 +32,4 @@ Claude Code / Codex 等に渡す実装・研究指示書をこのディレクト
 | [Web Console: W6 ローカル認証・汎用OIDC SSO](2026-12-21_WEB_W6_auth_portability.md) | #140 / #139 | 認証汎用化・並列開発・Lab受入 |
 | [M3.1 都度承認を廃止・技術検証後に直接配送](2026-12-22_M3_1_direct_plan_delivery.md) | #154 | 実装・Draft PR（本番反映は要承認） |
 | [M3 承認済み読取計画の常設配送](2026-12-22_M3_production_delivery.md) | #151 / #150 / #149 | 実装・本番反映（要承認） |
+| [S11〜S13 AI連携・表示・復旧](2026-12-22_S11-S13_ai_integration.md) | #71 / #76 / #94 / #154 | Server B・C・F、隔離結合・Draft PR |
