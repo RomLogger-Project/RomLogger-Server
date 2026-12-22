@@ -349,3 +349,30 @@ def test_late_results_after_a_manual_resolution_change_nothing(env, resolved):  
     ok(dev, body(dev, new, "received"), body(dev, new, "applying"),
        body(dev, new, "failed", result_reason="synthetic"))
     assert (st(env, new)["outcome"], st(env, r)["outcome"]) == ("failed", resolved)
+
+
+# ---------------------------------------------------------------- applied, never confirmed
+
+def test_missing_confirmation_holds_the_next_change_until_it_arrives(env):  # noqa: F811
+    dev = env["dev"]
+    r, lease = leased(env)
+    kw = {"observed_profile_revision_id": dev.apply(lease["measurement_plan"])}
+    ok(dev, body(dev, r, "received"), body(dev, r, "applying"), body(dev, r, "applied_unverified", **kw))
+    waiting = ask(env, ["P8"])
+    assert waiting["state"] == "queued"                          # accepted, but held back
+    dev.reconcile()
+    assert dev.claim()["status"] == "none" and st(env, waiting)["outcome"] == "waiting_for_device"
+    ok(dev, body(dev, r, "verified", **kw))
+    assert dev.claim()["command"]["command_id"] == waiting["command_id"]
+
+
+def test_missing_confirmation_after_the_expiry_is_named_and_can_be_resolved(env):  # noqa: F811
+    dev = env["dev"]
+    r, lease = leased(env)
+    kw = {"observed_profile_revision_id": dev.apply(lease["measurement_plan"])}
+    ok(dev, body(dev, r, "received"), body(dev, r, "applying"), body(dev, r, "applied_unverified", **kw))
+    age(r, 20)
+    no = ask(env, ["P8"])
+    assert (no["reason"], no["command_id"]) == ("device_state_unresolved", r["command_id"])
+    approval.resolve_unknown_command(env["who"]("approver"), r["command_id"], "failed", "checked", True)
+    next_change_is_delivered(env)
