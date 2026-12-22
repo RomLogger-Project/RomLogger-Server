@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 文書ID | RLG-DD-DB |
-| 版 | 1.0.0 / 2026-10-12 |
+| 版 | 1.1.0 / 2026-12-22（`logger_definitions` を追加。ほかは 1.0.0 / 2026-10-12 のまま） |
 | 状態 | **設計ベースライン（DDL適用・性能実測は未実施）** |
 | 上位 | [論理モデル](logical_data_model.md) / [Server詳細設計](server_detailed_design.md) / [通信v1](interfaces/server_agent_wire_v1.md) |
 
@@ -51,6 +51,7 @@ XML定義、内部SQLite、PoCのTSV／単一JSONB設計に互換を合わせな
 | `monitor_cursors` | `rule_id/revision,vehicle_id PK` | last_ingest_seq、last_evaluated_at、state_blob |
 | `analysis_records` | `analysis_id UUID PK` | vehicle_id、task_id nullable、evidence_jsonb、conclusion、certainty、created_at、creator |
 | `analysis_relations` | `relation_id UUID PK` | source_analysis_id、target_analysis_id、relation_type、created_at |
+| `logger_definitions` | `definition_id UUID PK` | vehicle_id FK、sha256、size_bytes、file_label、content（現在の版だけ。置換・削除でNULL）、registered_at、終了時刻。**現在の版は車両ごとに1件**。実装は `v1_logger_definitions`（migration 0012、[契約 §4.4](interfaces/logger_definition_delivery_v1.md)） |
 
 **監査:** トークンは原則別 `device_credentials` テーブルで複数世代・失効を管理し、hash以外の平文を保存しない。初回の登録・車両割当の認可と記録も必要。管理者認証・MCP利用者IDは、車載tokenと別の資格情報ドメイン。
 
@@ -187,6 +188,7 @@ sequenceDiagram
 
 - 物理バックアップと復元はインフラ側へ委譲。アプリは破壊的な自動削除を行わず、マイグレーションを適用可能な形で記録する。
 - 不変原本／プロフィール／履歴／認可証跡は、運用API経由の任意削除を初版提供しない。データ保護法や明示的な所有者の削除要件が生じれば別設計。
+- ロガー定義XMLは原本ではないため例外とし、所有者の置換・削除で前の版の本文を消す（識別情報と時刻の履歴は残す）。第三者の著作物で、DBのバックアップにも含まれるため、バックアップを第三者へ渡さない。
 - Device認証は平文tokenではなく一方向hashで照合。権限／車両割当はDB上で独立に管理。
 - DB接続利用量、処理時間、deadlock／ロック待ち、index hit、WAL容量、未処理ルール、監視イベント数を計測可能にする。
 - 開発／本番で秘密情報をSQL migrationやGitリポジトリへ含めない。

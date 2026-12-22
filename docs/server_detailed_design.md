@@ -22,12 +22,14 @@ flowchart TD
   MCP["MCP Router"] --> AUTH
   AG --> ING["Ingest Service"]
   AG --> CAP["Capability Service"]
+  AG --> LDEF["Logger Definition Service"]
   AG --> CMD["Command Service"]
   MCP --> QRY["Telemetry Query Service"]
   MCP --> TASK["Task／Approval／Plan Service"]
   MCP --> ANL["Analysis／Rule Service"]
   ING --> REPO["Repository / Transaction Unit"]
   CAP --> REPO
+  LDEF --> REPO
   CMD --> REPO
   QRY --> REPO
   TASK --> REPO
@@ -106,6 +108,16 @@ sequenceDiagram
 - Serverの受信時刻とAgent報告時刻を別記録し、時刻ずれを含むため鮮度はServer受信時刻を基準に管理する。受信の新しさだけで計測の新しさを断定しない。
 - `PUT /capability-snapshots/{snapshot_id}`: immutable snapshot、ECU識別とLogger fingerprint、候補／適合推定／実取得確認／unsupported／unknown、確認根拠。過去の定義を失わず、最新の有効定義は時刻とversionで識別。
 - 端末切替やECU変更を察知したら旧snapshotを有効とみなさない。未知のパラメーターに対する計画適用は不可。
+
+### 4.1 ロガー定義XMLの登録と配布（2026-12-22追加、ADR-034）
+
+契約の正本は [ロガー定義XMLの登録と配送 v1](interfaces/logger_definition_delivery_v1.md)。実装は `product_v1/logger_definition.py`（業務規則とCLI）、端末APIは `product_v1/api.py`、管理APIは `product_v1/admin_api/routers/logger_definition.py`。
+
+- 登録時に大きさ・UTF-8・`ENTITY` 宣言・整形式・根要素を検査する。合格後は**元のバイト列をそのまま**保存し、SHA-256で版を識別する。DOCTYPEは受理し、外部DTDは読み込まない。
+- 登録は車両単位で、現在の版は1件。同じ車両への登録・削除は車両行のロックで直列化する。同じ内容の再登録は版も時刻も変えない。
+- 端末は `check` で現在の版を確認し、違うときだけ `content` を取得する。現在の版以外のSHA-256は、過去の版や別車両の版かを区別せず404にする。
+- 端末に届いたかは、端末ごとの最新の能力情報の `definition_fingerprint` と現在のSHA-256を比べて判断する。専用の報告APIは設けない。
+- 計測・表示の変更（claim／report）とは独立し、遠隔変更の許可は要らない。
 
 ## 5. 計測タスク・包括承認・操作要求
 

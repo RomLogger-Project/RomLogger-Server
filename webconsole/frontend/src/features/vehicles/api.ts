@@ -63,6 +63,23 @@ export interface CodeStatus {
 
 export interface VehicleCodes { vehicle_id: string; vehicle_display_name: string; codes: CodeStatus[] }
 
+export interface LoggerDefinition {
+  definition_id: string
+  sha256: string
+  size_bytes: number
+  file_label: string
+  definition_version: string | null
+  registered_at: string
+}
+
+/** Whether a device reports using the registered definition (`unknown`: no report yet). */
+export type DefinitionState = 'current' | 'different' | 'unknown'
+
+export interface DefinitionOverview {
+  definition: LoggerDefinition | null
+  devices: { device_id: string; device_created_at: string; state: DefinitionState; reported_at: string | null }[]
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function isUuid(s: unknown): s is string {
@@ -73,6 +90,8 @@ function id(s: string): string {
   if (!isUuid(s)) throw new AdminError(0, 'bad_id', '不正な ID です')
   return s.toLowerCase()
 }
+
+const UPLOAD_TIMEOUT_MS = 120_000
 
 export const TTL_MIN = 60
 export const TTL_MAX = 900
@@ -105,6 +124,14 @@ export const vehiclesApi = {
   },
   listCodes: (vehicleId: string, limit = 10) =>
     adminGet<VehicleCodes>(`vehicles/${id(vehicleId)}/enrollment-codes?limit=${Math.min(100, Math.max(1, Math.trunc(limit)))}`),
+  getDefinition: (vehicleId: string) =>
+    adminGet<DefinitionOverview>(`vehicles/${id(vehicleId)}/logger-definition`),
+  registerDefinition: (vehicleId: string, fileLabel: string, contentBase64: string) =>
+    adminPost<LoggerDefinition & { status: 'registered' | 'already_registered' }>(
+      `vehicles/${id(vehicleId)}/logger-definition`, { file_label: fileLabel, content_base64: contentBase64 }, UPLOAD_TIMEOUT_MS),
+  removeDefinition: (vehicleId: string, sha256: string) =>
+    adminPost<{ status: 'removed' }>(`vehicles/${id(vehicleId)}/logger-definition/remove`, { confirm_sha256: sha256 }),
+
   revokePendingCodes: (vehicleId: string) =>
     adminPost<{ vehicle_id: string; revoked_codes: number }>(`vehicles/${id(vehicleId)}/enrollment-codes/revoke`, {}),
 }

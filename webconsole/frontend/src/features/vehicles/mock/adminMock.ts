@@ -2,7 +2,7 @@
 // and by the Playwright spec until the real API is integrated (W5). It is NOT imported
 // by application code, so it never ships in the bundle. Values are synthetic.
 // Keep it free of '@/…' imports: Playwright loads it directly from node.
-import type { AdminDevice, AdminVehicle, CodeState, CodeStatus, IssuedCode } from '../api'
+import type { AdminDevice, AdminVehicle, CodeState, CodeStatus, DefinitionState, IssuedCode, LoggerDefinition } from '../api'
 
 export interface MockResponse { status: number; body: unknown }
 
@@ -14,6 +14,9 @@ export class AdminMock {
   vehicles: AdminVehicle[] = []
   devices: AdminDevice[] = []
   codes: Code[] = []
+  definitions = new Map<string, LoggerDefinition & { content: string }>()
+  /** what the (mock) devices report about the definition they use */
+  definitionState: DefinitionState = 'unknown'
   enrollment: boolean
   /** every mutation the UI sent: lets tests assert what was (not) sent */
   calls: { method: string; path: string; body: unknown }[] = []
@@ -86,6 +89,8 @@ export class AdminMock {
       pending_code: pending ? { enrollment_id: pending.enrollment_id, expires_at: pending.expires_at } : null,
     }
   }
+
+  private definitionView({ content: _content, ...view }: LoggerDefinition & { content: string }): LoggerDefinition { return view }
 
   private err(status: number, code: string, message: string): MockResponse {
     return { status, body: { error: { code, message } } }
@@ -178,6 +183,35 @@ export class AdminMock {
       let n = 0
       for (const c of this.codes) if (c.vehicle_id === v.vehicle_id && this.codeState(c) === 'pending') { c.revoked_at = this.iso(); n += 1 }
       return { status: 200, body: { vehicle_id: v.vehicle_id, revoked_codes: n } }
+    }
+    if ((m = path.match(/^vehicles\/([0-9a-f-]{36})\/logger-definition$/))) {
+      const v = vehicle(m[1]); if (!v) return this.err(404, 'not_found', '車両が見つかりません')
+      const current = this.definitions.get(v.vehicle_id)
+      if (method === 'GET') {
+        const devices = this.devices.filter((d) => d.vehicle_id === v.vehicle_id && d.state === 'active').map((d) => ({
+          device_id: d.device_id, device_created_at: d.created_at, state: this.definitionState,
+          reported_at: this.definitionState === 'unknown' ? null : this.iso(),
+        }))
+        return { status: 200, body: { definition: current ? this.definitionView(current) : null, devices } }
+      }
+      const b = body as { file_label: string; content_base64: string }
+      const content = atob(b.content_base64)
+      if (!content.includes('<logger')) return this.err(422, 'definition_root', 'RomRaiderのロガー定義（<logger>）ではありません')
+      if (current?.content === content) return { status: 200, body: { status: 'already_registered', ...this.definitionView(current) } }
+      this.seq += 1
+      const d = {
+        definition_id: this.uuid(), sha256: String(this.seq).padStart(64, 'a'), size_bytes: content.length,
+        file_label: b.file_label, definition_version: '370', registered_at: this.iso(), content,
+      }
+      this.definitions.set(v.vehicle_id, d)
+      return { status: 201, body: { status: 'registered', ...this.definitionView(d) } }
+    }
+    if ((m = path.match(/^vehicles\/([0-9a-f-]{36})\/logger-definition\/remove$/)) && method === 'POST') {
+      const current = this.definitions.get(m[1])
+      if (!current) return this.err(404, 'not_found', '登録された定義がありません')
+      if ((body as { confirm_sha256: string }).confirm_sha256 !== current.sha256) return this.err(409, 'conflict', '定義が更新されています')
+      this.definitions.delete(m[1])
+      return { status: 200, body: { status: 'removed', definition_id: current.definition_id, sha256: current.sha256 } }
     }
     return this.err(404, 'not_found', 'no such endpoint')
   }

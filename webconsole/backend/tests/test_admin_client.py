@@ -218,3 +218,18 @@ def test_admin_env_requires_distinct_assertion_key(monkeypatch):
     assert _admin_env()["admin_assertion_key"] == KEY
     monkeypatch.delenv("WEB_ADMIN_API_URL")
     assert _admin_env() == {}
+
+
+def test_only_the_definition_upload_may_be_large(client):
+    vid = "00000000-0000-4000-8000-000000000001"
+    large = json.dumps({"content_base64": "A" * (64 * 1024)}).encode()
+
+    def status(path, body=large):
+        return client.post(path, content=body, headers={"Content-Type": "application/json"}).status_code
+
+    assert status(f"/api/admin/vehicles/{vid}/logger-definition") == 200
+    assert len(SEEN[-1][3]) == len(large)
+    assert status(f"/api/admin/vehicles/{vid}/logger-definition/remove") == 413
+    assert status(f"/api/admin/vehicles/{vid}/display-name") == 413
+    over = json.dumps({"content_base64": "A" * (12 * 1024 * 1024)}).encode()
+    assert status(f"/api/admin/vehicles/{vid}/logger-definition", over) == 413

@@ -41,6 +41,16 @@ python -m product_v1.credentials revoke --device-id <device_id>    # 端末の�
 python -m product_v1.credentials rotate --device-id <device_id>    # トークン再発行（旧トークン即時無効）
 ```
 
+## 3.1 ロガー定義XMLの登録（車両ごとに1回、0012 以降）
+
+登録しておくと、Android 端末はペアリング後に定義を自動で取り込む。登録は車両単位なので、同じ車両で端末を登録し直しても再登録は要らない。契約は [logger_definition_delivery_v1](../interfaces/logger_definition_delivery_v1.md)。
+
+- **Web（通常）**：owner でログインし、「車両・端末」→ 車両の詳細 →「ロガー定義XML」でファイルを選んで登録する。置き換え・削除も同じ欄。端末ごとの反映状況もここに出る。
+- **CLI（保守）**：`python -m product_v1.logger_definition register --vehicle-id <UUID> --file <path>`。`show` で確認、`remove --confirm-sha256 <sha256>` で削除。owner の `DATABASE_URL` が要る。
+- ファイルは 8 MiB 以下・UTF-8・根が `<logger>` のもの。**ECU 定義（`<roms>`）とは別のファイル**。
+- XML は第三者の著作物。リポジトリ・共有チャット・公開場所に置かない。
+- 登録・置換が端末に届くのは、端末が次に確認したとき（記録中は確認しない）。端末の手元の定義は、Server で削除しても消えない。
+
 ## 4. 失敗時の再登録
 
 | 症状（Android 側） | 対応 |

@@ -14,7 +14,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 # Alembic heads of zawa356/RomRaiderServer whose read contract was verified.
 KNOWN_SCHEMA_VERSIONS = ("0008_device_enrollment", "0009_admin_audit",
                          "0010_command_resolutions",
-                         "0011_display_requests")  # 0009: W3-A admin audit, 0010: M3 #144, 0011: S12 #94 (none readable by web)
+                         "0011_display_requests",
+                         "0012_logger_definitions")  # 0009: W3-A admin audit, 0010: M3 #144, 0011: S12 #94, 0012: definition XML (none readable by web)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:

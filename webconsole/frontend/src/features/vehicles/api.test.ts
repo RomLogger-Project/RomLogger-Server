@@ -81,6 +81,18 @@ describe('vehiclesApi', () => {
     expect(requests.at(-1)!.url).toBe('/api/admin/devices')
   })
 
+  it('registers, shows and removes a logger definition', async () => {
+    const vid = mock.vehicles[0].vehicle_id
+    expect((await vehiclesApi.getDefinition(vid)).definition).toBeNull()
+    const made = await vehiclesApi.registerDefinition(vid, 'a.xml', btoa('<logger/>'))
+    expect(requests.at(-1)!.url).toBe(`/api/admin/vehicles/${vid}/logger-definition`)
+    expect(made.status).toBe('registered')
+    expect((await vehiclesApi.registerDefinition(vid, 'a.xml', btoa('<logger/>'))).status).toBe('already_registered')
+    await expect(vehiclesApi.removeDefinition(vid, 'f'.repeat(64))).rejects.toMatchObject({ status: 409 })
+    await vehiclesApi.removeDefinition(vid, made.sha256)
+    expect((await vehiclesApi.getDefinition(vid)).definition).toBeNull()
+  })
+
   it('surfaces contract errors as AdminError with code', async () => {
     mock.enrollment = false
     await expect(vehiclesApi.issueCode(mock.vehicles[0].vehicle_id)).rejects.toMatchObject({ status: 503, code: 'enrollment_unavailable' })

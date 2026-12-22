@@ -13,6 +13,7 @@ import VehicleNameDialog from '../components/VehicleNameDialog.vue'
 import IssueCodeDialog from '../components/IssueCodeDialog.vue'
 import DevicesTable from '../components/DevicesTable.vue'
 import CodeHistoryTable from '../components/CodeHistoryTable.vue'
+import LoggerDefinitionCard from '../components/LoggerDefinitionCard.vue'
 import RevokeDeviceDialog from '../components/RevokeDeviceDialog.vue'
 
 const props = defineProps<{ vehicleId: string }>()
@@ -30,6 +31,9 @@ const busyRevokeCodes = ref(false)
 const { me, loadMe } = useAdminMe()
 const enrollmentEnabled = computed(() => me.value?.features.enrollment === true)
 
+/** Remounts the definition card on every (re)load so that its device states are fresh. */
+const definitionKey = ref(0)
+
 const renameOpen = ref(false)
 const issueOpen = ref(false)
 const revokeOpen = ref(false)
@@ -45,6 +49,7 @@ async function load() {
   loading.value = true; loadError.value = null
   try {
     vehicle.value = await vehiclesApi.getVehicle(props.vehicleId)
+    definitionKey.value += 1
     await Promise.all([loadCodes(), loadDevices()])
   } catch (e) { loadError.value = adminErrorMessage(e); vehicle.value = null } finally { loading.value = false }
 }
@@ -102,6 +107,8 @@ function onRevoked(r: RevokeDeviceResult) {
               </StateBlock>
             </v-card-text>
           </v-card>
+
+          <LoggerDefinitionCard :key="definitionKey" :vehicle-id="vehicle.vehicle_id" class="mb-4" />
 
           <v-card variant="outlined">
             <v-card-title class="text-title-medium">端末</v-card-title>

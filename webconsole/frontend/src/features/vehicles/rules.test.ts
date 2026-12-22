@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { AdminError } from '@/shared/adminClient'
-import { adminErrorMessage, checkDisplayName, fmtCountdown, secondsLeft, shortId } from './rules'
+import { adminErrorMessage, checkDisplayName, fmtCountdown, secondsLeft, shortId, checkDefinitionFile, DEFINITION_MAX_BYTES, toBase64 } from './rules'
 
 describe('checkDisplayName', () => {
   it('trims and accepts 1–80 chars', () => {
@@ -39,5 +39,17 @@ describe('adminErrorMessage', () => {
   })
   it('shortens ids', () => {
     expect(shortId('00000000-0000-4000-8000-000000000001')).toBe('00000000…')
+  })
+})
+
+describe('logger definition file', () => {
+  it('refuses an empty or oversized file before the upload', () => {
+    expect(checkDefinitionFile({ name: 'a.xml', size: 0 })).toContain('空')
+    expect(checkDefinitionFile({ name: 'a.xml', size: DEFINITION_MAX_BYTES })).toBeNull()
+    expect(checkDefinitionFile({ name: 'a.xml', size: DEFINITION_MAX_BYTES + 1 })).toContain('8 MiB')
+  })
+  it('keeps every byte, also across chunk borders', () => {
+    const bytes = Uint8Array.from({ length: 0x8000 * 2 + 5 }, (_, i) => i % 256)
+    expect(Uint8Array.from(atob(toBase64(bytes)), (c) => c.charCodeAt(0))).toEqual(bytes)
   })
 })

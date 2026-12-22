@@ -4,6 +4,7 @@ from datetime import datetime
 from math import isfinite
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
+import gzip
 import hashlib
 import os
 import secrets
@@ -15,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from psycopg.errors import IntegrityError
 from psycopg import OperationalError
 
-from . import store, commands, enrollment
+from . import store, commands, enrollment, logger_definition
 from .display import delivery as display_delivery
 
 
@@ -163,6 +164,12 @@ class CommandReportRequest(StrictModel):
 
 
 class DisplayClaimRequest(StrictModel):
+    protocol_version: Literal[1]
+    device_id: UUID
+    vehicle_id: UUID
+
+
+class LoggerDefinitionCheck(StrictModel):
     protocol_version: Literal[1]
     device_id: UUID
     vehicle_id: UUID
@@ -316,7 +323,8 @@ async def request_guard(request: Request, call_next):
     max_bytes = (
         512 * 1024 if path == "/api/agent/v1/telemetry/batches"
         else 64 * 1024 if path == "/api/agent/v1/reconcile"
-        else 16 * 1024 if path.startswith(("/api/agent/v1/commands/", "/api/agent/v1/display/"))
+        else 16 * 1024 if path.startswith(("/api/agent/v1/commands/", "/api/agent/v1/display/",
+                                         "/api/agent/v1/logger-definition/"))
         else None
     )
     if max_bytes is not None:
@@ -497,3 +505,24 @@ def agent_display_report(display_request_id: UUID, request: DisplayReportRequest
                          device=Depends(require_device)):
     return display_delivery.report(device,display_request_id,
                                    request.model_dump(mode="json",exclude_none=True))
+
+
+@app.post("/api/agent/v1/logger-definition/check")
+def agent_logger_definition_check(request: LoggerDefinitionCheck, response: Response,
+                                  device=Depends(require_device)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return logger_definition.check(device,request.model_dump(mode="json"))
+
+
+@app.get("/api/agent/v1/logger-definition/{sha256}/content")
+def agent_logger_definition_content(sha256: str, request: Request,
+                                    device=Depends(require_device)):
+    """The registered bytes, unchanged (contract logger_definition_delivery_v1 §2.2)."""
+    content = logger_definition.fetch(device,sha256)
+    headers = {"Cache-Control": "private, no-store", "Vary": "Accept-Encoding"}
+    accepted = {part.strip().lower() for part in
+                request.headers.get("accept-encoding", "").split(",")}
+    if "gzip" in accepted:
+        content = gzip.compress(content, compresslevel=6)
+        headers["Content-Encoding"] = "gzip"
+    return Response(content, media_type="application/xml", headers=headers)

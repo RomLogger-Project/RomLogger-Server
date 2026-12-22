@@ -238,6 +238,8 @@ def test_app_role_forbidden_operations(roles):
                  "DELETE FROM v1_enrollment_codes",
                  "DELETE FROM v1_enrollment_attempts",
                  "UPDATE v1_enrollment_attempts SET bucket=bucket",
+                 "INSERT INTO v1_logger_definitions SELECT * FROM v1_logger_definitions LIMIT 0",
+                 "UPDATE v1_logger_definitions SET ended_at=now()",
                  "DELETE FROM v1_devices"):
         denied(url, stmt)
     denied(url, "INSERT INTO v1_vehicles(vehicle_id,display_name) VALUES (%s,'x')", (vid,))
@@ -327,6 +329,7 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch, api):
                  "UPDATE v1_display_requests SET preset='{}'",
                  "DELETE FROM v1_display_requests",
                  "INSERT INTO v1_display_reports SELECT * FROM v1_display_reports LIMIT 0",
+                 "SELECT sha256 FROM v1_logger_definitions",
                  "DELETE FROM v1_measurement_plans",
                  "SELECT * FROM v1_enrollment_codes",
                  "SELECT * FROM v1_enrollment_attempts"):
