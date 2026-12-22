@@ -64,6 +64,14 @@ def _none():
     return {"status": "none", "command": None}
 
 
+def _lapse_leases(db, device_id):
+    """A lease that ran out without a report: the outcome is UNKNOWN, never "not executed"."""
+    db.execute("""
+        UPDATE v1_command_requests SET status='unknown',updated_at=now()
+        WHERE device_id=%s AND status='leased' AND lease_until<=now()
+    """, (device_id,))
+
+
 def claim(device, body):
     """Device-initiated pull, with no autonomous replay of timed-out leases."""
     _check_scope(device, body)
@@ -103,10 +111,7 @@ def claim(device, body):
             if not known:
                 return _none()
         # Never assume that an expired delivery lease means execution did not occur.
-        db.execute("""
-            UPDATE v1_command_requests SET status='unknown',updated_at=now()
-            WHERE device_id=%s AND status='leased' AND lease_until<=now()
-        """, (device["device_id"],))
+        _lapse_leases(db, device["device_id"])
         # Revocation, expiration and plan supersession also invalidate a
         # previously leased command. Invalidate its delivery state as UNKNOWN
         # (not QUEUED): the Agent may already have started the action.
@@ -292,6 +297,10 @@ def reconcile(device, body):
                 VALUES (%s,%s,%s,%s,%s,%s)
             """,(device["device_id"],device["vehicle_id"],body["client_state_revision"],
                  body["reported_at"],signature,Jsonb(body)))
+        # A client that claims only after an `aligned` answer never reaches the same step
+        # in claim() while the lease is open. Without this a lost claim response would stay
+        # `leased` for good, and resolve-unknown does not accept that state.
+        _lapse_leases(db, device["device_id"])
         # The most recent active plan is informational. Reconcile does not
         # authorize a plan change or emit commands.
         plan = db.execute("""

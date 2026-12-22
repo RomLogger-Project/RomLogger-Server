@@ -369,10 +369,13 @@ def _quality(db, command, plan_payload):
         (a profile of this device AND vehicle) with the same sensor_kind and
         unit; otherwise unverifiable,
       * an observation counts when it belongs to the command's vehicle AND
-        device, carries the profile that holds that parameter, was received by
-        the Server after the report and was captured (device clock) at or after
-        the report's reported_at, so late resends of data captured before the
-        apply - same or older profile - never count,
+        device, carries the profile that holds that parameter, was captured
+        (device clock) at or after the report's reported_at, so late resends of
+        data captured before the apply - same or older profile - never count,
+        and was received after the command was issued (Server clock: anything
+        older cannot belong to it, whatever the device clock said). It may be
+        received BEFORE the report: after a time offline the records can be
+        uploaded first,
       * ``observed`` needs ONE run in which every planned parameter was seen
         (ECU/GNSS/IMU are separate segments of the same Android run); data from
         different runs is never combined.
@@ -382,7 +385,7 @@ def _quality(db, command, plan_payload):
     if command["status"] not in ("applied_unverified", "verified"):
         return {"state": "not_applicable"}
     rep = db.execute("""
-        SELECT payload, received_at, reported_at
+        SELECT payload, reported_at
         FROM v1_command_reports WHERE command_id=%s
           AND state IN ('applied_unverified','verified')
         ORDER BY received_at, report_id LIMIT 1
@@ -436,7 +439,7 @@ def _quality(db, command, plan_payload):
           AND v.parameter_id = ANY(%s)
         GROUP BY r.run_id, r.profile_revision_id, v.parameter_id
     """, (command["vehicle_id"], command["device_id"], ids,
-          rep["received_at"], rep["reported_at"], planned)).fetchall()
+          command["issued_at"], rep["reported_at"], planned)).fetchall()
     runs = {}
     for r in rows:
         if where.get(r["parameter_id"]) == r["profile_revision_id"]:
