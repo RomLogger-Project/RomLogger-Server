@@ -2,6 +2,18 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [S13-F] 結果報告・復旧の整合（#144 / #145 / #150 / #151 / #154、2026-12-22、Draft PR／未マージ）
+
+### Fixed
+- `reconcile` でも期限切れのリースを `unknown` にする。`aligned` の後にだけ claim する端末（Android）では、取得の応答を失うと `leased` のまま残り、`resolve-unknown` も拒否していた
+- `quality` の観測の下限を「適用報告の受信」から「命令の発行」（Server 時計）に変更。圏外復旧で計測記録が報告より先に届いても数える
+
+### Added
+- `docs/interfaces/measurement_plan_recovery_v1.md`（場面ごとの報告と応答）と復旧試験
+
+### Compatibility
+- migration なし（0010 のまま）。wire v1 の JSON・エラーコード・状態は不変
+
 ## [S11-B] 能力情報の選択を端末ごとに（#71 / #154、2026-12-22、Draft PR／未マージ）
 
 ### Fixed
