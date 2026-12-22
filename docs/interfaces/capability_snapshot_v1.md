@@ -15,7 +15,7 @@
 | `protocol_version` | ○ | `1` |
 | `device_id`・`vehicle_id` | ○ | 登録時に受け取った自分の値。違えば 403 `DEVICE_SCOPE` |
 | `logger_version` | ○ | 1〜120文字 |
-| `definition_fingerprint` | ○ | 1〜256文字。定義ファイルのハッシュなど |
+| `definition_fingerprint` | ○ | 1〜256文字。定義ファイルのハッシュなど。Server に登録した定義XMLを使う端末は、そのファイルの SHA-256（小文字16進64桁）を送る（[定義XMLの配送 §3](logger_definition_delivery_v1.md)。反映状況の照合に使う） |
 | `ecu_identity` | — | 256文字まで。分からなければキーごと省く |
 | `observed_at` | ○ | 時差付きの日時。その一覧を確かめた時刻（送信時刻ではない） |
 | `parameters` | ○ | 0〜1000件。`parameter_id` の重複は 422 `DUPLICATE_PARAMETER` |

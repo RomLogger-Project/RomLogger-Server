@@ -2,10 +2,10 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 契約版 | **0.2**（2026-12-21、W6-C：認証を §1.2 へ置換。0.1 は W3-A。W3-B が mock で使えるよう先行確定。実装で変わる場合は版を上げて差分を §9 に書く） |
+| 契約版 | **0.3**（2026-12-22、#164：§3.5 を追加。0.2 は W6-C：認証を §1.2 へ置換。0.1 は W3-A。W3-B が mock で使えるよう先行確定。実装で変わる場合は版を上げて差分を §9 に書く） |
 | 対象 | [Server #129](https://github.com/zawa356/RomRaiderServer/issues/129)（W3）。計測計画は別文書 `admin_api_v1_plans.md`（W4-A） |
 | 共通規則 | [Web Console W1〜W4 共有契約](web_w1_w4_shared_contracts.md) §3（エラー形式・監査）。**認証は 0.2 から [Web 認証 共有契約 v1](web_auth_v1.md) §6（Web 署名の内部 assertion、本書 §1.2）**。この文書はその上に W3 のエンドポイントを定める |
-| 実装 | `product_v1/admin_api/routers/{vehicles,devices,enrollment}.py`、監査 `product_v1/admin_api/audit.py`、migration `0009_admin_audit` |
+| 実装 | `product_v1/admin_api/routers/{vehicles,devices,enrollment,logger_definition}.py`、監査 `product_v1/admin_api/audit.py`、migration `0009_admin_audit` |
 | 業務ルール | 既存 `product_v1.enrollment`（#101、[device_enrollment_v1](device_enrollment_v1.md)）と `product_v1.credentials` をそのまま呼ぶ。HTTP 層で有効期限・単回使用・失効の規則を再実装しない |
 
 値（UUID・コード・日時）はすべて合成値。実環境の URL・メールアドレスは載せない。
@@ -122,6 +122,13 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 - 表示名だけ変更できる（ID・作成日時・履歴は変わらない）。200 で 3.1 の 1 件。監査 `vehicle.rename`。
 - 車両の削除 API は無い。
 
+### 3.5 ロガー定義XML（0.3、#164）
+
+`GET`／`POST /admin/v1/vehicles/{vehicle_id}/logger-definition`、`POST …/logger-definition/remove`。本文・応答・拒否コードの正本は [ロガー定義XMLの登録と配送 v1 §4](logger_definition_delivery_v1.md)。
+
+- 登録の経路だけ本文上限が 12 MiB（ほかは 64 KiB のまま）。Web の中継も同じ経路だけ同じ上限にする。超過は 413。
+- 応答に定義の本文は含めない。監査 `logger_definition.register`・`logger_definition.remove`。
+
 ## 4. 端末
 
 ### 4.1 GET /admin/v1/devices?vehicle_id=&state=
@@ -217,6 +224,7 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 
 - 読まない列：`v1_devices.token_sha256`、`v1_enrollment_codes.code_hmac`（列単位 SELECT で除外）。MCP 権限表（`v1_mcp_*`）・`v1_reconciliations`・PoC 表には権限なし。
 - 書く列：`v1_vehicles`（INSERT、UPDATE は `display_name` のみ）、`v1_devices.revoked_at`、`v1_enrollment_codes`（INSERT、UPDATE は `revoked_at` のみ）、`v1_enrollment_attempts`（1 日より古い計数の DELETE のみ。既存の発行処理が掃除する）、`v1_admin_audit`（INSERT のみ。SELECT/UPDATE/DELETE なし）。
+- `v1_logger_definitions`（#164）は登録・削除と、本文以外の列の読取りだけ。本文は読めない。
 - 計測計画（W4-A）に必要な権限も同じロールに入れる（`admin_api_v1_plans.md`）。
 - ロールは `ROMLOGGER_ADMIN_DB_PASSWORD` を設定して `db_roles apply` したときだけ作られる。未設定の既存本番 Compose（app/mcp のみ）の動作は変わらない。ロールが存在すれば `check` が差分を検査する（出力 `admin_role: checked / absent`）。
 - 導入：`python -m product_v1.migrate upgrade` → `ROMLOGGER_ADMIN_DB_PASSWORD=<24文字以上> python -m product_v1.db_roles apply`（owner の `DATABASE_URL` で実行）。管理 API コンテナの `DATABASE_URL` は `romlogger_admin` の URL にする。
@@ -230,7 +238,7 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 | `audit_id` | UUID |
 | `at` | 時刻（DB の now()） |
 | `subject_sha256` | 呼び出し主体の SHA-256。0.2 以降は assertion の `sub`（`web:<user_id>`）、0.1 の行は `access:<sub>`（メールアドレス・ユーザー名は記録しない） |
-| `action` | `vehicle.create` / `vehicle.rename` / `device.revoke` / `enrollment_code.issue` / `enrollment_code.revoke_pending`（W4 は `plan.*`、S12 は `display.apply`・`display.cancel`、対象は `display_request`） |
+| `action` | `vehicle.create` / `vehicle.rename` / `device.revoke` / `enrollment_code.issue` / `enrollment_code.revoke_pending`（W4 は `plan.*`、S12 は `display.apply`・`display.cancel`、対象は `display_request`。#164 は `logger_definition.register`・`logger_definition.remove`、対象は `logger_definition`、拒否時は `vehicle`） |
 | `target_kind` / `target_id` | `vehicle` / `device` / `plan_revision` 等と ID |
 | `result` | `ok` または `denied:<code>` / `error:<code>` |
 
@@ -242,3 +250,4 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 
 - 0.1（2026-12-21）：初版。
 - 0.2（2026-12-21、W6-C #140）：認証を Cloudflare Access JWT から Web 署名の内部 assertion（§1.2）へ置換。`ROMLOGGER_ADMIN_ACCESS_AUD/ISSUER/JWKS_URL/JWKS_FILE`・`ROMLOGGER_ADMIN_OWNER_EMAILS` を廃止し `ROMLOGGER_ADMIN_WEB_ASSERTION_KEY` を追加。エンドポイント・本文・役割・監査の形は不変。
+- 0.3（2026-12-22、#164）：ロガー定義XMLの登録・照会・削除（§3.5）を追加。既存のエンドポイントは不変。

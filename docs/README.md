@@ -42,7 +42,7 @@
 | [計測変更の結果報告と復旧 v1](interfaces/measurement_plan_recovery_v1.md) | 失敗・応答喪失・圏外・手動終結の報告と応答 | S13-F（追加の API なし） |
 | [能力情報 v1](interfaces/capability_snapshot_v1.md) | 計測できる項目の送信内容、更新・失効、端末ごとの選択、合成例 | 実装済み（S11-B） |
 | [表示設定の配送 v1](interfaces/display_delivery_v1.md) | 車載表示の変更要求・配送・停車待ち・結果報告、[合成JSON例](interfaces/examples/display_v1/) | 実装済み（S12-C） |
-| [ロガー定義XMLの登録と配送 v1](interfaces/logger_definition_delivery_v1.md) | 所有者による登録、端末の確認・取得、応答の区別 | PR #164 で実装中 |
+| [ロガー定義XMLの登録と配送 v1](interfaces/logger_definition_delivery_v1.md) | 所有者による登録、端末の確認・取得、応答の区別 | 実装済み（#164） |
 | [S2〜S4 共有契約](interfaces/server_s2_s4_shared_contracts.md) | 参照層・MCP・計画の関数境界（状態欄 v0.4） | 実装済み |
 | [MCP インターフェース（設計）](interfaces/mcp.md) | AI からのツールと生データアクセスの設計目標 | 一部のみ実装。現行ツールは[運用ガイド §6](ops/product_mcp.md) |
 | [MCP Query v1 JSON Schema](interfaces/telemetry_query_v1.schema.json) | 行・列・条件検索の定義 | 設計目標。where／anchor は未実装 |

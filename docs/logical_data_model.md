@@ -30,6 +30,7 @@
 | CapabilitySnapshot | Logger定義とECU対応の観測時点スナップショット | Device・Vehicle・ECU・Logger定義版・取得時刻 |
 | ParameterDefinition | パラメーターの版管理された定義 | ID、名称、単位、換算・定義来歴、定義版 |
 | ParameterAvailability | 定義項目の利用可能性 | 候補／適合判定／実取得確認／未対応／不明と根拠 |
+| LoggerDefinition | 所有者が登録したロガー定義XML（2026-12-22追加） | Vehicle、元のバイト列、SHA-256、サイズ、表示名、登録時刻。現在の版は車両ごとに1件。ParameterDefinition の正本ではなく、項目の一覧は従来どおり端末の CapabilitySnapshot から得る |
 | DriveSession | エンジン始動から停止までの走行単位 | 開始／終了、根拠、推定／未確定、Vehicle |
 | MeasurementRun | ロガーの実行単位 | Device、Vehicle、開始／終了、終了理由、取得状態 |
 | MeasurementSegment | 計測定義の同一性を保つ区間 | Run、プロファイル版、開始／終了、切替契機 |
@@ -63,6 +64,7 @@ erDiagram
     ObservationEvent ||--o{ ObservationValue : contains
     ProfileRevision ||--o{ MeasurementSegment : applied
     Vehicle ||--o{ CapabilitySnapshot : reports
+    Vehicle ||--o{ LoggerDefinition : registers
     Device ||--o{ CapabilitySnapshot : discovers
     CapabilitySnapshot ||--o{ ParameterAvailability : classifies
     ParameterDefinition ||--o{ ParameterAvailability : assessed
@@ -165,3 +167,4 @@ AnalysisRecordは追記型で、Task、Vehicle、対象走行、対象期間、�
 | 日付 | 版 | 内容 |
 | --- | --- | --- |
 | 2026-10-12 | 0.1.0 | BD-002／004／005に対応する概念モデルの初稿 |\n| 2026-10-12 | 1.0.0 | 物理データ設計への紐付けとモデルの設計ベースライン化 |
+| 2026-12-22 | 1.1.0 | LoggerDefinition（所有者が登録する定義XML）を追加 |

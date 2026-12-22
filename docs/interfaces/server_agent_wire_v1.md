@@ -335,6 +335,7 @@ HTTP契約の基本的意味論とURIをv1設計選択として置いたが、**
 | 2026-12-20 | 1.2.0 | #71：IF-005 lease の任意 `measurement_plan`、apply 報告の観測profile必須を後方互換追加。配送は模擬端末のみ。OpenAPI 1.2.0-draft |
 | 2026-12-21 | 1.3.0 | M3 #146/#145：claim の任意 `applied_plan_revision_id`、apply 報告の任意 `observed_profile_revision_ids` を後方互換追加。OpenAPI 1.3.0-draft |
 | 2026-12-22 | — | wire v1 の変更なし。車載表示の配送は別契約 [display_delivery_v1](display_delivery_v1.md)（`/display/claim`・`/display/{id}/reports`）とし、commands／reconcile を使わない |
+| 2026-12-22 | — | wire v1 の変更なし。ロガー定義XMLの確認・取得は別契約 [logger_definition_delivery_v1](logger_definition_delivery_v1.md)（`/logger-definition/check`・`/logger-definition/{sha256}/content`）。登録した定義を使う端末では、`definition_fingerprint` が定義ファイルのSHA-256になる |
 
 ## Agent-local RLC2 integration candidate
 

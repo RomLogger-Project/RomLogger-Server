@@ -94,6 +94,10 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 4. **app ロールは `v1_command_requests` の `status`/`lease_until`/`updated_at` を UPDATE できる**（claim/report に必要な列のみ。宛先端末・内容・期限・action は変更不可）。新規の指示は作れず、配送は claim 系フラグ（本番は false 固定）でも止まる。
 5. **app ロールは全車両の取込表へ書ける**：車両境界はアプリの端末認証（`DEVICE_SCOPE`）で守る。行レベルセキュリティは導入しない（複雑化を避ける判断）。
 
+### 4.2 ロガー定義XML（0012）の権限
+
+`v1_logger_definitions` は、`romlogger_app` が読取りだけ、`romlogger_admin` が登録・削除と本文以外の読取り、`romlogger_mcp` と `romlogger_web` は権限なし。0012 への更新後は `db_roles apply` を必ず実行する（`db-setup` は migrate→apply を続けて行う）。
+
 ## 5. 公開前チェックリスト
 
 1つでも NG／未確認なら**公開 BLOCKED**。公開・DNS・Firewall の変更はオーナーの個別承認後に行う。
@@ -167,7 +171,7 @@ WantedBy=timers.target
 ```
 
 - **VM 外への複製**は別手順（rclone／restic／rsync 等で、オーナーが管理するストレージへ）。複製先・暗号鍵の保管はオーナー判断。VM 内だけでは VM 喪失時にバックアップも失う。
-- バックアップには車両データ・位置情報・端末トークンハッシュ・MCP 付与表が含まれる。公開リポジトリや共有チャットに置かない。
+- バックアップには車両データ・位置情報・端末トークンハッシュ・MCP 付与表と、登録したロガー定義XML（第三者の著作物、0012 以降）が含まれる。公開リポジトリや共有チャットに置かない。
 - 保存期限・自動削除（DB 内データ）は実装しない（利用者判断）。削除するのは古いバックアップファイルだけ。
 
 ### 7.2 復元（原本を失わない手順）

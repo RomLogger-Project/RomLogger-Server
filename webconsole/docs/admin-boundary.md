@@ -1,6 +1,6 @@
 # 管理機能（W3/W4）との境界（W6 2026-12-21 時点）
 
-Web Console は製品 DB を **読むだけ** です。車両・端末・ペアリング・計測計画・車載表示の管理操作は、Server の管理 API（`product_v1/admin_api`、`/admin/v1/*`）を経由します。契約は [admin_api_v1](../../docs/interfaces/admin_api_v1.md)（認証は §1.2）、[admin_api_v1_plans](../../docs/interfaces/admin_api_v1_plans.md)、表示の変更は [display_delivery_v1 §8](../../docs/interfaces/display_delivery_v1.md)、Web 側の認証は [web_auth_v1](../../docs/interfaces/web_auth_v1.md)（§6）。
+Web Console は製品 DB を **読むだけ** です。車両・端末・ペアリング・計測計画・車載表示・ロガー定義XMLの管理操作は、Server の管理 API（`product_v1/admin_api`、`/admin/v1/*`）を経由します。契約は [admin_api_v1](../../docs/interfaces/admin_api_v1.md)（認証は §1.2）、[admin_api_v1_plans](../../docs/interfaces/admin_api_v1_plans.md)、表示の変更は [display_delivery_v1 §8](../../docs/interfaces/display_delivery_v1.md)、ロガー定義XMLは [logger_definition_delivery_v1 §4](../../docs/interfaces/logger_definition_delivery_v1.md)、Web 側の認証は [web_auth_v1](../../docs/interfaces/web_auth_v1.md)（§6）。
 
 ## 原則
 
@@ -18,6 +18,7 @@ Web Console は製品 DB を **読むだけ** です。車両・端末・ペア�
 ```
 
 - assertion は転送 1 回ごとに Web が署名します（有効 60 秒、`htm`＝メソッド・`htu`＝admin-api のパスに束縛、`jti` は 1 回限り）。鍵 `WEB_ADMIN_ASSERTION_KEY`＝`ROMLOGGER_ADMIN_WEB_ASSERTION_KEY` は内部トークン・MCP・OIDC・セッション用の値と別にします。
+- 中継する本文の上限は 64 KiB。ロガー定義XMLの登録（`/api/admin/vehicles/{id}/logger-definition` への POST）だけ 12 MiB。Web は本文を保存・記録しない。
 - ブラウザから来た `X-RomLogger-Admin-*`・`Cf-Access-Jwt-Assertion`・Cookie は上流へ転送しません。
 - 監査の actor は `web:<user_id>` の SHA-256（ユーザー名・メール・OIDC の sub は記録しない）。
 

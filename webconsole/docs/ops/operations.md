@@ -116,6 +116,16 @@ networks:
 - どの段階でも既存の DB ボリューム `romlogger-prod_pgdata`、`romlogger-prod_product_mcp_store`、`romlogger-prod_web-auth` を削除しない（`down -v`・`volume rm`・`system prune` をしない）。
 - Lab での予行：`UPG_WORK=<作業ディレクトリ> bash scripts/acceptance/web_upgrade_0008_0009.sh`。旧 main（0008）で既存ボリュームを作ってから、上の 2〜10 と Web だけのロールバックを順に行い、データ・端末トークン・MCP 付与の維持と、旧イメージが 0009 を拒否することを確認します（結果は台帳）。
 
+### 6.5.1 0011→0012（ロガー定義XML）の更新
+
+`0012_logger_definitions` は1表の追加だけ。`api-v1`・`product-mcp`・`admin-api`・`web` のイメージと DB を同じ更新窓で入れ替える（§6.2・§6.3 の手順を 0011→0012 に読み替える）。新しい環境変数はない。
+
+- 更新前に全イメージを build し、`api-v1`・`product-mcp`・`admin-api` を止めてから最終バックアップを取る。
+- `db-setup`（`migrate upgrade` → `check` → `db_roles apply`）を実行する。apply を省くと、端末 API と管理 API が新しい表を読めない。`romlogger_web` の権限は変わらず、`web-role-setup` の再実行は要らない。
+- `.env.production` で `WEB_SCHEMA_VERSIONS` を明示している場合だけ、`0012_logger_definitions` を加える。
+- Web の入口が大きな要求本文を通すこと（12 MiB 以上）。`deploy/ingress` の nginx（上限 1 MB）は API と MCP のホスト用で、Web は §B のとおりトンネルから直接 `web` へ届くため変更は要らない。Web を別のリバースプロキシの後ろに置く場合は上限を広げる。
+- 自動の down はない。旧イメージは 0012 の DB では起動しないので、戻すには更新前のバックアップを復元する。受信を再開した後は前進修正を選ぶ。
+
 ### 6.6 #139 の構成（0009 稼働中・Web は loopback の閲覧のみ）からの移行（W6、別承認）
 
 #139 時点の本番は DB `0009_admin_audit`、api-v1／product-mcp は 0009 用イメージ、Web は W6 以前（アプリのログインなし）の閲覧だけを 127.0.0.1:18091 で起動、管理 API と外部公開は未設定です。W6 は **migration を追加しない**ので、DB・api-v1・product-mcp は触らず、Web（と任意で admin-api）だけを入れ替えます。取り込み・MCP は止まりません。
