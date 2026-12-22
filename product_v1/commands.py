@@ -29,7 +29,7 @@ TRANSITIONS = {
     # An actual late Agent report can resolve uncertain execution. Server must
     # never interpret lease expiry as proof the operation did not run.
     "unknown": {"received", "applying", "applied_unverified", "verified",
-                "failed", "rejected", "cancelled"},
+                "failed", "rejected", "cancelled", "expired"},
 }
 
 
@@ -234,8 +234,7 @@ def report(device, command_id, body):
         if (requested == "received" and current in ("leased", "unknown")
                 and command["action"] == plan_delivery.ACTION
                 and not plan_delivery.still_deliverable(db, command_id, device["device_id"])):
-            # #150: the plan was revoked, expired, superseded or switched off after
-            # the lease. Refuse the receipt so a client that waits for it does not
+            # #150: the plan was revoked, superseded or switched off after the lease. Refuse the receipt so a client that waits for it does not
             # start. A client may still have started, so the state is UNKNOWN (which
             # accepts its later evidence), never "not executed". Committed before
             # the error is raised below.

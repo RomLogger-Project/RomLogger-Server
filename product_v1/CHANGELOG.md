@@ -8,7 +8,7 @@
 - 本番 Compose の `ROMLOGGER_PLAN_DELIVERY`（既定 `false`）。api-v1 の claim／計画配送の2フラグをまとめて切り替え、admin-api にも表示用に渡す
 
 ### Changed
-- #150：apply の `received` 報告で承認・期限・最新改訂・端末許可・配送フラグを再確認し、無効なら 409 `COMMAND_STATE_CONFLICT`、状態は `unknown`
+- #150：apply の `received` 報告で承認・最新改訂・端末許可・配送フラグを再確認し、無効なら 409 `COMMAND_STATE_CONFLICT`、状態は `unknown`。`unknown` からの `expired` 報告を受け付ける
 - 一度も lease されず期限切れになった `queued` を状態表示で `expired` とし、同じ計画・端末へ再発行できるようにした
 - 管理 API の計画詳細から `delivery.real_vehicle_delivery` を廃止。Web の「模擬端末」表記を「配送を許可した端末」に変更
 

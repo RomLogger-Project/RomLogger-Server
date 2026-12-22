@@ -46,7 +46,10 @@ APPROVED_PLAN_SQL = """
 
 
 def still_deliverable(db, command_id, device_id) -> bool:
-    """#150: would claim() still hand this apply command out now? Same conditions."""
+    """#150: is this leased apply command still allowed? Same conditions as claim(),
+    except the command's own expiry: the device enforces ``expires_at`` itself and
+    reports ``expired``; refusing its receipt would only leave the device blocked.
+    (An approval never ends before the commands issued under it.)"""
     if (os.environ.get("ROMLOGGER_ENABLE_COMMAND_CLAIM") != "true"
             or not plan_delivery_enabled(db, device_id)):
         return False
@@ -55,11 +58,11 @@ def still_deliverable(db, command_id, device_id) -> bool:
         JOIN v1_tasks t ON t.task_id=c.task_id
         JOIN v1_plan_revisions p ON p.plan_revision_id=c.plan_revision_id
         JOIN v1_approval_scopes a ON a.approval_scope_id=c.approval_scope_id
-        WHERE c.command_id=%s AND c.expires_at>now()
+        WHERE c.command_id=%s
           AND t.vehicle_id=c.vehicle_id AND t.state='active'
           AND p.task_id=c.task_id AND a.task_id=c.task_id
           AND a.vehicle_id=c.vehicle_id AND a.revoked_at IS NULL
-          AND a.starts_at<=now() AND a.expires_at>now()
+          AND a.starts_at<=now() AND (a.expires_at>now() OR c.expires_at<=now())
           AND c.action=ANY(a.allowed_actions)
           AND NOT EXISTS (
             SELECT 1 FROM v1_plan_revisions newer

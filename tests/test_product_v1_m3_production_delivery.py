@@ -59,7 +59,7 @@ def _switch_off(env, d, cid):
     env["monkeypatch"].setenv("ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY", "false")
 
 
-INVALIDATE = [_revoke, _expire_command, _expire_approval, _supersede, _device_off, _switch_off]
+INVALIDATE = [_revoke, _expire_approval, _supersede, _device_off, _switch_off]
 
 
 @pytest.mark.parametrize("invalidate", INVALIDATE)
@@ -74,6 +74,22 @@ def test_receipt_of_a_no_longer_valid_plan_is_refused(env, invalidate):  # noqa:
     # A client that stops on the refusal closes it, which unblocks the device.
     assert dev.report(cid, "rejected", result_reason="server_refused").status_code == 200
     assert dev.reconcile(last_command_id=cid)["status"] == "aligned"
+
+
+@pytest.mark.parametrize("also_revoked", [False, True])
+def test_late_receipt_of_an_expired_command_closes_without_blocking(env, also_revoked):  # noqa: F811
+    """Both clients check expires_at themselves and report `expired` (review P2)."""
+    dev, d, cid = leased(env)
+    if also_revoked:
+        _revoke(env, d, cid)
+    _expire_command(env, d, cid)
+    _expire_approval(env, d, cid)
+    assert dev.report(cid, "received").status_code == (409 if also_revoked else 200)
+    assert dev.report(cid, "expired", result_reason="expired_before_apply").status_code == 200
+    assert db_status(cid) == "expired"
+    _, new = approved_plan(env, params=("P8",), issue_to=dev)
+    dev.reconcile(last_command_id=cid)
+    assert dev.claim()["command"]["command_id"] == new["command_id"]
 
 
 def test_client_that_applies_despite_the_refusal_is_still_recorded_truthfully(env):  # noqa: F811
