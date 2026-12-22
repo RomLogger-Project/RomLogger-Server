@@ -24,7 +24,7 @@ export const FILTERS: { value: PlanStateFilter | null; text: string }[] = [
   { value: 'expired', text: '期限切れ' }, { value: 'superseded', text: '置き換え済み' },
 ]
 export const ACTION_LABEL: Record<PlanAction, string> = {
-  approve: '承認', reject: '却下', revoke: '承認取消', issue: '模擬端末へ配送登録',
+  approve: '承認', reject: '却下', revoke: '承認取消', issue: '端末へ配送登録',
 }
 export const ORIGIN_LABEL: Record<Actor['origin'], string> = {
   mcp: 'AI（MCP）', web_admin: 'Web管理画面', cli: '管理CLI', other: 'その他',
@@ -137,7 +137,7 @@ export function lifecycle(d: Pick<PlanDetail, 'state' | 'approval' | 'commands' 
     { key: 'observed', title: '観測確認', state: 'todo', text: '—' },
   ]
   if (!cmd) {
-    if (approvedEver && d.state === 'approved') { steps[2].state = 'current'; steps[2].text = '配送登録なし（模擬端末のみ登録可）' }
+    if (approvedEver && d.state === 'approved') { steps[2].state = 'current'; steps[2].text = '配送登録なし（配送を許可した端末に登録できます）' }
     if (stopped) for (const s of steps.slice(2)) s.state = 'na'
     return steps
   }

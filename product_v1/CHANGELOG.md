@@ -2,6 +2,19 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [M3] 承認済み読取計画の常設配送（#151 / #150、2026-12-22、Draft PR／未マージ）
+
+### Added
+- 本番 Compose の `ROMLOGGER_PLAN_DELIVERY`（既定 `false`）。api-v1 の claim／計画配送の2フラグをまとめて切り替え、admin-api にも表示用に渡す
+
+### Changed
+- #150：apply の `received` 報告で承認・最新改訂・端末許可・配送フラグを再確認し、無効なら 409 `COMMAND_STATE_CONFLICT`、状態は `unknown`。`unknown` からの `expired` 報告を受け付ける
+- 一度も lease されず期限切れになった `queued` を状態表示で `expired` とし、同じ計画・端末へ再発行できるようにした
+- 管理 API の計画詳細から `delivery.real_vehicle_delivery` を廃止。Web の「模擬端末」表記を「配送を許可した端末」に変更
+
+### Compatibility
+- migration なし（0010 のまま）。wire v1 の JSON・エラーコードは不変。配送の既定は無効のまま
+
 ## [M3] 遠隔計測計画の契約完成（#146 / #145 / #144、2026-12-21、Draft PR／未マージ）
 
 ### Added

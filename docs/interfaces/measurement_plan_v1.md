@@ -6,7 +6,7 @@
 | 指示書 | [S3-C](../instructions/2026-12-20_S3C_measurement_delivery.md) / [統括](../instructions/2026-12-20_S2-S4_parallel.md) |
 | 上位 | [共有契約 §4](server_s2_s4_shared_contracts.md) / [wire v1 IF-005/006](server_agent_wire_v1.md) / [OpenAPI 1.2.0-draft](agent_api_v1.openapi.json) |
 | 実装 | `product_v1/measurement/`、migration `0006_measurement_plans` |
-| 解禁状態 | **実車への動的適用は不可**。配送は `plan_delivery_mode='simulated'` の模擬端末かつ `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true` のときだけ |
+| 解禁状態 | 既定は無効。2026-12-22 #151 から、所有者が有効にした環境では、許可した端末（`plan_delivery_mode='simulated'`、歴史的な名前）へ承認・発行済みの計画を常設で配送できる（[運用手順](../ops/plan_delivery.md)）。以下の「模擬端末」は「配送を許可した端末」と読み替える。実車での動作は未確認 |
 
 ## 1. 流れと状態
 
@@ -62,7 +62,7 @@ python -m product_v1.measurement.cli --operator NAME resolve-unknown --command-i
 
 - 承認は内容ハッシュ先頭12桁以上の復唱が必須。自然言語・AI提案のみでは承認されない。承認時に**最新能力で再検証**し、未検証項目は `--accept-unverified` を明示しない限り拒否。
 - 承認は1 revision に1回（DB 部分一意索引）。`v1_approval_scopes`（`allowed_actions={apply_measurement_plan,suspend_ai_changes,restore_basic_logging}`＝非作動の安全制御を計画承認で失わない。実際の配送可否は従来どおり `DELIVERABLE_ACTIONS`／模擬端末ゲート。既定1時間・最大24時間）と `v1_plan_decisions`（追記専用）を同一トランザクションで作成し、task を `active`、同車両の旧 active task を `completed` にする（旧 lease は次の claim で `unknown`）。旧 active task に未終結（queued/leased/received/applying/applied_unverified/unknown）の apply 以外のコマンドがあれば承認を `conflict` で拒否し、何も変更しない（安全コマンドを黙って配送不能にしない。統括レビューP1）。
-- `issue` は承認中の計画・同車両の失効していない**模擬端末（`plan_delivery_mode='simulated'`）**にのみ、1端末1計画あたり未終結1件まで。`expires_at` は承認期限を超えない。
+- `issue` は承認中の計画・同車両の失効していない**模擬端末（`plan_delivery_mode='simulated'`）**にのみ、1端末1計画あたり未終結1件まで。`expires_at` は承認期限を超えない。一度も lease されずに期限切れになった `queued` は、状態表示では `expired`（`not_delivered`）とし、同じ計画・端末への次の `issue` のときに DB でも `expired` に閉じて再発行できる（#151）。lease 済みのものは期限切れでも再発行できない。
 - `revoke` は scope を失効し、queued は `cancelled`、leased は次の claim で `unknown`（実行有無を断定しない）。
 - CLI関数は役割を先に検証する（approver 以外には計画の存否を区別させない）。
 - 操作者名は `cli:<operator>` として `approved_by`/`decided_by` に記録。
@@ -73,6 +73,7 @@ python -m product_v1.measurement.cli --operator NAME resolve-unknown --command-i
 - **claim**: `apply_measurement_plan` は次をすべて満たすときだけ候補になる — 既存 `ROMLOGGER_ENABLE_COMMAND_CLAIM=true`、`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true`、端末 `plan_delivery_mode='simulated'`、計画に同一 approval scope・同一 content hash の承認があり revoke されていない、既存の task/scope/期限/最新revision/端末失効条件。適用対象は**新しい**計画なので、他 action と違い `current_plan_revision_id` との一致を求めない（一致していれば適用済みとして配送しない）。
 - lease 応答に任意 `measurement_plan`（`schema`, `plan_revision_id`, `content_hash`, `purpose`, `capability_snapshot_id`, `parameters[{parameter_id,name,unit,sensor_kind,rate_hz}]`）を追加。他 action の応答は不変。
 - **report**: `apply_measurement_plan` の `applied_unverified`/`verified` は `observed_profile_revision_id`（同端末に登録済み）が必須。無ければ 422 `OBSERVED_PROFILE_REQUIRED` / `UNKNOWN_PROFILE_REVISION`。他 action の report は不変。
+- **report の受領再確認（#150 / #151）**: `apply_measurement_plan` の `received` は、現在の状態が `leased`／`unknown` のとき claim と同じ条件（承認・scope・最新改訂・端末許可・配送フラグ）を再確認し、満たさなければ 409 `COMMAND_STATE_CONFLICT` を返す。報告は保存せず、`leased` は `unknown` にする（実行していないとは断定しない）。コマンド自身の期限切れだけでは断らない（端末が `expires_at` を判定して `expired` を報告する。`unknown` からの `expired` 報告も受け付ける）。端末は 409 を受けたら適用してはならない。それでも適用した端末の後続報告（`applying` 以降）は `unknown` からの遷移として記録する。受理済みの `received` と同じ `report_id` の再送は従来どおり `already_recorded`。
 - **M3 #146 claim の任意 `applied_plan_revision_id`**: キーなし（旧クライアント）は上記どおり `current_plan_revision_id` で apply の重複を判定。キーあり（`null`＝未適用、UUID＝適用済み計画）のときは apply の重複判定だけをこの値で行い、apply 以外の action は常に `current_plan_revision_id`（承認範囲）と照合する。推奨は `current_plan_revision_id`＝直近 reconcile の `server_expected_plan_revision_id`、`applied_plan_revision_id`＝端末ジャーナルの適用済み計画。これで新しく承認された計画の task の `suspend_ai_changes` が端末の適用前にも配送される。値は重複配送の抑止にだけ使い、適用・品質の証拠にしない。未知の値は「異なる」扱い。
 - **M3 #145 report の任意 `observed_profile_revision_ids`**: 1〜3件・重複なし・同端末かつ同車両に登録済み・sensor_kind ごとに1件まで。単数キーと併用時は単数が配列に含まれること。applied 報告は単数か配列の少なくとも一方が必須。エラー 422 `OBSERVED_PROFILE_REQUIRED`／`UNKNOWN_PROFILE_REVISION`／`OBSERVED_PROFILE_SENSOR_DUPLICATE`／`OBSERVED_PROFILE_MISMATCH`。M3 以降、単数キーも同車両の登録を要求する（従来は同端末のみ）。また単数キーだけの ECU 計画でも、quality は項目の sensor_kind・unit が計画と一致し同一 run 内でそろうことを要求する（安全側の厳格化。capability と profile の単位表記が異なると `unverifiable`）。
 - `applied_plan_revision_id` がその計画と一致して配送されない apply は、期限まで `delivery=pending` のまま表示され、期限で `expired`（not_delivered）になる。

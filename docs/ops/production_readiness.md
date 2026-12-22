@@ -14,7 +14,7 @@
 - 各コンテナには**変数の許可リスト**だけを渡す（`env_file` を使わない）。旧PoCトークン・MCP鍵・Entra秘密は必要なコンテナにしか届かない。
 - DB 接続は3系統に分ける：**owner**（migration・管理CLI・バックアップ）、**app**（`api-v1`）、**mcp**（`product-mcp`）。`api-v1`／`product-mcp` に owner の URL は渡さない。
 - 公開するのは TLS 入口の HTTPS だけ。DB・Docker・開発用ポートは公開しない。TLS 入口（Caddy／nginx 等）はこの Compose の外で別に運用し、特定製品に依存しない。
-- 計測指示の配送（`ROMLOGGER_ENABLE_COMMAND_CLAIM`）と模擬配送（`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY`）は compose 内で `"false"` に固定。`.env.production` に書いても効かない（CI で確認）。
+- 承認済み計測計画の配送は `.env.production` の `ROMLOGGER_PLAN_DELIVERY` だけで切り替える（既定 `false`、`true` のときだけ有効。#151、[手順](plan_delivery.md)）。内部の2変数（`ROMLOGGER_ENABLE_COMMAND_CLAIM`・`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY`）を `.env.production` に直接書いても効かない（CI で確認）。
 
 ## 2. 製品専用の起動手順
 
@@ -61,7 +61,7 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 | --- | --- | --- |
 | `db` | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | それ以外すべて |
 | `db-setup` | owner の `DATABASE_URL`, `ROMLOGGER_APP_DB_PASSWORD`, `ROMLOGGER_MCP_DB_PASSWORD` | MCP鍵・Entra秘密・旧PoCトークン |
-| `api-v1` | app ロールの `DATABASE_URL`、`ROMLOGGER_ENABLE_COMMAND_CLAIM=false`、`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=false`（固定） | `POSTGRES_PASSWORD`、他ロールのパスワード、`MCP_*` の秘密、`READ_CURSOR_SECRET`、旧PoCトークン |
+| `api-v1` | app ロールの `DATABASE_URL`、`ROMLOGGER_ENABLE_COMMAND_CLAIM`・`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY`（どちらも `ROMLOGGER_PLAN_DELIVERY`、既定 `false`） | `POSTGRES_PASSWORD`、他ロールのパスワード、`MCP_*` の秘密、`READ_CURSOR_SECRET`、旧PoCトークン |
 | `product-mcp` | mcp ロールの `DATABASE_URL`、[製品MCP運用 §3](product_mcp.md) の `MCP_*`、`READ_CURSOR_SECRET`（`MCP_AUTH_PROVIDER=entra`／`MCP_BACKEND=product`／`MCP_GRANTS=db` は固定） | `POSTGRES_PASSWORD`、app/mcp ロールのパスワード変数、claim 系フラグ、旧PoCトークン |
 | `ops` / `mcp-admin` | owner の `DATABASE_URL` のみ | それ以外すべて |
 

@@ -55,7 +55,7 @@ const fmt = (t: string | null) => fmtDateTime(t, store.displayTz, false)
     <AdminGate>
       <v-alert type="info" variant="tonal" density="compact" class="mb-3 text-body-2">
         AI（MCP）や Web で作られた計画案を確認し、承認・却下します。承認は計画を許可するだけで、端末への配送・適用は別の段階です。
-        実車への配送機能はありません（模擬端末のみ）。
+        配送できるのは、配送を許可した端末だけです。
       </v-alert>
       <div class="d-flex flex-wrap ga-2 align-center mb-2">
         <v-chip-group v-model="state" mandatory selected-class="text-primary" data-test="plans-filter">

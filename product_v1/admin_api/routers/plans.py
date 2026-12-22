@@ -3,13 +3,13 @@
 A thin HTTP layer over the canonical measurement rules:
 - ``measurement.service``  : plannable parameters, immutable drafts (also used by MCP/CLI)
 - ``measurement.approval`` : explicit approval with the 12-hex content-hash restatement,
-                             reject, revoke, simulated-device command issuance
+                             reject, revoke, issuance to a permitted device
 - ``measurement.review``   : list / detail data for human review
 
 No validation, state transition or authorization rule is re-implemented here. The
 request body is parsed only into keyword arguments; the service functions check
 types, ranges, roles, vehicle scope, state and expiry, and raise ``PlanError``.
-Changing the simulated-delivery mode of a device stays CLI-only.
+Permitting plan delivery for a device (simulated-device) stays CLI-only.
 """
 from __future__ import annotations
 

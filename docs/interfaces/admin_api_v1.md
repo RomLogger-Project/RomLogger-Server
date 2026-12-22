@@ -140,7 +140,7 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 - 並び順：`state`（active が先）、`created_at` 新しい順。
 - `last_status_at`：その端末から最後に端末状態（`v1_device_status`）を受信した時刻。`last_run_at`：その端末が最後に走行（`v1_runs`）を開始登録した時刻。無ければ null。
 - 端末単位の「最後のデータ受信時刻」は提供しない（`v1_records` に端末の索引が無く、大きな表を走査するため）。UI では「最終受信」と書かず、「最終状態報告」「最終走行開始」のように意味が分かる表示にする。車両単位のデータ受信は 3.1 の `last_received_at`。
-- `plan_delivery`：`disabled`（既定、計画を配送しない）か `simulated`（模擬端末）。切替は管理 API に出さない（CLI のみ）。
+- `plan_delivery`：`disabled`（既定、計画を配送しない）か `simulated`（計画配送を許可した端末。歴史的な名前で、データが合成という意味ではない。#151）。切替は管理 API に出さない（CLI のみ）。
 - トークンやそのハッシュは返さない。手動トークン生成 API も無い。
 
 ### 4.2 POST /admin/v1/devices/{device_id}/revoke

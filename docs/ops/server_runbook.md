@@ -26,7 +26,7 @@
 | `POSTGRES_PASSWORD` | Compose の PostgreSQL 初期化 | 必須 |
 | `ROMLOGGER_ENABLE_COMMAND_CLAIM` | 計測指示の配送（claim）を有効化 | **未設定＝無効**。承認・安全条件が揃うまで有効にしない |
 | `READ_CURSOR_SECRET` | 参照層 cursor の HMAC 鍵（製品MCPのページング） | 32バイト以上。未設定なら複数ページの cursor を拒否（契約§3） |
-| `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY` | 計測計画を模擬端末へ配送 | 未設定＝無効。実車への動的適用の設定は存在しない |
+| `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY` | 承認済み計測計画を、許可した端末へ配送 | 未設定＝無効。本番は `ROMLOGGER_PLAN_DELIVERY` で設定（[手順](plan_delivery.md)） |
 
 `INGEST_TOKEN`／`AGENT_TOKEN`／`MCP_TOKEN` は旧PoC用で、製品版の認証には使わない。`compose.product-v1.yaml` は `env_file` を使わず、`DATABASE_URL` と claim 系2フラグ（既定 false）だけを `product-v1-migrate`／`api-v1` に渡す（S5-B）。本番では owner・app・mcp の DB ロールを分ける（[本番運用の最小準備 §4](production_readiness.md)）。
 
@@ -129,6 +129,8 @@ docker compose ... exec -T -e DATABASE_URL=postgresql://romlogger:<pw>@db:5432/r
 
 ## 7. 計測計画の承認と模擬配送（S3-C、[計測計画 v1](../interfaces/measurement_plan_v1.md)）
 
+> この節は開発・使い捨て環境用。本番の日常運用は [plan_delivery.md](plan_delivery.md)。
+
 管理CLIはDBに接続できる管理者だけが実行する（`--operator` は監査用の自己申告名）。MCP・HTTPには承認・配送発行を公開しない。
 
 ```bash
@@ -141,7 +143,7 @@ $CLI status  --plan-revision-id <P>                       # accepted/delivery/ap
 $CLI revoke  --plan-revision-id <P> --reason "..."         # 取り消し（queued は cancelled、leased は unknown）
 ```
 
-- 配送されるのは `ROMLOGGER_ENABLE_COMMAND_CLAIM=true` かつ `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true` かつ端末が `simulated` のときだけ。**実車端末のIDに `simulated` を付けない**（ラベルは管理者の申告で、実端末との区別を技術的に保証しない）。実車への動的適用は無効のまま。
+- 配送されるのは `ROMLOGGER_ENABLE_COMMAND_CLAIM=true` かつ `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true` かつ端末が `simulated` のときだけ。開発環境では合成端末だけに付ける。本番での `simulated` は「配送を許可した端末」の意味（#151）。
 - `unknown` になった配送は端末の遅延 report が来るまで同端末の後続 claim を止める（自動再実行しない設計）。
 
 ## 8. MCP 応答サイズ（S4-final 実測）

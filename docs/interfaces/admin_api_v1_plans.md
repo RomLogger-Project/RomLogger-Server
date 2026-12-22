@@ -13,7 +13,7 @@
 - HTTP 層は本文を関数の引数に詰め替えるだけ。型・範囲・役割・車両範囲・状態・期限の判定はすべて `measurement` の既存関数が行い、`PlanError` を返す。管理 CLI・MCP と同じルールが適用される。
 - 承認は **内容ハッシュ（SHA-256 16 進）の先頭 12 桁以上の復唱**（`confirm_hash`）が必須。Web UI は詳細画面に `confirm_hash` を表示してよいが、入力欄へ自動入力・自動送信してはならない（利用者が自分で入力する）。
 - 編集は「既存の改訂を変更」ではなく、`base_plan_revision_id` を付けた新しい下書き（新しい不変改訂、別ハッシュ）を作る。同じタスク内の旧改訂は `superseded` になり承認できない。旧ハッシュで新改訂は承認できない。
-- 実車への配送は存在しない。`issue` は `plan_delivery_mode='simulated'` の端末にだけ登録でき、実際の配送には既存の `ROMLOGGER_ENABLE_COMMAND_CLAIM=true` と `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true` の両方が要る（製品既定は無効、変更しない）。端末を simulated にする操作は管理 API に出さず CLI のみ。
+- `issue` は配送を許可した端末（`plan_delivery_mode='simulated'`、歴史的な名前）にだけ登録でき、実際の配送には既存の `ROMLOGGER_ENABLE_COMMAND_CLAIM=true` と `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true` の両方が要る（製品既定は無効。本番 Compose では `ROMLOGGER_PLAN_DELIVERY` で両方を切り替え、admin-api にも表示用に同じ値を渡す。#151）。端末を simulated にする操作は管理 API に出さず CLI のみ。
 - MCP の権限・端末認証・承認ゲートは変更しない。MCP で作った下書きも同じ一覧に出て、Web で承認・却下できる。
 
 ## 2. 共通
@@ -68,7 +68,7 @@
 | `history` | 判断履歴 `[{"decision": "approved"|"rejected"|"revoked", "decided_at", "decided_by", "reason", "approval_expires_at"}]` |
 | `approval` | `{"state", "approval_scope_id", "expires_at"}` |
 | `commands[]` | 配送登録ごとの `stages`：`accepted`（承認）／`delivery`（`pending`・`leased`・`delivered`・`not_delivered`）／`application`（端末の報告：`not_started`・`received`・`applying`・`applied_unverified`・`verified`・`failed`…）／`quality`（Server 側の観測確認：`not_applicable`・`awaiting_observations`・`observed`・`unverifiable`、合成データは `synthetic: true`）。**承認・配送待ち・端末 ACK・適用・観測は別物として表示する** |
-| `delivery` | `simulated_devices`（この車両で simulated かつ未失効の端末）、`command_claim_enabled`、`simulated_delivery_enabled`（Server の現在のフラグ）、`real_vehicle_delivery: "unsupported"` |
+| `delivery` | `simulated_devices`（この車両で simulated かつ未失効の端末）、`command_claim_enabled`、`simulated_delivery_enabled`（Server の現在のフラグ）。`simulated` は歴史的な名前で「計画配送を許可した端末」を指す（#151）。以前の `real_vehicle_delivery` は廃止 |
 | `available_actions` | 現在成功しうる操作（`approve`・`reject`・`issue`・`revoke` の部分集合）。UI のボタン表示用のヒントで、実際の可否は各 POST が行ロック下で再判定する |
 
 ### POST `/admin/v1/plans` — 下書き作成（201）
@@ -97,13 +97,13 @@
 
 `approval.revoke_approval`。承認済み（未取消）だけ。キュー中の配送登録は取消、リース済みは次回 claim で UNKNOWN。端末が動作しなかったことは主張しない。応答 `state: "revoked"`、`cancelled_command_ids`。
 
-### POST `/admin/v1/plans/{id}/issue` — 模擬端末のみ
+### POST `/admin/v1/plans/{id}/issue` — 配送を許可した端末のみ
 
 ```json
 {"device_id": "…", "expires_in_seconds": 900, "expected_profile_revision_id": null}
 ```
 
-`approval.issue_apply_command`。承認中の計画を、同じ車両の simulated 端末 1 台に 1 件登録する（重複は 409）。応答 `status: "queued"` は **配送待ち**であり、配送・適用ではない。
+`approval.issue_apply_command`。承認中の計画を、同じ車両の、配送を許可した端末（`simulated`）1 台に 1 件登録する（重複は 409）。一度も端末へ渡らず期限切れになった登録は `expired` に閉じ、承認中なら再登録できる（#151）。応答 `status: "queued"` は **配送待ち**であり、配送・適用ではない。
 
 `reason` は全 POST で任意、500 文字以内（空白は正規化）。
 
@@ -129,6 +129,6 @@ migration `0010_*` は作らない（既存 0006 の表と関数で足りる）�
 
 ## 6. 範囲外・未検証
 
-- 実端末・実 Android・実車への配送（存在しない機能）。模擬端末とフラグを有効にした隔離試験だけで確認。
+- 実端末・実 Android・実車での配送の確認。模擬端末とフラグを有効にした隔離試験だけで確認。
 - 端末の simulated 切替、計画の物理削除、承認の自動化。
 - 計画一覧のカーソル式ページング（v0.1 は `limit` と `truncated` のみ）。

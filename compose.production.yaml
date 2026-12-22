@@ -11,8 +11,9 @@
 #   (any reverse proxy, run separately) forwards HTTPS to 127.0.0.1:18083 / :18090.
 # * db-setup runs once per `up`: migrations as the owner, then the least-privilege
 #   runtime roles (product_v1.db_roles). api-v1 and product-mcp never get the owner URL.
-# * Command claim and simulated plan delivery are hard-wired off (not overridable from
-#   .env). Container logs rotate via the json-file driver options below.
+# * Approved plan delivery is off unless ROMLOGGER_PLAN_DELIVERY=true is in
+#   .env.production (docs/ops/plan_delivery.md); even then only permitted devices get an
+#   approved, issued plan. Container logs rotate via the json-file driver options below.
 # Passwords must be URL-safe ([A-Za-z0-9_-]) because they are embedded in DB URLs.
 # ROMLOGGER_TARGET_DB (shell variable, default romlogger) points only the owner-side
 # one-shots (db-setup / ops / mcp-admin) at another database of the same server, e.g. a
@@ -70,8 +71,10 @@ services:
     command: ["uvicorn", "product_v1.api:app", "--host", "0.0.0.0", "--port", "8003", "--no-server-header"]
     environment:
       DATABASE_URL: postgresql://romlogger_app:${ROMLOGGER_APP_DB_PASSWORD:?}@db:5432/romlogger
-      ROMLOGGER_ENABLE_COMMAND_CLAIM: "false"
-      ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY: "false"
+      # #151 approved plan delivery (read items/rates only). One switch, off unless
+      # ROMLOGGER_PLAN_DELIVERY=true is written in .env.production.
+      ROMLOGGER_ENABLE_COMMAND_CLAIM: ${ROMLOGGER_PLAN_DELIVERY:-false}
+      ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY: ${ROMLOGGER_PLAN_DELIVERY:-false}
       # #101 pairing exchange: disabled while the secret is empty (fail closed). HTTP is
       # never allowed here; only TLS-proxy hops in ROMLOGGER_TRUSTED_PROXIES are trusted.
       ROMLOGGER_ENROLLMENT_SECRET: ${ROMLOGGER_ENROLLMENT_SECRET:-}

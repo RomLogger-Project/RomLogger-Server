@@ -3,11 +3,16 @@
 Safety gate (all required, fail closed):
 1. ``ROMLOGGER_ENABLE_COMMAND_CLAIM=true`` (existing global claim switch), and
 2. ``ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true``, and
-3. the claiming device has ``plan_delivery_mode='simulated'`` (mock client), and
+3. the claiming device has ``plan_delivery_mode='simulated'``, and
 4. the command links to a stored measurement plan with an explicit, unrevoked,
    unexpired human approval for that exact content hash.
 
-There is no switch for a real in-vehicle dynamic plan change.
+The names say "simulated" for historical reasons (#71). Since #151 they mean "plan
+delivery is permitted": the operator sets the mode per device, and production turns
+both flags on with ``ROMLOGGER_PLAN_DELIVERY`` (compose.production.yaml). They never
+affect telemetry: measured/synthetic comes only from each record's ``source_kind``.
+The only effect of a plan is which items are READ and how often; the device's own
+permission, safety gate and user stop always apply on top.
 """
 import os
 
@@ -38,6 +43,31 @@ APPROVED_PLAN_SQL = """
                           AND rv.decision='revoked')
     )
 """
+
+
+def still_deliverable(db, command_id, device_id) -> bool:
+    """#150: is this leased apply command still allowed? Same conditions as claim(),
+    except the command's own expiry: the device enforces ``expires_at`` itself and
+    reports ``expired``; refusing its receipt would only leave the device blocked.
+    (An approval never ends before the commands issued under it.)"""
+    if (os.environ.get("ROMLOGGER_ENABLE_COMMAND_CLAIM") != "true"
+            or not plan_delivery_enabled(db, device_id)):
+        return False
+    return db.execute("""
+        SELECT 1 FROM v1_command_requests c
+        JOIN v1_tasks t ON t.task_id=c.task_id
+        JOIN v1_plan_revisions p ON p.plan_revision_id=c.plan_revision_id
+        JOIN v1_approval_scopes a ON a.approval_scope_id=c.approval_scope_id
+        WHERE c.command_id=%s
+          AND t.vehicle_id=c.vehicle_id AND t.state='active'
+          AND p.task_id=c.task_id AND a.task_id=c.task_id
+          AND a.vehicle_id=c.vehicle_id AND a.revoked_at IS NULL
+          AND a.starts_at<=now() AND (a.expires_at>now() OR c.expires_at<=now())
+          AND c.action=ANY(a.allowed_actions)
+          AND NOT EXISTS (
+            SELECT 1 FROM v1_plan_revisions newer
+            WHERE newer.task_id=c.task_id AND newer.revision_number>p.revision_number)
+          AND """ + APPROVED_PLAN_SQL, (command_id,)).fetchone() is not None
 
 
 def lease_plan(db, command_row):

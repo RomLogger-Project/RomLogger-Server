@@ -1,6 +1,7 @@
 -r requirements.txt
 # Test-only: OSS mock OIDC IdP (never deployed) and migration tooling for PostgreSQL tests.
 oidc-provider-mock==0.4.8
+authlib<1.10  # 1.10.0 breaks oidc-provider-mock 0.4.8 (redirect_uri), test-only
 sqlalchemy>=2.0,<3
 alembic>=1.13,<2
 pytest>=8,<10

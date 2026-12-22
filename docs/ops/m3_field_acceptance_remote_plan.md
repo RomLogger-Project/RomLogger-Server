@@ -7,11 +7,13 @@
 | 範囲 | ECU の**読み取り項目と周期の変更だけ**。ECU 書込み・制御・任意 raw 命令は存在しない |
 | 契約 | [measurement_plan_v1.md](../interfaces/measurement_plan_v1.md)、wire v1 1.3.0（`applied_plan_revision_id`／`observed_profile_revision_ids`） |
 
+> 日常の常設配送は [plan_delivery.md](plan_delivery.md)（#151）。常設配送を有効にした環境では、§2.1 の override と §3 の「override を外す」は使わない。
+
 ## 0. 有効化の条件（Server だけでは有効にならない）
 
 配送には次のすべてが必要です。どれか1つでも欠ければ配送されません。
 
-1. api-v1 で `ROMLOGGER_ENABLE_COMMAND_CLAIM=true` と `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true`。本番 compose では `"false"` に固定されていて `.env.production` では変えられないため、`compose.field-acceptance.yaml` を**明示的に重ねたときだけ**有効になります。
+1. api-v1 で `ROMLOGGER_ENABLE_COMMAND_CLAIM=true` と `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true`。この一時手順では `compose.field-acceptance.yaml` を**明示的に重ねて**有効にします（2026-12-22 の #151 より前は、これが本番で有効にする唯一の方法でした）。
 2. 対象の端末1台に、操作者が CLI で `plan_delivery_mode='simulated'` を付けていること。名前は「模擬」のままですが、ここでは「計画配送を許可した端末」という意味です。付けるのは所有者が許可した試験端末だけです。
 3. 計画が明示承認されていること（内容ハッシュ先頭12桁の復唱、期限付き）。そのうえで、その端末に `issue` されていること（短い `--expires-in`）。
 4. Android 側で、所有者がその試験セッションだけ遠隔適用を有効にしていること。LocalSafetyGate、ユーザー停止の優先、項目数・周期の上限は Android 側で独立に効きます。

@@ -81,7 +81,6 @@ export interface PlanDetail {
   delivery: {
     simulated_devices: { device_id: string; plan_delivery_mode: 'simulated' }[]
     command_claim_enabled: boolean; simulated_delivery_enabled: boolean
-    real_vehicle_delivery: 'unsupported'
   }
 }
 
@@ -104,4 +103,4 @@ export interface ApproveResponse {
 }
 export interface DecisionResponse { state: PlanState; audit_recorded: boolean; cancelled_command_ids?: string[] }
 export interface IssueRequest { device_id: string; expires_in_seconds: number; expected_profile_revision_id: string | null }
-export interface IssueResponse { status: 'queued'; command_id?: string; audit_recorded: boolean; [k: string]: unknown }
+export interface IssueResponse { status: 'queued'; command_id?: string; expires_at: string; audit_recorded: boolean; [k: string]: unknown }

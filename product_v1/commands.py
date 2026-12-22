@@ -1,8 +1,8 @@
 """Product v1 command transport.
 
 Transport only: no public command-creation endpoint and NO ECU side effects.
-Delivery remains disabled unless explicitly enabled. Plan application stays blocked
-until a separate tested safety and approval implementation exists.
+Delivery remains disabled unless explicitly enabled. A plan (read items and rates
+only) additionally needs an explicit human approval and a permitted device.
 """
 import os
 from datetime import datetime, timezone, timedelta
@@ -17,8 +17,8 @@ from .measurement import delivery as plan_delivery
 # First implementation intentionally restricts delivery to a non-actuating
 # control. This is NOT permission for an Agent to skip its independent checks.
 DELIVERABLE_ACTIONS = ("suspend_ai_changes",)
-# apply_measurement_plan (#71) is deliverable ONLY to simulated mock devices
-# behind a separate flag; see product_v1/measurement/delivery.py.
+# apply_measurement_plan (#71) is deliverable ONLY to devices the operator permitted
+# (plan_delivery_mode) behind a separate flag; see product_v1/measurement/delivery.py.
 SIMULATED_ONLY_ACTIONS = (plan_delivery.ACTION,)
 TERMINAL = {"rejected", "verified", "failed", "expired", "cancelled"}
 TRANSITIONS = {
@@ -29,7 +29,7 @@ TRANSITIONS = {
     # An actual late Agent report can resolve uncertain execution. Server must
     # never interpret lease expiry as proof the operation did not run.
     "unknown": {"received", "applying", "applied_unverified", "verified",
-                "failed", "rejected", "cancelled"},
+                "failed", "rejected", "cancelled", "expired"},
 }
 
 
@@ -201,6 +201,7 @@ def report(device, command_id, body):
     if str(command_id) != body["command_id"]:
         raise store.DomainError(422, "COMMAND_ID_MISMATCH", "Path and body IDs differ")
     signature = store.digest(body)
+    refused = False
     with store.connect() as db:
         db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE",
                    (device["vehicle_id"],))
@@ -230,19 +231,35 @@ def report(device, command_id, body):
         problem = plan_delivery.report_problem(db, device, command, body)
         if problem:
             raise store.DomainError(*problem)
-        # Repeated semantic states with a NEW report ID are still audit records,
-        # but terminal state must never regress.
-        db.execute("""
-            INSERT INTO v1_command_reports
-              (report_id,command_id,device_id,state,reported_at,content_hash,payload)
-            VALUES (%s,%s,%s,%s,%s,%s,%s)
-        """,(body["report_id"],command_id,device["device_id"],requested,
-             body["reported_at"],signature,Jsonb(body)))
-        if requested != current:
+        if (requested == "received" and current in ("leased", "unknown")
+                and command["action"] == plan_delivery.ACTION
+                and not plan_delivery.still_deliverable(db, command_id, device["device_id"])):
+            # #150: the plan was revoked, superseded or switched off after the lease. Refuse the receipt so a client that waits for it does not
+            # start. A client may still have started, so the state is UNKNOWN (which
+            # accepts its later evidence), never "not executed". Committed before
+            # the error is raised below.
+            refused = True
             db.execute("""
-                UPDATE v1_command_requests SET status=%s,updated_at=now()
-                WHERE command_id=%s
-            """, (requested,command_id))
+                UPDATE v1_command_requests SET status='unknown',updated_at=now()
+                WHERE command_id=%s AND status='leased'
+            """, (command_id,))
+        else:
+            # Repeated semantic states with a NEW report ID are still audit records,
+            # but terminal state must never regress.
+            db.execute("""
+                INSERT INTO v1_command_reports
+                  (report_id,command_id,device_id,state,reported_at,content_hash,payload)
+                VALUES (%s,%s,%s,%s,%s,%s,%s)
+            """,(body["report_id"],command_id,device["device_id"],requested,
+                 body["reported_at"],signature,Jsonb(body)))
+            if requested != current:
+                db.execute("""
+                    UPDATE v1_command_requests SET status=%s,updated_at=now()
+                    WHERE command_id=%s
+                """, (requested,command_id))
+    if refused:
+        raise store.DomainError(409, "COMMAND_STATE_CONFLICT",
+                                "Plan is no longer approved for delivery; do not apply it")
     return {"status":"recorded"}
 
 

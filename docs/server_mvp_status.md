@@ -27,7 +27,7 @@ Server MVP のコードは完成候補で、合成データによる自動受入
 | 受信 API（端末 Bearer、原子的 ACK、重複排除、再送、run／segment／sequence） | 済 | #5〜#17、#24 | PASS | PASS（合成24件、再送は全件 duplicate） | NOT RUN |
 | GNSS／IMU 任意観測（`sensor_kind` と `source_kind` の分離） | 済 | #78（`0461fa9`） | PASS | PASS（合成） | NOT RUN。IMU は端末座標系・未校正（#92） |
 | 参照層（一覧、最新、時系列、短期統計、ページング、上限） | 済 | #88（`40058fd`） | PASS | ChatGPT 経由の取得は §4（D1、オーナー確認） | NOT RUN |
-| 計測計画（MCP で下書き、CLI で承認、模擬端末へ配送） | 済 | #88 | PASS（模擬端末のみ） | 配送は無効（本番 Compose が `false` に固定） | 実車への適用スイッチなし |
+| 計測計画（MCP で下書き、CLI で承認、模擬端末へ配送） | 済 | #88 | PASS（模擬端末のみ） | 配送は無効（既定）。常設の有効化は #151、所有者の承認後 | 実端末・実車での適用は未確認 |
 | 認証付き MCP（Entra OAuth プロキシ、reader／planner、車両スコープ） | 済 | #80、#88、#115、#117 | PASS（模擬 OIDC） | §4 参照 | — |
 | 端末ペアリング登録（8桁・単回・短期コード） | 済 | #103（`a1733b2`） | PASS | VPS 上の使い捨て環境で入口経由の交換 PASS（`a1733b2`）。本番スタックは秘密未設定＝無効 | Android 実機結合は NOT RUN（#101） |
 | 本番 Compose、DB ロール分離、暗号化バックアップ、監視スクリプト | 済 | #106（`3442dc2`） | CI PASS | 起動・`db_roles check`・`migrate check` PASS。日次バックアップ・監視タイマーの稼働は未確認 | — |

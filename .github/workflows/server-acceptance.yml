@@ -240,6 +240,19 @@ jobs:
             case " $mcp " in *" $bad "*) echo "product-mcp has $bad" >&2; exit 1;; esac
           done
           test "$($PROD exec -T api-v1 python -c 'import os;print(os.environ["ROMLOGGER_ENABLE_COMMAND_CLAIM"])')" = "false"
+          # #151: only ROMLOGGER_PLAN_DELIVERY=true turns approved-plan delivery on.
+          flags() { "$@" config --format json | python3 -c 'import json,sys;e=json.load(sys.stdin)["services"]["api-v1"]["environment"];print(e["ROMLOGGER_ENABLE_COMMAND_CLAIM"],e["ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY"])'; }
+          test "$(flags $PROD)" = "false false"
+          test "$(ROMLOGGER_PLAN_DELIVERY=true flags $PROD)" = "true true"
+          # The management API shows the same switch on the plan screen.
+          ROMLOGGER_PLAN_DELIVERY=true ROMLOGGER_WEB_DB_PASSWORD=ci_only docker compose -f compose.production.yaml \
+            -f compose.webconsole.yaml --env-file .env.production --profile admin config --format json | python3 -c '
+          import json,sys
+          s=json.load(sys.stdin)["services"]
+          for n in ("api-v1","admin-api"):
+              e=s[n]["environment"]
+              assert e["ROMLOGGER_ENABLE_COMMAND_CLAIM"]==e["ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY"]=="true", n
+          print("delivery switch: PASS")'
           test "$($PROD exec -T api-v1 python -c 'import os;print(os.environ["ROMLOGGER_ENROLLMENT_ALLOW_HTTP"])')" = "false"
           who() { $PROD exec -T "$1" python -c 'import os,psycopg;print(psycopg.connect(os.environ["DATABASE_URL"]).execute("select current_user").fetchone()[0])'; }
           test "$(who api-v1)" = "romlogger_app"
