@@ -2,6 +2,14 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [表示契約 1.1] 停車を待たずに表示を反映（#76 / #94、2026-12-23、Draft PR／未マージ）
+
+### Changed
+- 端末は走行中でも表示をそのまま切り替える。契約 [display_delivery_v1](../docs/interfaces/display_delivery_v1.md) を 1.1 に改め、MCP の説明・応答文、Web の説明を合わせた。実際の動作は、対応する Android 版から変わる
+
+### Compatibility
+- migration なし。API・JSON・状態・エラーコードは不変。古い版の端末が送る `held` は引き続き受け付ける
+
 ## [定義XML] ロガー定義XMLの登録と端末への配送（2026-12-22、Draft PR #164／未マージ）
 
 ### Added

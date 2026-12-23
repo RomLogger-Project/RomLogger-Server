@@ -83,7 +83,7 @@ const fmt = (t: string) => fmtDateTime(t, store.displayTz, false)
     <div class="text-h6 mb-2">車載表示</div>
     <AdminGate>
       <v-alert type="info" variant="tonal" density="compact" class="mb-3 text-body-2">
-        車載端末に何を表示するかを変えます。計測する項目や周期は変わりません。端末は停車を確認できたときだけ切り替え、計測していない項目は「未取得」と表示します。
+        車載端末に何を表示するかを変えます。計測する項目や周期は変わりません。端末は次に取得したときに、走行中でも切り替えます（古い版のアプリは停車を待ちます）。計測していない項目は「未取得」と表示します。
       </v-alert>
       <v-select v-model="vehicleId" :items="vehicleItems" label="車両" density="compact" style="max-width: 420px" data-test="display-vehicle" />
       <StateBlock :loading="loading" :error="error" :empty="!vehicleId" empty-text="車両を選んでください">

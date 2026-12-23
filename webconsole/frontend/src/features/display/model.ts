@@ -38,8 +38,8 @@ const OUTCOME: Record<string, { text: string; tone: Tone }> = {
 export const outcomeLabel = (o: string) => OUTCOME[o] ?? { text: o, tone: 'grey' as Tone }
 
 const REASON: Record<string, string> = {
-  vehicle_moving: '走行中のため、停車を待っています',
-  stop_state_unknown: '停車を確認できないため、待っています',
+  vehicle_moving: '走行中のため、停車を待っています（古い版のアプリの動作）',
+  stop_state_unknown: '停車を確認できないため、待っています（古い版のアプリの動作）',
   already_active: 'すでに同じ表示でした',
   measurement_not_applied: '連動する計測変更が成功しなかったため、表示も変えていません',
   measurement_replaced: '連動する計測計画が別の計画に置き換わりました',

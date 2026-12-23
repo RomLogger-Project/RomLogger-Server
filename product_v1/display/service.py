@@ -153,7 +153,8 @@ def _accepted(state, row, **facts):
                         if state == "already_requested" else "")
             + "It is NOT shown yet: the device fetches it"
             + (" after the measurement change has succeeded" if linked else "")
-            + " and switches only while the vehicle is stopped. Check get_display_status.",
+            + " and then switches, also while driving (an older app version waits until the "
+              "vehicle is stopped). Check get_display_status.",
             "display_request_id": str(row["display_request_id"]),
             "device_id": str(row["device_id"]), "preset": row["preset"],
             "after_plan_revision_id": str(linked) if linked else None,
