@@ -27,8 +27,9 @@
 | `ROMLOGGER_ENABLE_COMMAND_CLAIM` | 計測指示の配送（claim）を有効化 | **未設定＝無効**。承認・安全条件が揃うまで有効にしない |
 | `READ_CURSOR_SECRET` | 参照層 cursor の HMAC 鍵（製品MCPのページング） | 32バイト以上。未設定なら複数ページの cursor を拒否（契約§3） |
 | `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY` | 承認済み計測計画を、許可した端末へ配送 | 未設定＝無効。本番は `ROMLOGGER_PLAN_DELIVERY` で設定（[手順](plan_delivery.md)） |
+| `ROMLOGGER_ANNOUNCE_GZIP` | 端末へ gzip 対応を知らせるか | 未設定・空・`true`＝知らせる。それ以外（`false` など）＝知らせず、端末は次の応答から非圧縮へ戻る。gzip の受信は続く。変更後は api-v1 を `up -d` で作り直す |
 
-`INGEST_TOKEN`／`AGENT_TOKEN`／`MCP_TOKEN` は旧PoC用で、製品版の認証には使わない。`compose.product-v1.yaml` は `env_file` を使わず、`DATABASE_URL` と claim 系2フラグ（既定 false）だけを `product-v1-migrate`／`api-v1` に渡す（S5-B）。本番では owner・app・mcp の DB ロールを分ける（[本番運用の最小準備 §4](production_readiness.md)）。
+`INGEST_TOKEN`／`AGENT_TOKEN`／`MCP_TOKEN` は旧PoC用で、製品版の認証には使わない。`compose.product-v1.yaml` は `env_file` を使わず、`DATABASE_URL` と claim 系2フラグ（既定 false）、`ROMLOGGER_ANNOUNCE_GZIP`（既定 true）だけを `product-v1-migrate`／`api-v1` に渡す（S5-B）。本番では owner・app・mcp の DB ロールを分ける（[本番運用の最小準備 §4](production_readiness.md)）。
 
 ## 2. 起動・停止
 
@@ -123,7 +124,7 @@ docker compose ... exec -T -e DATABASE_URL=postgresql://romlogger:<pw>@db:5432/r
 | 端末が `401` | トークン誤り・失効・ローテーション後の旧トークン | `python -m product_v1.credentials status --device-id ...` で状態確認。再発行は `rotate`（旧トークン即時無効） |
 | 端末が `403 DEVICE_SCOPE` | 端末に割当外の車両/端末IDを送っている | 端末設定の vehicle_id/device_id を確認。他車両へは書けない（仕様） |
 | 端末が `409 RECORD_ID_CONFLICT` | 同じ record ID で内容が異なる | Agent の spool 不整合の疑い。上書きはされない。Agent 側の調査 |
-| 端末が `400 INVALID_CONTENT_ENCODING`／`415` | gzip の本文が途中で壊れた、または gzip 以外の圧縮 | 保存されていない。端末は同じ記録を非圧縮で送り直す（[wire §4.6](../interfaces/server_agent_wire_v1.md)）。続くなら入口が本文を変えていないか確認 |
+| 端末が `400 INVALID_CONTENT_ENCODING`／`415` | gzip の本文が途中で壊れた、または gzip 以外の圧縮 | 保存されていない。端末は同じ記録を非圧縮で送り直す（[wire §4.6](../interfaces/server_agent_wire_v1.md)）。続くなら `ROMLOGGER_ANNOUNCE_GZIP=false` で全端末を非圧縮へ戻し、入口が本文を変えていないか確認 |
 | gzip 対応前の版へ Server を戻す | — | DB の変更はないので、この機能のための手順は不要。端末は応答ヘッダーがなくなったことを見て非圧縮へ戻る |
 | API が 5xx だが版は一致 | 表の欠落など schema 破損 | ACK は返らず保存もされない（fail closed、受入試験で確認）。バックアップから復元し、原因を調査 |
 

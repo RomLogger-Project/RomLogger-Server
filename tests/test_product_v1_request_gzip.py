@@ -173,3 +173,17 @@ def test_storage_failure_is_never_an_ack(subject, monkeypatch):
     response = send(subject, gzip.compress(encoded(payload)))
     assert response.status_code == 503 and response.json()["error"]["retryable"] is True
     assert response.headers["accept-encoding"] == "gzip"
+
+
+@pytest.mark.parametrize("value, announced", [
+    ("", True), ("true", True), (" TRUE ", True), ("false", False), ("off", False)])
+def test_the_announcement_can_be_stopped_while_gzip_is_still_received(
+        subject, monkeypatch, value, announced):
+    monkeypatch.setenv("ROMLOGGER_ANNOUNCE_GZIP", value)
+    run, payload = sample(subject)
+    stored = send(subject, gzip.compress(encoded(payload)))
+    assert stored.status_code == 200 and len(rows(subject, run)[0]) == 3
+    _, plain = sample(subject)
+    for response in (stored, send(subject, encoded(plain), encoding=None),
+                     send(subject, b"broken"), send(subject, b"x", encoding="br")):
+        assert ("accept-encoding" in response.headers) is announced
