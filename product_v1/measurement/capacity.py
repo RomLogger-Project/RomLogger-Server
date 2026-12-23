@@ -14,7 +14,6 @@ from math import floor
 
 BYTE_MS = 10 * 1000 / 4800
 LATENCY_MS, GAP_MS, MARGIN = 20.0, 5.0, 0.8
-DEFAULT_ECU_HZ = 5.0           # the app's default when a plan names no ECU rate
 # Lowest rates the app accepts (ProfileLimits in MeasurementProfileValidator.kt).
 MIN_HZ = {"ecu": 0.1, "gnss": 0.2, "imu": 1.0}
 
@@ -27,10 +26,11 @@ def recommended_max_hz(parameters: int) -> float:
 
 
 def plan_rates(requested, entries):
-    """Return (requested with ECU rates filled in, problems).
+    """Return (requested, problems).
 
     A sensor kind is polled in one cycle, so it has one rate; clients refuse mixed rates.
-    An omitted ECU rate takes the plan's other ECU rate, else a default that fits."""
+    An omitted ECU rate takes the plan's other ECU rate. With no ECU rate at all it stays
+    None: the device reads as fast as it can, so there is no rate that could be missed."""
     problems, rates = [], {}
     for kind, lowest in MIN_HZ.items():
         named = {p["rate_hz"] for p in requested if p["rate_hz"] is not None
@@ -43,10 +43,10 @@ def plan_rates(requested, entries):
             problems.append({"severity": "error", "code": "RATE_TOO_LOW", "sensor_kind": kind,
                              "min_rate_hz": lowest})
     ecu = [p for p in requested if entries.get(p["parameter_id"], {}).get("sensor_kind") == "ecu"]
-    if not ecu or len(rates["ecu"]) > 1:
+    if len(rates["ecu"]) != 1:
         return requested, problems
     limit = recommended_max_hz(len(ecu))
-    rate = next(iter(rates["ecu"])) if rates["ecu"] else min(DEFAULT_ECU_HZ, limit)
+    rate = next(iter(rates["ecu"]))
     if rate > limit:
         problems.append({"severity": "error", "code": "KLINE_CAPACITY", "count": len(ecu),
                          "requested_rate_hz": rate, "max_rate_hz": limit,

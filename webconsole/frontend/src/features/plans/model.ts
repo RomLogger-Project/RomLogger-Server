@@ -60,7 +60,7 @@ export function problemText(p: ValidationProblem): string {
     case 'TOO_MANY_PARAMETERS': return `${p.sensor_kind ? p.sensor_kind.toUpperCase() + ' の' : '全体の'}項目数 ${p.count} が上限 ${p.max_parameters} を超えています`
     case 'MIXED_RATES': return `${(p.sensor_kind ?? '').toUpperCase()} の周期が混在しています（${(p.rates_hz ?? []).join('、')} Hz）。1つの周期にそろえてください`
     case 'RATE_TOO_LOW': return `${(p.sensor_kind ?? '').toUpperCase()} の周期が低すぎます。${p.min_rate_hz} Hz 以上にしてください`
-    case 'KLINE_CAPACITY': return `ECU ${p.count} 項目を ${p.requested_rate_hz} Hz で読むと K-Line の通信容量を超える見込みです。${p.max_rate_hz} Hz 以下にするか、項目を減らしてください`
+    case 'KLINE_CAPACITY': return `ECU ${p.count} 項目を ${p.requested_rate_hz} Hz で読むと K-Line の通信容量を超える見込みです。${p.max_rate_hz} Hz 以下にするか、項目を減らすか、ECU の周期をすべて空欄（端末の最大の速さ）にしてください`
     default: return `${pid}${p.code}`
   }
 }
@@ -199,7 +199,7 @@ export function checkDraft(purpose: string, sel: Selection[], catalog: Plannable
     counts[c.sensor_kind] = (counts[c.sensor_kind] ?? 0) + 1
     if (c.availability === 'unsupported') errors.push(`${s.parameter_id}: 非対応の項目です`)
     else if (!c.verified) warnings.push(`${s.parameter_id}: 読み取り未確認（実際に読めるかは端末が確かめます）`)
-    if (s.rate_hz !== null && !(Number.isFinite(s.rate_hz) && s.rate_hz > 0)) errors.push(`${s.parameter_id}: 周期は正の数か空欄（既定）にしてください`)
+    if (s.rate_hz !== null && !(Number.isFinite(s.rate_hz) && s.rate_hz > 0)) errors.push(`${s.parameter_id}: 周期は正の数か空欄にしてください`)
     else if (s.rate_hz !== null && s.rate_hz > c.max_rate_hz) errors.push(`${s.parameter_id}: 周期が上限 ${c.max_rate_hz} Hz を超えています`)
   }
   if (limits) {

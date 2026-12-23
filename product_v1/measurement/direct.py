@@ -58,7 +58,8 @@ def _suggestions(problems, snapshot_id):
     for p in problems:
         code = p["code"]
         if code == "KLINE_CAPACITY":
-            out.append(f"Use {p['max_rate_hz']} Hz or less for the ECU items, or request fewer of them.")
+            out.append(f"Use {p['max_rate_hz']} Hz or less for the ECU items, request fewer of them, "
+                       "or omit rate_hz on all of them to read as fast as the device can.")
         elif code == "MIXED_RATES":
             out.append(f"Use one rate for all {p['sensor_kind']} items.")
         elif code == "RATE_TOO_LOW":
