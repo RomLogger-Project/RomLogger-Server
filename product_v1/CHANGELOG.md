@@ -2,6 +2,14 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [運用] バックアップに容量の上限と空き容量の確認を追加（2026-12-23、Draft PR／未マージ）
+
+### Added
+- `scripts/ops/romlogger_backup.sh`：空きが `MIN_FREE_GB`（既定 5）を下回る見込みのとき、または2世代で `MAX_TOTAL_GB`（既定 10）を超えるときは、新しいバックアップを取らずに `ALERT:` と exit 3 で知らせる。成功後は合計が上限に収まるまで古い世代を削除する（新しい2世代は残す）。設定の推奨値は [production_readiness §7.1](../docs/ops/production_readiness.md)
+
+### Compatibility
+- migration・API・イメージの変更なし。既存の呼び出し方はそのまま使える
+
 ## [計測計画] 周期の省略を最大の速さとして端末へ届ける（2026-12-23、Draft PR／未マージ）
 
 ### Changed
