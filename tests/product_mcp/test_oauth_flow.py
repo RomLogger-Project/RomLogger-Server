@@ -167,7 +167,7 @@ def test_unsupported_and_limits(srv, alice):
         "vehicle_id": V1, "select": {"parameter_ids": ["P8"]}, "limit": 5001}))
     assert "jsonrpc_error" in r or r["tool_error"]  # schema rejects > 5000
     r = tool_result(call(srv, at, "query_telemetry", {
-        "vehicle_id": V1, "select": {"parameter_ids": [f"p{i}" for i in range(51)]}}))
+        "vehicle_id": V1, "select": {"parameter_ids": [f"p{i}" for i in range(81)]}}))
     assert "jsonrpc_error" in r or r["tool_error"]
 
 

@@ -1,19 +1,24 @@
 """K-Line (SSM2) capacity check for directly requested changes (M3.1 #154).
 
-Same time model and acceptance rule as the Android app (``KLineCapacity.kt``): one
-request/response per polling cycle at 4800 bps 8N1, 20 ms ECU latency, 5 ms adapter gap,
-and 80 % of the resulting maximum rate. The latency, gap and margin are ASSUMPTIONS, not
-vehicle measurements.
+Same time model and acceptance rule as the Android app (``KLineCapacity.kt``, rc.4): one
+request/response per polling cycle at 4800 bps 8N1 plus 8 ms, and 90 % of the resulting
+maximum rate. The 8 ms was measured on the owner's car (2026-12-22, X270 with RomRaider:
+cycle = 35.1 ms + 8.33 ms per address, up to 10 addresses). Longer requests are extrapolated.
+
+Only rates that somebody asked for are checked. The app reads those one request at a time;
+its faster continuous answers are used only when no rate is given, so they do not count here.
 
 The Server does not know how many bytes a parameter needs, so it counts ONE address each:
 the cheapest case. An accepted plan can still be too slow (multi-byte items), and the
 device decides that. The app prices only the items it can actually read, so with many
-unverified items this check can be the stricter one.
+unverified items this check can be the stricter one. A request holds at most 84 addresses and
+every further request costs another 35.1 ms; with 64 items of one address that never happens
+here, so the split is left to the device, which knows the real number of addresses.
 """
 from math import floor
 
 BYTE_MS = 10 * 1000 / 4800
-LATENCY_MS, GAP_MS, MARGIN = 20.0, 5.0, 0.8
+PAUSE_MS, MARGIN = 8.0, 0.9          # ECU latency + adapter gap; share of the maximum
 # Lowest rates the app accepts (ProfileLimits in MeasurementProfileValidator.kt).
 MIN_HZ = {"ecu": 0.1, "gnss": 0.2, "imu": 1.0}
 
@@ -21,7 +26,7 @@ MIN_HZ = {"ecu": 0.1, "gnss": 0.2, "imu": 1.0}
 def recommended_max_hz(parameters: int) -> float:
     """Highest accepted ECU rate for this many items, rounded down to 0.1 Hz."""
     request, response = 5 + 2 + 3 * parameters, 5 + 1 + parameters
-    cycle_ms = (request + response) * BYTE_MS + LATENCY_MS + GAP_MS
+    cycle_ms = (request + response) * BYTE_MS + PAUSE_MS
     return floor(1000 / cycle_ms * MARGIN * 10) / 10
 
 

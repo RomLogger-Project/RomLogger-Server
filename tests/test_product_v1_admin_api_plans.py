@@ -81,7 +81,7 @@ def test_plannable_parameters_show_unverified_and_unsupported(env):
     assert by["P9"]["verified"] is False and by["P9"]["availability"] == "possibly_supported"
     assert by["P10"]["availability"] == "unsupported" and by["P10"]["verified"] is False
     assert by["gnss.latitude"]["verified"] is False          # defined, never claimed supported
-    assert r.json()["limits"]["max_parameters"] == 20
+    assert r.json()["limits"]["max_parameters"] == 64
     only = get(env, f"/vehicles/{env['vehicle']}/plannable-parameters", sensor_kind="imu")
     assert {p["sensor_kind"] for p in only.json()["parameters"]} == {"imu"}
     err(get(env, f"/vehicles/{uuid4()}/plannable-parameters"), 404, "not_found")

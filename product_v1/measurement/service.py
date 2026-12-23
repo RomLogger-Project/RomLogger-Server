@@ -20,14 +20,15 @@ from .errors import PlanError
 
 PAYLOAD_SCHEMA = "romlogger.measurement_plan.v1"
 
-# Server-side planning limits (v0.1). The ECU limit mirrors the Agent's
-# K-Line guard (profile.maxParams=20); the Agent still enforces its own guard.
+# Server-side planning limits. The ECU limits are the ones of the Android app from rc.4 on
+# (ProfileLimits). Every device still enforces its own: older apps and the Windows Agent refuse
+# more than 20 ECU items and keep measuring as before.
 LIMITS = {
-    "max_parameters": 20,          # ECU (K-Line) parameters per plan
-    "max_rate_hz": 10.0,           # highest per-parameter rate accepted for ECU
-    "max_total_parameters": 50,    # all sensor kinds together
+    "max_parameters": 64,          # ECU (K-Line) parameters per plan
+    "max_rate_hz": 20.0,           # highest per-parameter rate accepted for ECU
+    "max_total_parameters": 64 + sum(len(sensors.CATALOG[k]) for k in ("gnss", "imu")),
     "per_sensor": {
-        "ecu": {"max_parameters": 20, "max_rate_hz": 10.0},
+        "ecu": {"max_parameters": 64, "max_rate_hz": 20.0},
         "gnss": {"max_parameters": len(sensors.CATALOG["gnss"]), "max_rate_hz": 10.0},
         "imu": {"max_parameters": len(sensors.CATALOG["imu"]), "max_rate_hz": 50.0},
     },

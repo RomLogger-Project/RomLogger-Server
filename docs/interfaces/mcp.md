@@ -241,3 +241,4 @@ sequenceDiagram
 | 2026-12-22 | 1.2.0 | 直接の計測変更 `apply_measurement_plan` を追加（#154）。設計案の `request_plan_application`／`approval_scope_id` は採用しない |
 | 2026-12-22 | 1.3.0 | 表示の変更 `apply_display_preset`・`get_display_status` を追加（S12、#94） |
 | 2026-12-23 | 1.3.1 | `apply_measurement_plan` で ECU の `rate_hz` をすべて省略すると、5 Hz ではなく端末の最大の速さになる（[詳細](measurement_plan_v1.md)）。引数の形は不変 |
+| 2026-12-23 | 1.3.2 | 計測計画の上限を ECU 64項目・20 Hz に、読み出しの `parameter_ids` を80件に広げた（[理由と守り方](measurement_plan_v1.md)） |

@@ -35,7 +35,7 @@ mock = MockReadModel(); mock.query_telemetry(principal, vehicle_id=…, …)   #
 | 鮮度 | `age_seconds = Server now() − captured_at`。`stale = age > stale_after_seconds`（既定10秒、上限86400）。端末時計が進んでいると age は負になりうる（原本は補正・破棄しない）。`captured_at` が Server 時刻より2秒超未来なら `future_timestamp=true` かつ `stale=true` とし、notes に時計ずれの疑いを出す（PR #88 レビュー P2） |
 | 短期統計 | `window_seconds`（1〜3600、既定60）で `captured_at >= now() − window`。上限側は切らない（端末時計の進みで落とさない） |
 | 端末状態 | `v1_device_status` の最新 `reported_at` 1件。`state` は許可キー（logger_state、agent_version、acquisition、spool、run/segment/profile ID、ecu_state、link_error_count）のみ |
-| 自動項目 | `get_vehicle_status` の `parameter_ids=[]` は直近200観測に現れた項目（ID順、最大50、超過は `notes`） |
+| 自動項目 | `get_vehicle_status` の `parameter_ids=[]` は直近200観測に現れた項目（ID順、最大80、超過は `notes`） |
 | 行の対象 | `query_telemetry` は、選択項目を1つ以上宣言した profile revision の観測行だけを返す（全行が `not_in_profile` の無関係な行を出さない） |
 | 順序 | `captured_at` ＋ `record_id` の複合キー（asc/desc）。`order.by="sequence"` は MVP 外（`unsupported`） |
 | `truncated` | `next_cursor` が非nullのとき true（＝続きがある）。行数上限・応答bytes上限のどちらで切れても同じ |
@@ -57,7 +57,7 @@ mock = MockReadModel(); mock.query_telemetry(principal, vehicle_id=…, …)   #
 | 対象 | 値 | 超過時 |
 | --- | --- | --- |
 | 時間範囲（query/stats） | 7日。`to` 省略＝now、`from` 省略かつ run/segment 指定なし＝`to − 7日` | `limit_exceeded` |
-| parameter_ids | 50（query/stats は1以上） | `limit_exceeded` |
+| parameter_ids | 80（query/stats は1以上） | `limit_exceeded` |
 | run_ids / segment_ids | 各100 | `limit_exceeded` |
 | query 行数 | 既定1000、最大5000 | `limit_exceeded` |
 | runs 件数 | 既定50、最大200 | `limit_exceeded` |

@@ -2,6 +2,18 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [計測計画] ECU 項目数と周期の上限、容量計算の見直し（2026-12-23、Draft PR／未マージ）
+
+### Changed
+- 計測計画の上限を ECU 20項目・10 Hz から 64項目・20 Hz、合計50から79項目にした（Android rc.4 と同じ値）。根拠と守り方は [measurement_plan_v1 §2.1](../docs/interfaces/measurement_plan_v1.md)
+- K-Line の容量計算を、実車の測定に合わせた Android rc.4 の式にした（待ち 25 → 8 ms、余裕 80 → 90%）
+- 読み出しの `parameter_ids` と「現在値」の自動選択を50から80件にした。全項目の計画でも、GPS・IMU が省かれない
+- 能力情報の ID・単位の付け方を明記した。受信時の検査は変えていない
+
+### Compatibility
+- migration なし。JSON の形・エラーコードは不変
+- Android rc.3 以前は、20項目を超える計画と自分の容量計算を超える計画を断り、いまの計測を続ける
+
 ## [計測計画] 周期の省略を最大の速さとして端末へ届ける（2026-12-23、Draft PR／未マージ）
 
 ### Changed
