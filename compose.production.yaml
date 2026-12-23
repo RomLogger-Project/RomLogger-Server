@@ -80,6 +80,8 @@ services:
       ROMLOGGER_ENROLLMENT_SECRET: ${ROMLOGGER_ENROLLMENT_SECRET:-}
       ROMLOGGER_TRUSTED_PROXIES: ${ROMLOGGER_TRUSTED_PROXIES:-}
       ROMLOGGER_ENROLLMENT_ALLOW_HTTP: "false"
+      # #148: false tells devices to go back to uncompressed telemetry; gzip is still received.
+      ROMLOGGER_ANNOUNCE_GZIP: ${ROMLOGGER_ANNOUNCE_GZIP:-true}
     ports:
       - "127.0.0.1:18083:8003"
     depends_on:

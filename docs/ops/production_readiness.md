@@ -61,7 +61,7 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 | --- | --- | --- |
 | `db` | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | それ以外すべて |
 | `db-setup` | owner の `DATABASE_URL`, `ROMLOGGER_APP_DB_PASSWORD`, `ROMLOGGER_MCP_DB_PASSWORD` | MCP鍵・Entra秘密・旧PoCトークン |
-| `api-v1` | app ロールの `DATABASE_URL`、`ROMLOGGER_ENABLE_COMMAND_CLAIM`・`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY`（どちらも `ROMLOGGER_PLAN_DELIVERY`、既定 `false`） | `POSTGRES_PASSWORD`、他ロールのパスワード、`MCP_*` の秘密、`READ_CURSOR_SECRET`、旧PoCトークン |
+| `api-v1` | app ロールの `DATABASE_URL`、`ROMLOGGER_ENABLE_COMMAND_CLAIM`・`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY`（どちらも `ROMLOGGER_PLAN_DELIVERY`、既定 `false`）、`ROMLOGGER_ANNOUNCE_GZIP`（既定 `true`） | `POSTGRES_PASSWORD`、他ロールのパスワード、`MCP_*` の秘密、`READ_CURSOR_SECRET`、旧PoCトークン |
 | `product-mcp` | mcp ロールの `DATABASE_URL`、[製品MCP運用 §3](product_mcp.md) の `MCP_*`、`READ_CURSOR_SECRET`（`MCP_AUTH_PROVIDER=entra`／`MCP_BACKEND=product`／`MCP_GRANTS=db` は固定） | `POSTGRES_PASSWORD`、app/mcp ロールのパスワード変数、claim 系フラグ、旧PoCトークン |
 | `ops` / `mcp-admin` | owner の `DATABASE_URL` のみ | それ以外すべて |
 
