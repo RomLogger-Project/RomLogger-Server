@@ -48,7 +48,7 @@
 | --- | --- | --- |
 | Server API | listen、DB接続、外部URL、JSON上限、CORS／origin | 最小設定＋安全な既定値 |
 | 認証 | device token発行、MCP issuer/audience/scope | 設定シークレット管理・失効可能 |
-| 取り込み | Batch 128件／256KiB送信、Server最大本文512KiB初期目安、DB timeout | 構成間の上限不整合をチェック |
+| 取り込み | Batch 128件／256KiB送信、Server最大本文512KiB初期目安（gzip でも圧縮前の大きさで数える）、DB timeout | 構成間の上限不整合をチェック |
 | 検索 | 初期1000行／最大5000行、タイムアウト・AST複雑度・cursor TTL | 巨大応答を回避しページング |
 | Agent | Server URL、spool folder、通信 timeout、retry、disk警告 | 端末固有パスをハードコードしない |
 | RRBridge | RomRaiderパス発見、定義fingerprint、フック状態 | BP5固定IDに依存しない |
@@ -75,6 +75,7 @@
 | Server DBが利用できない | API readiness false、取り込み失敗、Agent backlog | 未ACK保持、DB修復後に自動再送 |
 | 409 ID衝突 | record ID、run、原因、隔離状況 | 原本を上書きしない。生成IDと重複実行原因を調査 |
 | 422 不正レコード | 問題の項目、定義版、隔離件数 | 問題レコードを永続隔離、他の正常分を再送 |
+| 400 `INVALID_CONTENT_ENCODING`／415 が続く | 端末の版、入口・中継機器による本文の変更 | 端末は自動で非圧縮に戻り、記録は失われない。中継の設定を確認 |
 | デバイストークン失効 | 認証エラー、device_id | 管理CLIで再発行。古いトークンをログに残さない |
 | 端末にロガー定義がない | Webの車両詳細に出る登録の有無と、端末ごとの反映状況 | 未登録なら登録。「未確認」は能力情報が未受信、「別の定義」は未取得か手動で選んだ定義。計測値の送信とは独立 |
 | spool容量警告 | 未ACK件数・残容量・想定継続可能時間（不確かさ付き） | Server/回線を調査し、未ACK削除は禁止 |
