@@ -101,6 +101,56 @@ def test_encryption_failure_leaves_no_partial_and_prunes_nothing(env):
     assert names(env["dir"]) == keep
 
 
+MB = 1024 ** 2
+
+
+def generation(env, day: int, mb: int) -> str:
+    """An encrypted generation of ``mb`` MiB (sparse), ``day`` days old."""
+    p = old_file(env["dir"], f"romlogger_2026111{day}T000000Z.dump.age", day)
+    os.truncate(p, mb * MB)
+    os.utime(p, (time.time() - day * 86400,) * 2)
+    return p.name
+
+
+def fake_free(env, mb: int):
+    df = Path(env["env"]["PATH"].split(os.pathsep)[0]) / "df"
+    df.write_text(f"#!/bin/sh\necho Filesystem 1-blocks Used Available Capacity Mounted\necho x 1 1 {mb * MB} 1% /\n")
+    df.chmod(0o755)
+
+
+@pytest.mark.parametrize("free_mb,made", [(1024 + 199, False), (1024 + 201, True)])
+def test_no_backup_when_it_would_leave_too_little_space_for_recording(env, free_mb, made):
+    """Room for the clear and the encrypted copy (twice the newest generation) plus MIN_FREE_GB."""
+    kept = generation(env, 1, 100)
+    fake_free(env, free_mb)
+    r = run(BACKUP, env["env"], AGE_RECIPIENT=env["recipient"], MIN_FREE_GB="1")
+    assert (r.returncode == 0) is made, r.stderr
+    assert kept in names(env["dir"]) and len(names(env["dir"])) == 1 + made
+    assert made or "ALERT: backup skipped" in r.stderr
+
+
+def test_total_size_limit_prunes_the_oldest_but_keeps_two(env):
+    for day in (1, 2, 3, 4):
+        generation(env, day, 400)
+    r = run(BACKUP, env["env"], AGE_RECIPIENT=env["recipient"], KEEP="7", MAX_TOTAL_GB="1", MIN_FREE_GB="0")
+    assert r.returncode == 0, r.stderr
+    left = names(env["dir"])
+    assert len(left) == 3 and {"romlogger_20261111T000000Z.dump.age", "romlogger_20261112T000000Z.dump.age"} < left
+
+
+def test_no_backup_when_two_generations_exceed_the_total_limit(env):
+    kept = {generation(env, 1, 600), generation(env, 2, 500)}
+    r = run(BACKUP, env["env"], AGE_RECIPIENT=env["recipient"], MAX_TOTAL_GB="1", MIN_FREE_GB="0")
+    assert r.returncode == 3 and "ALERT: backup skipped" in r.stderr
+    assert names(env["dir"]) == kept
+
+
+@pytest.mark.parametrize("name", ["MIN_FREE_GB", "MAX_TOTAL_GB"])
+def test_invalid_limits_are_refused(env, name):
+    r = run(BACKUP, env["env"], AGE_RECIPIENT=env["recipient"], **{name: "ten"})
+    assert r.returncode == 2 and name in r.stderr and not names(env["dir"])
+
+
 def test_plaintext_only_with_explicit_synthetic_flag(env):
     result = run(BACKUP, env["env"], ROMLOGGER_BACKUP_PLAINTEXT_FOR_SYNTHETIC_TEST="1")
     assert result.returncode == 0 and "WARNING" in result.stderr
