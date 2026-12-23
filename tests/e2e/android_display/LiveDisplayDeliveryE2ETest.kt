@@ -1,11 +1,21 @@
 package io.github.zawa356.romlogger.core.remote.display
 
+import io.github.zawa356.romlogger.core.acquisition.LatestValue
 import io.github.zawa356.romlogger.core.acquisition.LoggerState
+import io.github.zawa356.romlogger.core.acquisition.SessionSnapshot
 import io.github.zawa356.romlogger.core.config.display.BuiltInDisplayPresets
+import io.github.zawa356.romlogger.core.model.ParamValue
+import io.github.zawa356.romlogger.core.model.Provenance
+import io.github.zawa356.romlogger.core.model.StandardParameters
 import io.github.zawa356.romlogger.core.remote.PollOutcome
+import io.github.zawa356.romlogger.core.sync.ApiResult
 import io.github.zawa356.romlogger.core.sync.OkHttpAgentApi
+import io.github.zawa356.romlogger.core.sync.WireDisplayClaimRequest
+import io.github.zawa356.romlogger.core.sync.WireDisplayClaimResponse
+import io.github.zawa356.romlogger.core.sync.WireDisplayReportRequest
 import io.github.zawa356.romlogger.core.testutil.JdbcSqlDriver
 import io.github.zawa356.romlogger.core.util.UuidGenerator
+import io.github.zawa356.romlogger.core.util.rfc3339
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -20,6 +30,7 @@ import kotlin.test.assertIs
 
 /**
  * The app's real receiver and HTTP client against the real Server API on PostgreSQL.
+ * Contract 1.1: a request is shown at once, whether the car moves or not.
  * Copied into an Android checkout by run.sh; the vehicle speed is synthetic, no phone or ECU.
  */
 class LiveDisplayDeliveryE2ETest {
@@ -43,14 +54,21 @@ class LiveDisplayDeliveryE2ETest {
     private var selected = "standard"
     private var url: String? = hello.s("url")
     private val api = OkHttpAgentApi({ url }, { hello.s("token") })
+    /** The connection breaks at the moment the display was switched, before the result is sent. */
+    private var cutOnSwitch = false
     private var r = boot()
 
     /** A new receiver on the same database = the app was restarted. */
     private fun boot() = RemoteDisplayPresetReceiver(api, JdbcSqlDriver(dbFile.path).also { drivers += it },
         { System.currentTimeMillis() + skewMs }, UuidGenerator,
         DisplayReceiverHost({ hello.s("device_id") to hello.s("vehicle_id") }, { permitted }, { null }, { plan },
-            { speedSnapshot(System.currentTimeMillis() + skewMs, ecuKmh = speed, state = LoggerState.LOGGING) },
-            { selected }, { selected = it; true }))
+            { snapshot() }, { selected }, { selected = it; if (cutOnSwitch) url = "http://127.0.0.1:1"; true }))
+
+    private fun now() = System.currentTimeMillis() + skewMs
+    private fun snapshot() = SessionSnapshot(LoggerState.LOGGING, "run-1", null, null, listOfNotNull(speed?.let {
+        val p = StandardParameters.VEHICLE_SPEED
+        p.parameterId to LatestValue(ParamValue(p.parameterId, it), p.channel, Provenance.SYNTHETIC, now())
+    }).toMap(), emptyMap(), now(), null, 0, null)
 
     private fun drive(kmh: Double?) { speed = kmh; repeat(5) { skewMs += 1000; r.tick() } }
     private fun poll() = r.pollOnce()
@@ -75,16 +93,37 @@ class LiveDisplayDeliveryE2ETest {
         assertIs<PollOutcome.NoCommand>(poll())
     }
 
-    @Test fun movingHoldsThenAppliesAfterRestart() {
+    @Test fun appliesAtOnceWhileMovingAndWhenTheSpeedIsUnknown() {
         drive(40.0)
-        val id = ask("""{"preset_id":"driving"}""")
+        val moving = ask("""{"preset_id":"driving"}""")
         poll()
-        assertEquals("held" to "vehicle_moving", outcome(id))
-        assertEquals("standard", selected)
-        r = boot(); drive(null); poll()
-        assertEquals("standard", selected)
-        drive(0.0); poll()
         assertEquals("driving", selected)
+        assertEquals("applied" to null, outcome(moving))
+        drive(null)
+        val unknown = ask("""{"preset_id":"engine"}""")
+        poll()
+        assertEquals("engine", selected)
+        assertEquals("applied" to null, outcome(unknown))
+        r = boot(); drive(40.0); poll()
+        assertEquals("engine", selected)
+    }
+
+    /** What an app of contract 1.0 left behind while driving is shown after the update, still while driving. */
+    @Test fun requestHeldByAnOlderAppIsShownAfterTheUpdate() {
+        drive(40.0)
+        val id = ask("""{"preset_id":"engine"}""")
+        val device = hello.s("device_id")!!; val vehicle = hello.s("vehicle_id")!!
+        val o = assertIs<ApiResult.Ok<*>>(api.claimDisplay(WireDisplayClaimRequest(deviceId = device, vehicleId = vehicle)))
+            .let { (it.body as WireDisplayClaimResponse).display!! }
+        assertIs<ApiResult.Ok<*>>(api.reportDisplay(WireDisplayReportRequest(deviceId = device, vehicleId = vehicle,
+            displayRequestId = id, reportId = UuidGenerator.newId(), state = "held", resultReason = "vehicle_moving",
+            displayedPresetId = "standard", displayedPresetVersion = 1, reportedAt = rfc3339(now()))))
+        assertEquals("held" to "vehicle_moving", outcome(id))
+        DisplayRequestStore(drivers.last()).put(DisplayRequest(id, device, vehicle, o.source, null, now() + 600_000,
+            o.contentHash, o.preset.toString(), null, DisplayRequestState.HELD, "vehicle_moving", now()))
+        r = boot(); drive(40.0)
+        assertEquals("engine", selected)
+        poll()
         assertEquals("applied" to null, outcome(id))
     }
 
@@ -107,30 +146,31 @@ class LiveDisplayDeliveryE2ETest {
     @Test fun resultSurvivesALostConnection() {
         drive(40.0)
         val id = ask("""{"preset_id":"engine"}""")
-        poll()
-        val real = url; url = "http://127.0.0.1:1"
-        drive(0.0)
-        assertEquals("engine", selected)
+        val real = url; cutOnSwitch = true
         assertIs<PollOutcome.ReportsPending>(poll())
-        assertEquals("held" to "vehicle_moving", outcome(id))
-        url = real; permitted = false; r = boot(); poll()
+        assertEquals("engine", selected)
+        assertEquals("fetched_by_device" to null, outcome(id))
+        url = real; cutOnSwitch = false; permitted = false; r = boot(); poll()
         assertEquals("applied" to null, outcome(id))
     }
 
     @Test fun withdrawnReplacedAndExpiredRequestsKeepTheDisplay() {
         drive(40.0)
-        val first = ask("""{"preset_id":"engine"}"""); poll()
-        val second = ask("""{"preset_id":"driving"}"""); poll()
+        val first = ask("""{"preset_id":"engine"}""")
+        val second = ask("""{"preset_id":"driving"}""")
         assertEquals("superseded" to "replaced_by_newer_request", outcome(first))
-        assertEquals("held" to "vehicle_moving", outcome(second))
         send("cancel", """{"display_request_id":"$second"}""")
-        poll(); drive(0.0); poll()
+        poll()
         assertEquals("standard", selected)
-        drive(40.0)
-        val third = ask("""{"preset_id":"engine","expires_in_seconds":60}"""); poll()
-        skewMs += 61_000; drive(0.0); poll()
-        assertEquals("expired" to "expired_while_held", outcome(third))
+        val third = ask("""{"preset_id":"engine","expires_in_seconds":60}""")
+        skewMs += 61_000; poll()
+        assertEquals("expired" to "expired", outcome(third))
         assertEquals("standard", selected)
+        val old = ask("""{"preset_id":"engine"}""")
+        val newest = ask("""{"preset_id":"driving"}"""); poll()
+        assertEquals("driving", selected)
+        assertEquals("superseded" to "replaced_by_newer_request", outcome(old))
+        assertEquals("applied" to null, outcome(newest))
     }
 
     @Test fun permissionOffOnEitherSideShowsNothing() {
