@@ -22,7 +22,7 @@ ChatGPT / 車載端末 ──HTTPS──▶ Cloudflare edge（TLS終端・CF-Con
 - `/mcp` はバッファリング無効、読み取り/送信タイムアウト 300 秒。応答サイズ（最大約 2.2 MB）の上限なし。
 - `X-Forwarded-For` は `$remote_addr` で上書き（クライアント入力を連結しない）。#103 の `ROMLOGGER_TRUSTED_PROXIES` は 127.0.0.1 ではなく、api-v1 から見た接続元＝製品 Compose ネットワークの bridge gateway（`docker network inspect romlogger-prod_default` の Gateway）/32。ペアリングを有効化するときに設定する。
 
-- 計測データの gzip 要求本文と、応答ヘッダー `Accept-Encoding: gzip`（[wire §4.6](../../docs/interfaces/server_agent_wire_v1.md)）は、この nginx 設定をそのまま通る（2026-12-23、nginx 1.24、合成データ）。設定の変更は不要。Cloudflare 経由は未確認で、反映時に下の「gzip の通過確認」を行う。
+- 計測データの gzip 要求本文と、応答ヘッダー `Accept-Encoding: gzip`（[wire §4.6](../../docs/interfaces/server_agent_wire_v1.md)）は、この nginx 設定をそのまま通る（2026-12-23、nginx 1.24、合成データ）。設定の変更は不要。本番の Cloudflare 経由の結果は下の「gzip の通過確認」。
 
 ## ローカル試験（公開なし）
 
@@ -71,6 +71,8 @@ printf '{}' | gzip | curl -sS -D - -o - --data-binary @- \
 - ヘッダーがない場合、端末は非圧縮のまま動く（記録は失われない）。原因を調べるまで、gzip は「本番で未使用」と記録する。
 - 続けて、合成端末の gzip バッチ1件が `200 committed` になることを確認する。
 - gzip 対応版の Android（rc.4 以降）で記録し、2回目以降の送信が圧縮されることと、欠落がないことを確認する。圧縮の有無は Server と入口のログに残らないため、端末側で確認する。
+
+結果（2026-12-23、本番 `38b9dcc`）：401 と `accept-encoding: gzip` は PASS、破損した gzip の 400 も確認。合成端末の圧縮バッチは、使える合成端末がなく NOT RUN。Android での確認は rc.4 の導入後。
 
 ### 実経路ゲートの判定（偽 PASS 防止）
 
