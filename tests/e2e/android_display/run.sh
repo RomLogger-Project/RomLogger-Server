@@ -16,4 +16,4 @@ cp "$here/LiveDisplayDeliveryE2ETest.kt" "$target"
 cd "$android"
 # shellcheck disable=SC2086
 DISPLAY_E2E_PEER="$py $here/peer.py" ./gradlew ${GRADLE_ARGS:-} :core:test --rerun \
-  --tests '*LiveDisplayDeliveryE2ETest' --console=plain
+  --tests '*.remote.display.LiveDisplayDeliveryE2ETest' --console=plain
