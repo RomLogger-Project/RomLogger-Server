@@ -38,7 +38,7 @@ def veh():
                    (device, vehicle, hashlib.sha256(uuid4().bytes).hexdigest()))
     caps(vehicle, device, [("P8", "verified_readable"), ("P9", "possibly_supported"),
                            ("P10", "unsupported")]
-         + [(f"E{i}", "verified_readable") for i in range(25)])
+         + [(f"E{i}", "verified_readable") for i in range(65)])
     who = lambda *roles: Principal("test|" + uuid4().hex, frozenset(roles),
                                    frozenset({vehicle}))
     return {"vehicle": vehicle, "device": device, "who": who}
@@ -69,7 +69,7 @@ def test_plannable_parameters_mark_unverified_and_scope(veh):
     assert by["P9"]["verified"] is False and by["P9"]["availability"] == "possibly_supported"
     assert by["P10"]["availability"] == "unsupported"
     assert by["gnss.latitude"]["verified"] is False and by["gnss.latitude"]["unit"] == "deg"
-    assert r["limits"]["max_parameters"] == 20 and r["capability_snapshot_id"]
+    assert r["limits"]["max_parameters"] == 64 and r["capability_snapshot_id"]
     only = measurement.list_plannable_parameters(veh["who"]("reader"), veh["vehicle"], "imu")
     assert {p["sensor_kind"] for p in only["parameters"]} == {"imu"}
     other = Principal("x", frozenset({"reader"}), frozenset({uuid4()}))
@@ -119,7 +119,7 @@ def test_draft_validation_unknown_unsupported_oversized_and_rate(veh):
     assert ("UNVERIFIED_CAPABILITY", "P9") in codes
     assert d["validation"]["ok"] is False
     assert code(approve, veh, d) == "conflict"
-    big = draft(veh, [{"parameter_id": f"E{i}", "rate_hz": None} for i in range(21)])
+    big = draft(veh, [{"parameter_id": f"E{i}", "rate_hz": None} for i in range(65)])
     assert any(p["code"] == "TOO_MANY_PARAMETERS" for p in big["validation"]["problems"])
     assert not big["validation"]["ok"]
     hard = [{"parameter_id": f"X{i}", "rate_hz": None} for i in range(201)]

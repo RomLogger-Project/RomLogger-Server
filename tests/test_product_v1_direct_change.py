@@ -10,6 +10,7 @@ import pytest
 from product_v1 import measurement, store
 from product_v1.measurement import approval, capacity, review
 from product_v1.measurement.errors import PlanError
+from product_v1.read_model._common import MAX_PARAMETER_IDS
 from tests.test_product_v1_measurement_delivery import approved_plan, env, make_device  # noqa: F401
 
 
@@ -96,13 +97,13 @@ def test_retry_and_concurrent_requests_queue_once(env):  # noqa: F811
 
 @pytest.mark.parametrize("params,hz,code", [
     (["P404"], 2, "UNKNOWN_PARAMETER"), (["P77"], 2, "UNSUPPORTED_PARAMETER"),
-    (["P8"], 11, "RATE_TOO_HIGH"), (["P8"], 0.05, "RATE_TOO_LOW"), (["gnss.speed"], 0.1, "RATE_TOO_LOW"),
-    ([f"X{i}" for i in range(8)], 8, "KLINE_CAPACITY"),
-    ([f"X{i}" for i in range(21)], 1, "TOO_MANY_PARAMETERS"),
+    (["P8"], 21, "RATE_TOO_HIGH"), (["P8"], 0.05, "RATE_TOO_LOW"), (["gnss.speed"], 0.1, "RATE_TOO_LOW"),
+    ([f"X{i}" for i in range(8)], 9, "KLINE_CAPACITY"),
+    ([f"X{i}" for i in range(65)], 1, "TOO_MANY_PARAMETERS"),
     ([{"parameter_id": "P8", "rate_hz": 2}, {"parameter_id": "P13", "rate_hz": 3}], None, "MIXED_RATES"),
 ])
 def test_impossible_requests_are_explained_and_change_nothing(env, params, hz, code):  # noqa: F811
-    env["dev"].capabilities([(f"X{i}", "verified_readable") for i in range(21)]
+    env["dev"].capabilities([(f"X{i}", "verified_readable") for i in range(65)]
                             + [("P8", "verified_readable"), ("P13", "verified_readable"), ("P77", "unsupported")])
     current = ask(env, ["P8"])
     before = snapshot(env)
@@ -118,9 +119,9 @@ def test_unverified_items_are_accepted_with_a_warning(env):  # noqa: F811
     assert r["accepted"] and [w["parameter_id"] for w in r["warnings"]] == ["P9"]
 
 
-@pytest.mark.parametrize("count", [2, 20])
+@pytest.mark.parametrize("count", [2, 64])
 def test_omitted_ecu_rate_reaches_the_device_as_null(env, count):  # noqa: F811
-    """No rate = the device reads as fast as it can. 20 items: no asked rate, so nothing to refuse."""
+    """No rate = the device reads as fast as it can. 64 items: no asked rate, so nothing to refuse."""
     ids = [f"X{i}" for i in range(count)]
     env["dev"].capabilities([(i, "verified_readable") for i in ids])
     r = ask(env, ids, None)
@@ -150,8 +151,16 @@ def test_omitted_ecu_rate_follows_a_named_one(env):  # noqa: F811
 
 
 def test_capacity_matches_the_android_estimate():
-    # KLineCapacity.kt: (13+4n bytes) * 10 bits / 4800 bps + 25 ms, 80 % of the maximum rate
-    assert [capacity.recommended_max_hz(n) for n in (1, 5, 8, 10, 20)] == [13.2, 8.5, 6.7, 5.9, 3.6]
+    # KLineCapacity.kt (rc.4): (13+4n bytes) * 10 bits / 4800 bps + 8 ms, 90 % of the maximum rate
+    assert [capacity.recommended_max_hz(n) for n in (1, 5, 8, 10, 20, 40, 41, 64)] == [20.7, 11.7, 8.8, 7.6, 4.4, 2.4, 2.1, 1.4]
+
+
+def test_every_kind_at_its_limit_fits_one_plan_and_one_status_answer(env):  # noqa: F811
+    env["dev"].capabilities([(f"X{i}", "verified_readable") for i in range(64)])
+    listed = measurement.list_plannable_parameters(env["who"]("reader"), env["vehicle"])
+    ids = [p["parameter_id"] for p in listed["parameters"]]
+    assert ask(env, ids, None)["accepted"] and len(ids) == listed["limits"]["max_total_parameters"]
+    assert len(ids) <= MAX_PARAMETER_IDS
 
 
 def _revoke_device(env):  # noqa: F811

@@ -17,12 +17,12 @@ SYNTHETIC_SNAPSHOT_ID = UUID("00000000-0000-4000-8000-0000000000c2")
 
 _PARAMS = [
     {"parameter_id": "P8", "name": "Engine speed", "unit": "rpm", "sensor_kind": "ecu",
-     "availability": "verified_readable", "verified": True, "max_rate_hz": 10.0},
+     "availability": "verified_readable", "verified": True, "max_rate_hz": 20.0},
     {"parameter_id": "P9", "name": "Vehicle speed", "unit": "km/h", "sensor_kind": "ecu",
-     "availability": "possibly_supported", "verified": False, "max_rate_hz": 10.0},
+     "availability": "possibly_supported", "verified": False, "max_rate_hz": 20.0},
     {"parameter_id": "gnss.speed", "name": "gnss.speed", "unit": "m/s",
      "sensor_kind": "gnss", "availability": "defined", "verified": False,
-     "max_rate_hz": 10.0},
+     "max_rate_hz": 20.0},
 ]
 
 

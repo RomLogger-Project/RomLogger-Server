@@ -2,7 +2,7 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
-## [表示契約 1.2] 内蔵の表示に monitor を追加（#94、2026-12-23）
+## [表示契約 1.2] 内蔵の表示に monitor を追加（#94、2026-12-23、PR #175）
 
 ### Added
 - 遠隔で選べる内蔵の表示に `monitor`（過給圧、A/F、ノック補正、IAM、点火時期、吸気温）を加えた。定義は Android rc.4（`54aefbf`）の版 1 と同じ。MCP `apply_display_preset`、管理 API、Web の選択肢に出る。契約は [display_delivery_v1](../docs/interfaces/display_delivery_v1.md)
@@ -10,6 +10,18 @@
 ### Compatibility
 - migration・環境変数の追加なし。API・JSON の形・状態・エラーコードは不変。既存の4種と、項目指定の省略値も変わらない
 - Android rc.3 以前は `monitor` を持たないので、`rejected`（`display_preset_invalid`）を報告して元の表示を続ける
+
+## [計測計画] ECU 項目数と周期の上限、容量計算の見直し（2026-12-23、PR #168 で main に統合 `1488f52`）
+
+### Changed
+- 計測計画の上限を ECU 20項目・10 Hz から 64項目・20 Hz、合計50から79項目にした（Android rc.4 と同じ値）。根拠と守り方は [measurement_plan_v1 §2.1](../docs/interfaces/measurement_plan_v1.md)
+- K-Line の容量計算を、実車の測定に合わせた Android rc.4 の式にした（待ち 25 → 8 ms、余裕 80 → 90%。40番地を超える分は要求を分け、1要求ごとに 35.1 ms を加える）
+- 読み出しの `parameter_ids` と「現在値」の自動選択を50から80件にした。全項目の計画でも、GPS・IMU が省かれない
+- 能力情報の ID・単位の付け方を明記した。受信時の検査は変えていない
+
+### Compatibility
+- migration なし。JSON の形・エラーコードは不変
+- Android rc.3 以前は、20項目を超える計画と自分の容量計算を超える計画を断り、いまの計測を続ける
 
 ## [wire v1 1.4.1] gzip の通知を止める設定（#148、2026-12-23、PR #172 で main に統合 `38b9dcc`）
 

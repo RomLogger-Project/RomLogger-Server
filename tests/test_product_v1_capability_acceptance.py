@@ -277,13 +277,13 @@ def test_unit_that_differs_from_the_snapshot_is_never_reported_as_observed(world
 
 def test_capacity_is_refused_with_a_usable_rate(world):
     dev = world.pair()
-    register(dev, [(f"X{i}", "verified_readable") for i in range(21)])
+    register(dev, [(f"X{i}", "verified_readable") for i in range(65)])
     ask = lambda n, hz: measurement.request_measurement_change(  # noqa: E731
         world.who("planner"), world.vehicle, "synthetic S11-B",
         [{"parameter_id": f"X{i}", "rate_hz": hz} for i in range(n)])
-    assert "KLINE_CAPACITY" in codes(ask(20, 10))
-    assert "TOO_MANY_PARAMETERS" in codes(ask(21, 1))
-    assert ask(20, 3.6)["accepted"]
+    assert "KLINE_CAPACITY" in codes(ask(20, 5))
+    assert "TOO_MANY_PARAMETERS" in codes(ask(65, 1))
+    assert ask(20, 4.4)["accepted"]
 
 
 def test_largest_realistic_list_fits_one_mcp_answer(world):
