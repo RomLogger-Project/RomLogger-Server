@@ -309,7 +309,7 @@ def test_response_byte_limit_cuts_pages_without_losing_rows(car, monkeypatch):
 def test_limits_and_unsupported(car):
     p, vid = reader(car["dev"]), car["dev"]["vehicle"]
     sel = {"parameter_ids": ["P8"]}
-    many = {"parameter_ids": [f"P{i}" for i in range(51)]}
+    many = {"parameter_ids": [f"P{i}" for i in range(81)]}
     cases = [
         ({"select": many}, "limit_exceeded"),
         ({"select": sel, "limit": 5001}, "limit_exceeded"),

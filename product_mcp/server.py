@@ -73,7 +73,7 @@ class Scope(BaseModel):
 
 class Select(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    parameter_ids: list[str] = Field(min_length=1, max_length=50)
+    parameter_ids: list[str] = Field(min_length=1, max_length=80)
 
 
 class Filters(BaseModel):
@@ -198,7 +198,7 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
     @mcp.tool(auth=read_auth, annotations=READ_ONLY)
     async def get_vehicle_status(
         vehicle_id: str,
-        parameter_ids: Annotated[list[str], Field(max_length=50, description="empty = all recently observed")] = [],  # noqa: B006
+        parameter_ids: Annotated[list[str], Field(max_length=80, description="empty = all recently observed")] = [],  # noqa: B006
         window_seconds: Annotated[int, Field(ge=1, le=3600)] = 60,
         include_synthetic: bool = False,
         stale_after_seconds: Annotated[float, Field(gt=0, le=86400)] = 10.0,
@@ -285,7 +285,7 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
         async def submit_plan_draft(
             vehicle_id: str,
             purpose: Annotated[str, Field(min_length=1, max_length=500)],
-            parameters: Annotated[list[PlanParameter], Field(min_length=1, max_length=50)],
+            parameters: Annotated[list[PlanParameter], Field(min_length=1, max_length=80)],
             base_plan_revision_id: str | None = None,
             expires_in_seconds: Annotated[int, Field(ge=60, le=30 * 86400)] = 86400,
         ) -> dict:
@@ -303,10 +303,12 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
             vehicle_id: str,
             purpose: Annotated[str, Field(min_length=1, max_length=500, description="what the user wants to find out")],
             parameters: Annotated[list[PlanParameter], Field(
-                min_length=1, max_length=50,
-                description="the COMPLETE new set of items (it replaces the current one). Omit rate_hz unless "
+                min_length=1, max_length=80,
+                description="the COMPLETE new set of items (it replaces the current one), at most 64 ECU items "
+                            "(old app versions: 20). Omit rate_hz unless "
                             "the user asked for a rate: ECU items are then read as fast as the device can "
-                            "(old app versions: 5 Hz). Fewer ECU items are read faster. All items of one "
+                            "(old app versions: 5 Hz). EVERY ECU item slows down all of them, so "
+                            "choose only what the question needs. All items of one "
                             "sensor kind share one rate, so a rate on one ECU item applies to all of them")],
             device_id: Annotated[str | None, Field(description="only when several devices are permitted")] = None,
             expires_in_seconds: Annotated[int, Field(

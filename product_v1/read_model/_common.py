@@ -19,7 +19,7 @@ from uuid import UUID
 
 # ---- limits (v0.1; see docs/interfaces/read_model_v1.md §4) -----------------
 MAX_RANGE = timedelta(days=7)
-MAX_PARAMETER_IDS = 50
+MAX_PARAMETER_IDS = 80         # a full measurement plan (79) in one answer
 MAX_SCOPE_IDS = 100
 STATUS_WINDOW_MAX = 3600
 QUERY_LIMIT_DEFAULT, QUERY_LIMIT_MAX = 1000, 5000
