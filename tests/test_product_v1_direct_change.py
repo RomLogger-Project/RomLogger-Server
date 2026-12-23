@@ -152,7 +152,7 @@ def test_omitted_ecu_rate_follows_a_named_one(env):  # noqa: F811
 
 def test_capacity_matches_the_android_estimate():
     # KLineCapacity.kt (rc.4): (13+4n bytes) * 10 bits / 4800 bps + 8 ms, 90 % of the maximum rate
-    assert [capacity.recommended_max_hz(n) for n in (1, 5, 8, 10, 20, 64)] == [20.7, 11.7, 8.8, 7.6, 4.4, 1.5]
+    assert [capacity.recommended_max_hz(n) for n in (1, 5, 8, 10, 20, 40, 41, 64)] == [20.7, 11.7, 8.8, 7.6, 4.4, 2.4, 2.1, 1.4]
 
 
 def test_every_kind_at_its_limit_fits_one_plan_and_one_status_answer(env):  # noqa: F811

@@ -11,13 +11,16 @@ its faster continuous answers are used only when no rate is given, so they do no
 The Server does not know how many bytes a parameter needs, so it counts ONE address each:
 the cheapest case. An accepted plan can still be too slow (multi-byte items), and the
 device decides that. The app prices only the items it can actually read, so with many
-unverified items this check can be the stricter one. A request holds at most 84 addresses and
-every further request costs another 35.1 ms; with 64 items of one address that never happens
-here, so the split is left to the device, which knows the real number of addresses.
+unverified items this check can be the stricter one.
+
+The owner's ECU answered requests of up to 43 addresses and none of 44 (2026-12-23), so the app
+puts at most 40 in one request and splits the rest; every further request costs another 35.1 ms.
+40 is the app's plan for rc.4, to be confirmed; the speed of split reads is not measured yet.
 """
-from math import floor
+from math import ceil, floor
 
 BYTE_MS = 10 * 1000 / 4800
+REQUEST_MAX = 40                     # addresses in one request
 PAUSE_MS, MARGIN = 8.0, 0.9          # ECU latency + adapter gap; share of the maximum
 # Lowest rates the app accepts (ProfileLimits in MeasurementProfileValidator.kt).
 MIN_HZ = {"ecu": 0.1, "gnss": 0.2, "imu": 1.0}
@@ -25,8 +28,9 @@ MIN_HZ = {"ecu": 0.1, "gnss": 0.2, "imu": 1.0}
 
 def recommended_max_hz(parameters: int) -> float:
     """Highest accepted ECU rate for this many items, rounded down to 0.1 Hz."""
-    request, response = 5 + 2 + 3 * parameters, 5 + 1 + parameters
-    cycle_ms = (request + response) * BYTE_MS + PAUSE_MS
+    requests = ceil(parameters / REQUEST_MAX)
+    request, response = 5 + 2, 5 + 1  # bytes of one request without its addresses
+    cycle_ms = requests * ((request + response) * BYTE_MS + PAUSE_MS) + parameters * (3 + 1) * BYTE_MS
     return floor(1000 / cycle_ms * MARGIN * 10) / 10
 
 

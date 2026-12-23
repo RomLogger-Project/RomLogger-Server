@@ -6,7 +6,7 @@
 
 ### Changed
 - 計測計画の上限を ECU 20項目・10 Hz から 64項目・20 Hz、合計50から79項目にした（Android rc.4 と同じ値）。根拠と守り方は [measurement_plan_v1 §2.1](../docs/interfaces/measurement_plan_v1.md)
-- K-Line の容量計算を、実車の測定に合わせた Android rc.4 の式にした（待ち 25 → 8 ms、余裕 80 → 90%）
+- K-Line の容量計算を、実車の測定に合わせた Android rc.4 の式にした（待ち 25 → 8 ms、余裕 80 → 90%。40番地を超える分は要求を分け、1要求ごとに 35.1 ms を加える）
 - 読み出しの `parameter_ids` と「現在値」の自動選択を50から80件にした。全項目の計画でも、GPS・IMU が省かれない
 - 能力情報の ID・単位の付け方を明記した。受信時の検査は変えていない
 
