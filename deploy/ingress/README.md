@@ -22,6 +22,8 @@ ChatGPT / 車載端末 ──HTTPS──▶ Cloudflare edge（TLS終端・CF-Con
 - `/mcp` はバッファリング無効、読み取り/送信タイムアウト 300 秒。応答サイズ（最大約 2.2 MB）の上限なし。
 - `X-Forwarded-For` は `$remote_addr` で上書き（クライアント入力を連結しない）。#103 の `ROMLOGGER_TRUSTED_PROXIES` は 127.0.0.1 ではなく、api-v1 から見た接続元＝製品 Compose ネットワークの bridge gateway（`docker network inspect romlogger-prod_default` の Gateway）/32。ペアリングを有効化するときに設定する。
 
+- 計測データの gzip 要求本文と、応答ヘッダー `Accept-Encoding: gzip`（[wire §4.6](../../docs/interfaces/server_agent_wire_v1.md)）は、この nginx 設定をそのまま通る（2026-12-23、nginx 1.24、合成データ）。設定の変更は不要。Cloudflare 経由は未確認で、反映時に下の「gzip の通過確認」を行う。
+
 ## ローカル試験（公開なし）
 
 ```bash
@@ -54,6 +56,20 @@ nginx -t、loopback バインド、Host 別振り分け、未認証 401、許可
    `.env.ingress` に `TUNNEL_TOKEN_FILE=<トークンファイル>`、`CLOUDFLARED_UID=$(id -u)`、`CLOUDFLARED_GID=$(id -g)` を書く。
 4. 起動：`docker compose -f compose.ingress.yaml --env-file .env.ingress --profile tunnel up -d cloudflared`
 5. 公開直後に [production_readiness §5](../../docs/ops/production_readiness.md) の #5〜#10・#16 を実 HTTPS 経路で確認（`check_ingress_log.sh` は nginx ログを `docker compose logs nginx` でファイルに取り、cloudflared のログも対象に含める）。偽装した `CF-Connecting-IP` を付けた `/register` 連打で 429 になること（エッジが上書きすること）も実経路で確認する。
+
+### gzip の通過確認（#148、gzip 対応版の反映時に1回）
+
+認証なしで確認でき、何も保存されない。`<API_HOST>` は公開ホスト名。
+
+```bash
+printf '{}' | gzip | curl -sS -D - -o - --data-binary @- \
+  -H 'Content-Type: application/json' -H 'Content-Encoding: gzip' \
+  https://<API_HOST>/api/agent/v1/telemetry/batches
+```
+
+- 期待値は `401` と応答ヘッダー `accept-encoding: gzip`。圧縮本文が壊れて届くと `400 INVALID_CONTENT_ENCODING` になる。
+- ヘッダーがない場合、端末は非圧縮のまま動く（記録は失われない）。原因を調べるまで、gzip は「本番で未使用」と記録する。
+- 続けて、合成端末の gzip バッチ1件が `200 committed` になることを確認する。
 
 ### 実経路ゲートの判定（偽 PASS 防止）
 

@@ -11,7 +11,7 @@
 | PostgreSQL v1分離テーブル・制約 | 実装。CIのDB結合試験で検証 |
 | DeviceごとBearer認証（トークンのSHA256のみDB保管） | 実装。OAuth/MCP認証とは別 |
 | 不変profile_revision登録 | 実装 |
-| `POST /api/agent/v1/telemetry/batches` | 実装：全件1トランザクション、commit後のみACK |
+| `POST /api/agent/v1/telemetry/batches` | 実装：全件1トランザクション、commit後のみACK。本文は非圧縮または gzip（wire §4.6） |
 | 原本ID重複排除、同run+sequence衝突検出 | 実装 |
 | 原本JSONB＋パラメーター値索引テーブル | 実装 |
 | `POST /api/agent/v1/status` | 最小実装 |

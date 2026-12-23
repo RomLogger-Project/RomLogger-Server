@@ -61,7 +61,8 @@ sequenceDiagram
  participant A as Agent
  participant R as API
  participant D as Database
- A->>R: telemetry batch
+ A->>R: telemetry batch（非圧縮または gzip）
+ R->>R: gzip なら上限付きで展開
  R->>R: スキーマ・資格情報・サイズ検証
  R->>D: BEGIN
  R->>D: 定義・Run/Segment・record ID整合性検証
@@ -75,6 +76,7 @@ sequenceDiagram
  end
 ```
 
+- 要求本文の gzip は任意で、非圧縮も期限なしで受け付ける（[wire §4.6](interfaces/server_agent_wire_v1.md)、ADR-036）。`product_v1/request_encoding.py` が認証・検証の前に展開し、以降の処理は圧縮の有無で変わらない。展開後が 512 KiB を超えた時点で打ち切るため、認証前でもメモリと CPU の使用は限られる。
 - 検証をアプリ内で行うだけでなくDB側のUNIQUE/FK/CHECKにも反映し、同時再送時はDB制約・トランザクションで直列化する。
 - 既存record IDには、**kind、device/vehicle、run、segment、sequence、timestamp、source_kind、profile revision、values、イベントdataの正規化結果**を突き合わせる。ID同じで内容違いは409。
 - 同run＋sequenceの既登録record IDとの衝突も409。異なるrun間では同sequenceでよい。
@@ -97,6 +99,8 @@ sequenceDiagram
 | DB接続断・commit成否不明 | 5xxか通信切断、**ACKなし**、再送で収束 |
 | 旧runの遅延到着 | 取得順・時刻のまま保存。後着自体を異常拒否しない |
 | JSON本文の異常なサイズ | 413、Agentはrecordを維持し別バッチへ再分割 |
+| gzip の本文が破損・途中切れ | 400 `INVALID_CONTENT_ENCODING`、全件未ACK。Agentは同じ記録を非圧縮で送り直す |
+| gzip 以外の `Content-Encoding` | 415 `UNSUPPORTED_CONTENT_ENCODING`、同上 |
 | Agentが保存不可を報告 | 原本が既に無い場合はGap/Quality eventとして保存 |
 | 同時に複数車両から到着 | 資格情報・割当を検証し、IDや行を混同しない |
 
