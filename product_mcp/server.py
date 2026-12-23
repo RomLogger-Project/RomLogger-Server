@@ -354,7 +354,8 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
             an item that is not measured is shown as 'not acquired' (to measure it, call
             apply_measurement_plan first). Replaces an earlier display request that is still open.
             accepted=true means queued, not shown: the device switches when it next checks in, also while
-            driving and without any touch; older app versions wait until the vehicle is stopped. Follow it with get_display_status. accepted=false means nothing was changed; see reason and problems."""
+            driving and without any touch; older app versions wait until the vehicle is stopped.
+            Follow it with get_display_status. accepted=false means nothing was changed; see reason and problems."""
             return await _call("apply_display_preset", "planner", display.request_display_change, vehicle_id,
                                preset_id=preset_id, name=name, device_id=device_id,
                                widgets=None if widgets is None else [_dump(w) for w in widgets],
@@ -365,9 +366,8 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
         async def get_display_status(vehicle_id: str, display_request_id: Annotated[
                 str | None, Field(description="omit for the newest request")] = None) -> dict:
             """Result of a display change. 'outcome': waiting_for_measurement, waiting_for_device,
-            fetched_by_device, held (only older app versions: the device
-            waits until the vehicle is stopped), applied (the
-            device reports it is shown), rejected, failed, expired, superseded or cancelled; 'reason' says why.
+            fetched_by_device, held (only older app versions: waiting until the vehicle is stopped),
+            applied (the device reports it is shown), rejected, failed, expired, superseded or cancelled; 'reason' says why.
             Unless it is applied, the previous display stays. last_reported_display is what the device last
             said it shows."""
             return await _call("get_display_status", "reader", display.get_display_status, vehicle_id,
