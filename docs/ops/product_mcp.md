@@ -95,7 +95,7 @@ docker compose ... exec product-mcp python -m product_mcp.admin grant-vehicle --
 | `list_plannable_parameters` / `get_plan_status` | telemetry.read | reader | S3-C が在るときのみ登録 |
 | `submit_plan_draft` | telemetry.read＋plan.draft | planner | draft保存のみ。承認・配送・車両適用はしない |
 | `apply_measurement_plan` | telemetry.read＋plan.draft | planner | #154。技術検証に合格すると、許可済みの端末へ1回で配送登録する。結果は `get_plan_status` の `outcome`。変更系（`readOnlyHint=false`、いまの項目を置き換えるため `destructiveHint=true`）と宣言しており、クライアントが確認を求めることがある |
-| `apply_display_preset` | telemetry.read＋plan.draft | planner | S12。車載端末に**表示する**内容だけを変える（計測は変えない）。内蔵4種または項目指定、計測変更の成功への連動も可。受付は反映ではない。変更系の宣言は上と同じ |
+| `apply_display_preset` | telemetry.read＋plan.draft | planner | S12。車載端末に**表示する**内容だけを変える（計測は変えない）。内蔵5種または項目指定、計測変更の成功への連動も可。受付は反映ではない。変更系の宣言は上と同じ |
 | `get_display_status` | telemetry.read | reader | S12。表示要求の結果（`outcome`・`reason`）と、端末が最後に報告した表示 |
 
 - **`planner` は #154 から実際の計測変更（S12 からは表示変更も）を許す役割**（スコープ名 `plan.draft` は歴史的な名前）。許可した端末がなければ何も配送されない。下書きだけ許す役割はない。

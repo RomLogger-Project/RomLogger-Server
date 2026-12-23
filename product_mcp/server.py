@@ -339,8 +339,9 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
                                               idempotentHint=False, openWorldHint=False))
         async def apply_display_preset(
             vehicle_id: str,
-            preset_id: Annotated[Literal["standard", "engine", "driving", "logger"] | None, Field(
-                description="a built-in display. Give this OR widgets")] = None,
+            preset_id: Annotated[Literal["standard", "engine", "driving", "logger", "monitor"] | None, Field(
+                description="a built-in display. Give this OR widgets. monitor (boost, A/F, knock correction, IAM, "
+                            "ignition timing, intake air temperature) needs app 0.1.0-rc.4 or later; older apps reject it")] = None,
             widgets: Annotated[list[DisplayWidget] | None, Field(
                 min_length=1, max_length=12,
                 description="the items to show, in order. Usually parameterId alone is enough; items the app "

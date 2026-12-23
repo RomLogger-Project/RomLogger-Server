@@ -2,6 +2,15 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [表示契約 1.2] 内蔵の表示に monitor を追加（#94、2026-12-23）
+
+### Added
+- 遠隔で選べる内蔵の表示に `monitor`（過給圧、A/F、ノック補正、IAM、点火時期、吸気温）を加えた。定義は Android rc.4（`54aefbf`）の版 1 と同じ。MCP `apply_display_preset`、管理 API、Web の選択肢に出る。契約は [display_delivery_v1](../docs/interfaces/display_delivery_v1.md)
+
+### Compatibility
+- migration・環境変数の追加なし。API・JSON の形・状態・エラーコードは不変。既存の4種と、項目指定の省略値も変わらない
+- Android rc.3 以前は `monitor` を持たないので、`rejected`（`display_preset_invalid`）を報告して元の表示を続ける
+
 ## [wire v1 1.4.1] gzip の通知を止める設定（#148、2026-12-23、PR #172 で main に統合 `38b9dcc`）
 
 ### Added

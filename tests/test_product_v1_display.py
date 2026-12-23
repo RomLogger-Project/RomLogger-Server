@@ -157,7 +157,20 @@ def test_vehicle_parameters_can_be_shown_and_unsupported_ones_cannot(env):  # no
     assert [p["code"] for p in r["problems"]] == ["UNSUPPORTED_PARAMETER"]
     options = display.list_display_options(env["who"]("reader"), env["vehicle"])
     assert {"P8", "ecu.boost", "imu.gyro_z"} <= {i["parameter_id"] for i in options["items"]}
-    assert [p["preset_id"] for p in options["presets"]] == ["standard", "engine", "driving", "logger"]
+    assert [p["preset_id"] for p in options["presets"]] == ["standard", "engine", "driving", "logger", "monitor"]
+
+
+def test_monitor_is_delivered_and_an_older_app_may_refuse_it(env):  # noqa: F811
+    r = ask(env, "monitor")
+    offer = claim(env["dev"])
+    assert (offer["source"], offer["preset"]) == ("built_in", presets.BUILT_IN["monitor"])
+    assert [w["parameterId"] for w in offer["preset"]["widgets"]] == [
+        "ecu.boost", "ecu.afr", "ecu.knock_correction", "ecu.iam", "ecu.ignition_timing", "ecu.intake_air_temp"]
+    assert report(env["dev"], offer, "rejected", "display_preset_invalid").status_code == 200
+    assert outcome(env, r) == ("rejected", "display_preset_invalid")
+    r = ask(env, "monitor")
+    assert report(env["dev"], claim(env["dev"]), "applied").status_code == 200
+    assert outcome(env, r) == ("applied", None)
 
 
 # ------------------------------------------------------------ delivery and results
@@ -434,7 +447,7 @@ def test_admin_api(env):  # noqa: F811
         h, base = signed(), "/admin/v1/display"
         post = lambda path, body: admin.post(base + path, json=body, headers=h)  # noqa: E731
         get = lambda path, **q: admin.get(base + path, params=q, headers=h)      # noqa: E731
-        assert len(get("/options", vehicle_id=v).json()["presets"]) == 4
+        assert len(get("/options", vehicle_id=v).json()["presets"]) == 5
         bad = post("/requests", {"vehicle_id": v, "widgets": [{"parameterId": "nope"}]})
         assert bad.status_code == 200 and bad.json()["reason"] == "validation_failed"
         r = post("/requests", {"vehicle_id": v, "preset_id": "driving"}).json()

@@ -4,6 +4,8 @@ import io.github.zawa356.romlogger.core.acquisition.LatestValue
 import io.github.zawa356.romlogger.core.acquisition.LoggerState
 import io.github.zawa356.romlogger.core.acquisition.SessionSnapshot
 import io.github.zawa356.romlogger.core.config.display.BuiltInDisplayPresets
+import io.github.zawa356.romlogger.core.config.display.DisplayPresetValidator
+import io.github.zawa356.romlogger.core.config.display.PresetValidation
 import io.github.zawa356.romlogger.core.model.ParamValue
 import io.github.zawa356.romlogger.core.model.Provenance
 import io.github.zawa356.romlogger.core.model.StandardParameters
@@ -91,6 +93,21 @@ class LiveDisplayDeliveryE2ETest {
         assertEquals("engine", selected)
         assertEquals("applied" to null, outcome(id))
         assertIs<PollOutcome.NoCommand>(poll())
+    }
+
+    /** Every built-in of the app can be asked for, and the Server holds the same definition. */
+    @Test fun everyBuiltInMatchesTheServerAndIsShown() {
+        drive(40.0)
+        for (p in BuiltInDisplayPresets.all) {
+            selected = if (p.presetId == "standard") "engine" else "standard"
+            val id = ask("""{"preset_id":"${p.presetId}"}""")
+            val o = assertIs<ApiResult.Ok<WireDisplayClaimResponse>>(api.claimDisplay(
+                WireDisplayClaimRequest(deviceId = hello.s("device_id")!!, vehicleId = hello.s("vehicle_id")!!))).body.display!!
+            assertEquals(p, assertIs<PresetValidation.Accepted>(DisplayPresetValidator.decode(o.preset.toString())).preset)
+            poll()
+            assertEquals(p.presetId, selected)
+            assertEquals("applied" to null, outcome(id))
+        }
     }
 
     @Test fun appliesAtOnceWhileMovingAndWhenTheSpeedIsUnknown() {
