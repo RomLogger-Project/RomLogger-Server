@@ -18,6 +18,7 @@ from psycopg import OperationalError
 
 from . import store, commands, enrollment, logger_definition
 from .display import delivery as display_delivery
+from .request_encoding import GzipRequestMiddleware
 
 
 class StrictModel(BaseModel):
@@ -270,6 +271,9 @@ class EnrollmentExchange(StrictModel):
 
 
 ENROLLMENT_PATH = "/api/agent/v1/enrollment/exchange"
+BATCH_PATH = "/api/agent/v1/telemetry/batches"
+# Applies to the JSON itself; for a gzip request, before and after decoding (#148).
+MAX_BATCH_BYTES = 512 * 1024
 
 
 @asynccontextmanager
@@ -321,7 +325,7 @@ async def request_guard(request: Request, call_next):
         response.headers["Cache-Control"] = "no-store"
         return response
     max_bytes = (
-        512 * 1024 if path == "/api/agent/v1/telemetry/batches"
+        MAX_BATCH_BYTES if path == BATCH_PATH
         else 64 * 1024 if path == "/api/agent/v1/reconcile"
         else 16 * 1024 if path.startswith(("/api/agent/v1/commands/", "/api/agent/v1/display/",
                                          "/api/agent/v1/logger-definition/"))
@@ -342,6 +346,11 @@ async def request_guard(request: Request, call_next):
             return error_response(request, 413, "PAYLOAD_TOO_LARGE",
                                   "Maximum batch body size exceeded")
     return await call_next(request)
+
+
+# Added after request_guard, so it runs first and the guard sees the decoded body.
+app.add_middleware(GzipRequestMiddleware, path=BATCH_PATH, max_bytes=MAX_BATCH_BYTES,
+                   error_response=error_response)
 
 
 async def enrollment_guard(request: Request, call_next):
@@ -462,7 +471,7 @@ def put_capability(snapshot_id: UUID, request: CapabilitySnapshot, response: Res
     return result
 
 
-@app.post("/api/agent/v1/telemetry/batches")
+@app.post(BATCH_PATH)
 def post_batch(request: Batch, device=Depends(require_device)):
     return store.ingest_batch(device,request.model_dump(mode="json",exclude_none=True))
 
