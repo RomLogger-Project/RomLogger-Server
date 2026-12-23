@@ -47,6 +47,7 @@
 | CT-016 | syntheticとecu source_kindを混ぜる | 実ECUとして誤認されず、検索で区別 |
 | CT-017 | runが再起動で変化 | sequenceの重複が異run間では合法 |
 | CT-018 | 状態報告を新しい順→古い順で送信 | stale表示が退行しない |
+| CT-019 | gzip と非圧縮の送信、破損・非対応形式・展開後の上限超過、圧縮で拒否された後の非圧縮での再送 | 保存内容・ACKが非圧縮と一致。拒否時は保存なし（400／415／413）、再送で二重登録なし。Server単体は `tests/test_product_v1_request_gzip.py` |
 
 このPhaseの**受入条件**は、合成テストからServerのDB原本・検索・ACKの整合を確かめられること。実ECUやMCP接続は不要。
 

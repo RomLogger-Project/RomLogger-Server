@@ -34,7 +34,7 @@
 
 | 文書 | 内容 | 状態 |
 | --- | --- | --- |
-| [Server–Agent 通信契約 v1](interfaces/server_agent_wire_v1.md) | HTTPS／JSON、UUID、バッチ原子的 ACK、端末認証、再送、操作 | 実装済み（GNSS／IMU は §4.5） |
+| [Server–Agent 通信契約 v1](interfaces/server_agent_wire_v1.md) | HTTPS／JSON、UUID、バッチ原子的 ACK、端末認証、再送、操作 | 実装済み（GNSS／IMU は §4.5、gzip は §4.6） |
 | [Agent API v1 OpenAPI 3.1](interfaces/agent_api_v1.openapi.json) | 上記の機械可読定義（CI で実装と照合） | 実装済み |
 | [端末ペアリング登録 契約 v1](interfaces/device_enrollment_v1.md) | 8桁コードの交換 API | 実装済み（#103） |
 | [製品参照層 v1](interfaces/read_model_v1.md) | 検索・統計の境界 | 実装済み（#88） |
