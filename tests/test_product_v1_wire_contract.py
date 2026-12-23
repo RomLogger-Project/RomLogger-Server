@@ -57,6 +57,9 @@ def test_all_seven_product_agent_routes_match_committed_spec():
     # tests/test_product_v1_display.py). Old clients never call it.
     actual.discard((ROOT+"/display/claim", "post"))
     actual.discard((ROOT+"/display/{display_request_id}/reports", "post"))
+    # Recording start likewise (recording_start_v1.md).
+    actual.discard((ROOT+"/recording/claim", "post"))
+    actual.discard((ROOT+"/recording/{recording_request_id}/reports", "post"))
     # Logger definition delivery likewise (logger_definition_delivery_v1.md).
     actual.discard((ROOT+"/logger-definition/check", "post"))
     actual.discard((ROOT+"/logger-definition/{sha256}/content", "get"))

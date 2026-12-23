@@ -50,7 +50,8 @@ SAFE_MESSAGES = {
 SAFE_DETAIL_KEYS = {"field", "max", "min", "limit", "supported"}
 
 INSTRUCTIONS = (
-    "RomLogger vehicle telemetry (reading, plus changing which items are measured or shown). "
+    "RomLogger vehicle telemetry (reading, plus changing which items are measured or shown, "
+    "and starting the recording). "
     "Values carry unit, captured_at/received_at, freshness and synthetic flags; "
     "missing values are null with missing_reason and are never filled in. "
     "Different parameters' latest values may come from different observations (see record_id). "
@@ -59,7 +60,10 @@ INSTRUCTIONS = (
     "success only from get_plan_status (outcome). It never writes to the ECU. "
     "submit_plan_draft only saves a draft and changes nothing. "
     "What the phone in the car SHOWS is separate from what is measured: use apply_display_preset, and "
-    "report success only from get_display_status (outcome applied)."
+    "report success only from get_display_status (outcome applied). "
+    "To start recording, call start_recording, only when the user asks for it now; report success only "
+    "from get_recording_status (outcome started). To change the items AND start, call "
+    "apply_measurement_plan first, then start_recording: the change waits until the recording runs."
 )
 
 
@@ -311,14 +315,18 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
                             "choose only what the question needs. All items of one "
                             "sensor kind share one rate, so a rate on one ECU item applies to all of them")],
             device_id: Annotated[str | None, Field(description="only when several devices are permitted")] = None,
-            expires_in_seconds: Annotated[int, Field(
-                ge=60, le=3600, description="how long the device may still fetch this change")] = 900,
+            expires_in_seconds: Annotated[int | None, Field(
+                ge=60, le=86400, description="how long the device may still fetch this change. Usually omit it: "
+                                             "15 minutes while the vehicle is being measured, otherwise 24 hours "
+                                             "so that the change waits for the next recording")] = None,
         ) -> dict:
             """Change what the vehicle's logger measures: checks that the items and rates are possible,
             then queues the change for the permitted device in this one call (no approval step).
             REPLACES the current set of measured items; recorded data is kept. Reading only: nothing is
             written to the ECU. Item ids come from list_plannable_parameters. accepted=true means waiting
-            for the device, not applied: follow it with get_plan_status. rate_hz null in the answer means that
+            for the device, not applied: follow it with get_plan_status. waiting_for_recording=true means the
+            vehicle is not being measured now and the change is applied when the next recording receives ECU
+            values; it does not start one (start_recording does). rate_hz null in the answer means that
             the device decides the rate; the rate really reached is known only from recorded data.
             accepted=false means nothing was changed; see reason, problems and suggestions."""
             return await _call("apply_measurement_plan", "planner", plan.request_measurement_change, vehicle_id,
@@ -328,6 +336,7 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
         @mcp.tool(auth=read_auth, annotations=READ_ONLY)
         async def get_plan_status(vehicle_id: str, plan_revision_id: str) -> dict:
             """Result of a requested change. 'outcome' is the summary: waiting_for_device,
+            waiting_for_recording (kept until the vehicle is being measured or expires_at passes),
             fetched_by_device, applying, applied_not_observed, observed (the Server received every
             planned item afterwards), observed_synthetic (test data), failed, rejected, expired,
             cancelled or unknown. 'state' only says whether the plan may still be delivered."""
@@ -353,8 +362,9 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
                 description="plan_revision_id from apply_measurement_plan: show this display only after that "
                             "measurement change succeeded. Omit to change the display on its own")] = None,
             device_id: Annotated[str | None, Field(description="only when several devices are permitted")] = None,
-            expires_in_seconds: Annotated[int, Field(
-                ge=60, le=86400, description="how long the device may still switch")] = 3600,
+            expires_in_seconds: Annotated[int | None, Field(
+                ge=60, le=86400, description="how long the device may still switch. Omit for 1 hour, or with "
+                                             "after_plan_revision_id as long as that change may wait")] = None,
         ) -> dict:
             """Change which items the phone in the car SHOWS and how. It never changes what is measured:
             an item that is not measured is shown as 'not acquired' (to measure it, call
@@ -378,6 +388,38 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
             said it shows."""
             return await _call("get_display_status", "reader", display.get_display_status, vehicle_id,
                                display_request_id=display_request_id)
+
+    recording = backends.recording
+    if recording is not None:
+        @mcp.tool(auth=require_scopes(SCOPE_READ, SCOPE_PLAN),
+                  annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                              idempotentHint=True, openWorldHint=False))
+        async def start_recording(
+            vehicle_id: str,
+            device_id: Annotated[str | None, Field(description="only when several devices are permitted")] = None,
+            expires_in_seconds: Annotated[int, Field(
+                ge=30, le=600, description="how long the device may still start; later it must be asked again")] = 120,
+        ) -> dict:
+            """Ask the phone in the car to start recording. Call it ONLY when the user asks for it now, never on
+            your own judgement or because of an earlier conversation: it also starts again after the user
+            stopped the recording by hand. Reading only: nothing is written to the ECU. accepted=true means
+            requested, not started: follow it with get_recording_status. It does not change the measured
+            items. There is no tool to stop the recording. accepted=false means nothing was requested; see reason."""
+            return await _call("start_recording", "planner", recording.request_recording_start, vehicle_id,
+                               device_id=device_id, expires_in_seconds=expires_in_seconds)
+
+        @mcp.tool(auth=read_auth, annotations=READ_ONLY)
+        async def get_recording_status(vehicle_id: str, recording_request_id: Annotated[
+                str | None, Field(description="omit for the newest request")] = None) -> dict:
+            """Result of start_recording and whether the vehicle records now. request.outcome:
+            waiting_for_device, fetched_by_device, waiting_for_ecu (the device keeps trying until expires_at;
+            is the ignition on?), started (the device reports ECU values; data_received=true once they reached
+            the Server), rejected, failed or expired; 'reason' says why. expired with fetched_at null: the
+            device never fetched it (out of coverage, app not waiting, or an app version without this
+            function). device.recording_state is what the device last said about itself: recording,
+            stopped_by_user, waiting_for_ecu, stopped, error, or unknown when received_at is over 2 minutes ago."""
+            return await _call("get_recording_status", "reader", recording.get_recording_status, vehicle_id,
+                               recording_request_id=recording_request_id)
 
     @mcp.custom_route("/healthz", methods=["GET"])
     async def healthz(_: Request) -> JSONResponse:

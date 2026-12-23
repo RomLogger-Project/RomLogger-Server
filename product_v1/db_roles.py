@@ -104,6 +104,8 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "v1_admin_audit":           ((),  (),  I),    # W3 0009: append-only, INSERT only
     "v1_display_requests":      (R,   RI,  RI),   # S12 0011: app progress via COLUMN_UPDATE
     "v1_display_reports":       (RI,  R,   R),
+    "v1_recording_requests":    (R,   RI,  ()),   # 0013: app progress via COLUMN_UPDATE
+    "v1_recording_reports":     (RI,  (),  ()),
     "v1_logger_definitions":    (R,   (),  I),    # 0012: device API reads; admin COLUMN_SELECT, no content
     "v1_command_resolutions":   ((),  R,   R),    # M3 0010: CLI(owner) writes; status read
 }
@@ -138,12 +140,14 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
         "v1_enrollment_codes": ("consumed_at", "device_id"),
         "v1_enrollment_attempts": ("attempts",),
         "v1_display_requests": ("status", "status_reason", "fetched_at", "updated_at"),
+        "v1_recording_requests": ("status", "status_reason", "run_id", "fetched_at", "updated_at"),
     },
     "mcp": {
         "v1_vehicles": LOCK_COLUMN,
         "v1_tasks": ("state",),                          # measurement.direct (M3.1)
         "v1_command_requests": ("status", "updated_at"),
         "v1_display_requests": ("status", "status_reason", "updated_at"),   # S12 supersede
+        "v1_recording_requests": ("status", "status_reason", "updated_at"),   # 0013 close expired
     },
     "admin": {
         "v1_vehicles": ("display_name",),        # rename; also enables SELECT ... FOR UPDATE

@@ -119,6 +119,7 @@ def test_new_device_from_pairing_to_observed_change(world):
         "P11": ("C", "defined", False), "P77": ("%", "unsupported", False)}
     assert codes(world.ask("P77")) == {"UNSUPPORTED_PARAMETER"}
 
+    dev.start()                                               # plans wait until ECU values arrive
     r = world.ask("P8", "P9")
     assert r["accepted"] and [w["parameter_id"] for w in r["warnings"]] == ["P9"]
     outcome = lambda: measurement.get_plan_status(  # noqa: E731
@@ -260,6 +261,7 @@ def test_malformed_snapshots_are_refused_whole(world, change):
 def test_unit_that_differs_from_the_snapshot_is_never_reported_as_observed(world):
     dev = world.pair()
     register(dev)
+    dev.start()
     r = world.ask("P8")
     dev.reconcile()
     plan = dev.claim()["command"]["measurement_plan"]

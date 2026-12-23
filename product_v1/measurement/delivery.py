@@ -18,6 +18,44 @@ import os
 
 ACTION = "apply_measurement_plan"
 ENV_FLAG = "ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY"
+# recording_start_v1 §3.2: a plan is handed out only while ECU values of the device's current
+# run keep arriving. A device that is not reading the ECU would refuse it and the plan be lost.
+CLAIM_ECU_SECONDS = 30
+STATUS_FRESH_SECONDS = 120
+# Bounds the search on a busy vehicle; ECU rows are always among the newest while it measures.
+RECENT_ROWS = 5000
+
+
+def ecu_received(db, vehicle_id, device_id, seconds, run_id=None) -> bool:
+    """Did an ECU observation of this device (and run) arrive within the last ``seconds``?"""
+    return db.execute("""
+        SELECT 1 FROM (
+          SELECT device_id,run_id,kind,sensor_kind,received_at FROM v1_records
+          WHERE vehicle_id=%s ORDER BY ingest_seq DESC LIMIT %s) r
+        WHERE r.device_id=%s AND (%s::uuid IS NULL OR r.run_id=%s)
+          AND r.kind='observation' AND COALESCE(r.sensor_kind,'ecu')='ecu'
+          AND r.received_at>now()-make_interval(secs=>%s) LIMIT 1
+    """, (vehicle_id, RECENT_ROWS, device_id, run_id, run_id, seconds)).fetchone() is not None
+
+
+def measuring_ecu(db, vehicle_id, device_id) -> bool:
+    """Is the device recording ECU values now, as far as the Server can tell?"""
+    row = db.execute("SELECT state->>'logger_state' AS s FROM v1_device_status WHERE device_id=%s",
+                     (device_id,)).fetchone()
+    if row and row["s"] in ("stopped", "not_started"):
+        return False
+    return ecu_received(db, vehicle_id, device_id, STATUS_FRESH_SECONDS)
+
+
+def ready_for_plan(db, command, run_id) -> bool:
+    """May this queued plan be handed out in ``run_id`` (the run of the matching reconcile)?"""
+    if run_id is None:
+        return False
+    plan = db.execute("SELECT plan_payload->'parameters' AS items FROM v1_plan_revisions "
+                      "WHERE plan_revision_id=%s", (command["plan_revision_id"],)).fetchone()
+    if all(p["sensor_kind"] != "ecu" for p in plan["items"]):
+        return True
+    return ecu_received(db, command["vehicle_id"], command["device_id"], CLAIM_ECU_SECONDS, run_id)
 
 
 def plan_delivery_enabled(db, device_id) -> bool:

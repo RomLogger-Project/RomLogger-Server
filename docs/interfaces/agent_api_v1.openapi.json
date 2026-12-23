@@ -533,6 +533,18 @@
               "unknown"
             ]
           },
+          "logger_state_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional: why no ECU values are recorded (stopped_by_user, waiting_for_ecu). See recording_start_v1.md section 4."
+          },
           "acquisition": {
             "$ref": "#/components/schemas/AcquisitionStatus"
           },

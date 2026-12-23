@@ -18,6 +18,7 @@ from psycopg import OperationalError
 
 from . import store, commands, enrollment, logger_definition
 from .display import delivery as display_delivery
+from .recording import delivery as recording_delivery
 from .request_encoding import GzipRequestMiddleware
 
 
@@ -204,6 +205,38 @@ class DisplayReportRequest(StrictModel):
         return self
 
 
+class RecordingClaimRequest(StrictModel):
+    protocol_version: Literal[1]
+    device_id: UUID
+    vehicle_id: UUID
+
+
+class RecordingReportRequest(StrictModel):
+    # Contract recording_start_v1 §2.3.
+    protocol_version: Literal[1]
+    device_id: UUID
+    vehicle_id: UUID
+    recording_request_id: UUID
+    report_id: UUID
+    state: Literal["waiting_ecu","started","rejected","failed","expired"]
+    result_reason: str | None = Field(default=None,pattern=r"^[a-z0-9_.:-]{1,128}$")
+    run_id: UUID | None = None
+    reported_at: datetime
+
+    @field_validator("reported_at")
+    @classmethod
+    def aware(cls, value):
+        return check_aware(value)
+
+    @model_validator(mode="after")
+    def complete(self):
+        if self.state == "started" and self.run_id is None:
+            raise ValueError("started must name the run")
+        if self.state in ("rejected","failed","expired") and self.result_reason is None:
+            raise ValueError("result_reason is required")
+        return self
+
+
 class ReconcileRequest(StrictModel):
     protocol_version: Literal[1]
     device_id: UUID
@@ -244,6 +277,8 @@ class DeviceStatus(StrictModel):
     reported_at: datetime
     agent_version: str = Field(min_length=1, max_length=128)
     logger_state: Literal["not_started", "starting", "logging", "stopped", "error", "unknown"]
+    # Why it is not recording ECU values: stopped_by_user, waiting_for_ecu (recording_start_v1 §4).
+    logger_state_reason: str | None = Field(default=None,pattern=r"^[a-z0-9_]{1,64}$")
     acquisition: Acquisition
     spool: Spool
     run_id: UUID | None = None
@@ -328,6 +363,7 @@ async def request_guard(request: Request, call_next):
         MAX_BATCH_BYTES if path == BATCH_PATH
         else 64 * 1024 if path == "/api/agent/v1/reconcile"
         else 16 * 1024 if path.startswith(("/api/agent/v1/commands/", "/api/agent/v1/display/",
+                                                "/api/agent/v1/recording/",
                                          "/api/agent/v1/logger-definition/"))
         else None
     )
@@ -502,6 +538,18 @@ def agent_claim(request: CommandClaimRequest, device=Depends(require_device)):
 def agent_report(command_id: UUID, request: CommandReportRequest,
                  device=Depends(require_device)):
     return commands.report(device,command_id,request.model_dump(mode="json",exclude_none=True))
+
+
+@app.post("/api/agent/v1/recording/claim")
+def agent_recording_claim(request: RecordingClaimRequest, device=Depends(require_device)):
+    return recording_delivery.claim(device,request.model_dump(mode="json"))
+
+
+@app.post("/api/agent/v1/recording/{recording_request_id}/reports")
+def agent_recording_report(recording_request_id: UUID, request: RecordingReportRequest,
+                           device=Depends(require_device)):
+    return recording_delivery.report(device,recording_request_id,
+                                     request.model_dump(mode="json",exclude_none=True))
 
 
 @app.post("/api/agent/v1/display/claim")

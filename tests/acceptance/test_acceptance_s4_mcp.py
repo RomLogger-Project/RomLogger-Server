@@ -162,6 +162,7 @@ def test_s4_final_end_to_end_through_mcp(stack, api, monkeypatch, caplog):
     with api(url) as client:
         dev = SyntheticAgent(client, a["device_id"], a["vehicle_id"], a["token"], seed=agent.seed)
         dev.profiles, dev._seq = dict(agent.profiles), agent._seq
+        assert dev.send(dev.ecu_records(1)).status_code == 200     # a plan waits for ECU values
         assert dev.reconcile().status_code == 200
         lease = dev.claim().json()
         assert lease["status"] == "leased" and lease["command"]["command_id"] == issued["command_id"]
@@ -200,6 +201,7 @@ def test_s4_final_end_to_end_through_mcp(stack, api, monkeypatch, caplog):
         dev.profiles, dev._seq = dict(agent.profiles), seq
         assert dev.report(issued["command_id"], "verified",
                           observed_profile_revision_id=dev.profiles["ecu"]).status_code == 200
+        assert dev.send(dev.ecu_records(1)).status_code == 200     # a plan waits for ECU values
         assert dev.reconcile("acceptance-rev-2").status_code == 200
         lease = dev.claim(revision="acceptance-rev-2").json()
         assert lease["command"]["command_id"] == r["command_id"], lease
@@ -231,6 +233,20 @@ def test_s4_final_end_to_end_through_mcp(stack, api, monkeypatch, caplog):
                 **base, "display_request_id": d["display_request_id"], "report_id": str(uuid4()), "state": state,
                 "reported_at": datetime.now(timezone.utc).isoformat(), **extra}).status_code == 200
             assert call("get_display_status", shown)["request"]["outcome"] == state
+
+    # 3d) recording start: MCP request -> device pull -> started with data, readable through MCP
+    r = call("start_recording", {"vehicle_id": V})
+    assert (r["accepted"], r["started"], r["state"]) == (True, False, "queued"), r
+    asked = {"vehicle_id": V, "recording_request_id": r["recording_request_id"]}
+    assert call("get_recording_status", asked)["request"]["outcome"] == "waiting_for_device"
+    with api(url) as client:
+        d = client.post("/api/agent/v1/recording/claim", headers=h, json=base).json()["recording"]
+        assert client.post(f"/api/agent/v1/recording/{d['recording_request_id']}/reports", headers=h, json={
+            **base, "recording_request_id": d["recording_request_id"], "report_id": str(uuid4()),
+            "state": "started", "run_id": dev.run_id,
+            "reported_at": datetime.now(timezone.utc).isoformat()}).status_code == 200
+    q = call("get_recording_status", asked)["request"]
+    assert (q["outcome"], q["data_received"]) == ("started", True)
 
     # 4) denials: other vehicle, unauthenticated, grant revocation (same token), disabled subject
     for tool, args in (("get_vehicle_status", {"vehicle_id": b["vehicle_id"], "parameter_ids": ["P8"]}),

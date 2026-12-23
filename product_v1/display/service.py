@@ -62,9 +62,10 @@ def _definition(preset) -> dict:
 
 def request_display_change(principal: Principal, vehicle_id, preset_id=None, widgets=None,
                            name=None, after_plan_revision_id=None, device_id=None,
-                           expires_in_seconds: int = DEFAULT_SECONDS) -> dict:
+                           expires_in_seconds: int | None = None) -> dict:
     """Queue ONE display for ONE permitted device. Name a built-in ``preset_id`` or
-    ``widgets``, not both. ``accepted`` means queued, never shown."""
+    ``widgets``, not both. ``accepted`` means queued, never shown. By default it is valid for an
+    hour, or as long as the linked plan may still wait for a recording."""
     vid = _require(principal, "planner", vehicle_id)
     if (preset_id is None) == (widgets is None):
         raise PlanError("invalid_argument", "Give either preset_id or widgets",
@@ -74,8 +75,8 @@ def request_display_change(principal: Principal, vehicle_id, preset_id=None, wid
     wanted = _uuid(device_id, "device_id") if device_id is not None else None
     after = (_uuid(after_plan_revision_id, "after_plan_revision_id")
              if after_plan_revision_id is not None else None)
-    if type(expires_in_seconds) is not int or not (
-            MIN_SECONDS <= expires_in_seconds <= MAX_SECONDS):
+    if expires_in_seconds is not None and (type(expires_in_seconds) is not int or not (
+            MIN_SECONDS <= expires_in_seconds <= MAX_SECONDS)):
         raise PlanError("invalid_argument", "expires_in_seconds out of range",
                         {"field": "expires_in_seconds", "min": MIN_SECONDS, "max": MAX_SECONDS})
     with _connect() as db:
@@ -108,12 +109,20 @@ def request_display_change(principal: Principal, vehicle_id, preset_id=None, wid
                                  FROM v1_command_requests c
                                  WHERE c.plan_revision_id=p.plan_revision_id AND c.device_id=%s
                                    AND c.action='apply_measurement_plan'
-                                 ORDER BY c.issued_at DESC, c.command_id LIMIT 1) AS status
+                                 ORDER BY c.issued_at DESC, c.command_id LIMIT 1) AS status,
+                       COALESCE((SELECT ceil(extract(epoch FROM max(c.expires_at)-now()))::int
+                                 FROM v1_command_requests c
+                                 WHERE c.plan_revision_id=p.plan_revision_id AND c.device_id=%s
+                                   AND c.action='apply_measurement_plan'), 0) AS remaining
                 FROM v1_plan_revisions p JOIN v1_tasks t ON t.task_id=p.task_id
                 WHERE p.plan_revision_id=%s AND t.vehicle_id=%s
-            """, (device, after, vid)).fetchone()
+            """, (device, device, after, vid)).fetchone()
             if row is None or plan_problem(row["status"], row["state"]):
                 return _refused("linked_plan_not_available")
+            if expires_in_seconds is None:
+                expires_in_seconds = min(MAX_SECONDS, max(DEFAULT_SECONDS, row["remaining"]))
+        if expires_in_seconds is None:
+            expires_in_seconds = DEFAULT_SECONDS
         current = db.execute(SELECT_SQL + " WHERE r.device_id=%s AND r.status=ANY(%s)",
                              (device, list(OPEN))).fetchone()
         if current:

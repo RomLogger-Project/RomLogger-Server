@@ -16,6 +16,8 @@ ACTION = "apply_measurement_plan"
 APPROVED_ACTIONS = [ACTION, "suspend_ai_changes", "restore_basic_logging"]
 OPEN_STATUSES = ["queued", "leased", "received", "applying", "applied_unverified", "unknown"]
 COMMAND_MAX_SECONDS = 3600
+# A direct change may wait for the next recording (recording_start_v1 §3).
+WAITING_SECONDS = 86400
 
 
 def pending_safety_commands(db, vid) -> list[dict]:

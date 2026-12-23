@@ -8,7 +8,6 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from ... import display
-from ...display.service import DEFAULT_SECONDS
 from ...measurement.errors import PlanError
 from ...principal import Principal
 from ..auth import require_owner
@@ -46,7 +45,7 @@ async def request_change(request: Request, p: Principal = Depends(require_owner)
         r = await run_in_threadpool(
             display.request_display_change, p, b.get("vehicle_id"), b.get("preset_id"),
             b.get("widgets"), b.get("name"), b.get("after_plan_revision_id"), b.get("device_id"),
-            b.get("expires_in_seconds", DEFAULT_SECONDS))
+            b.get("expires_in_seconds"))
     except PlanError as exc:
         await run_in_threadpool(_audit, p, "display.apply", None, "denied:" + exc.code, TARGET)
         return _error(exc)

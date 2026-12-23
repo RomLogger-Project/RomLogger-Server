@@ -39,6 +39,7 @@ class MockDevice:
         self.h = {"Authorization": "Bearer " + token}
         self.rev = 0
         self.current_plan = None
+        self.run = None
 
     def body(self, **kw):
         return {"protocol_version": 1, "device_id": self.device, "vehicle_id": self.vehicle, **kw}
@@ -53,8 +54,14 @@ class MockDevice:
         assert r.status_code == 201, r.text
         return sid
 
+    def start(self):
+        """Record ECU values: a plan is only handed out while they arrive."""
+        self.run = str(uuid4())
+        self.send(self.profile(["P8"]), ["P8"], run=self.run)
+
     def reconcile(self, **kw):
         self.rev += 1
+        kw = {"current_run_id": self.run, **kw} if self.run else kw
         r = self.c.post(f"{URL}/reconcile", headers=self.h, json=self.body(
             reported_at=datetime.now(UTC).isoformat(),
             client_state_revision=f"mock-{self.rev}", **kw))
@@ -95,13 +102,13 @@ class MockDevice:
         assert r.status_code == 201, r.text
         return pid
 
-    def send(self, profile_id, param_ids, captured_at=None):
+    def send(self, profile_id, param_ids, captured_at=None, run=None):
         rec = {"kind": "observation", "record_id": str(uuid4()), "segment_id": str(uuid4()),
                "sequence": 0, "captured_at": (captured_at or datetime.now(UTC)).isoformat(),
                "source_kind": "synthetic", "profile_revision_id": profile_id,
                "values": [{"parameter_id": p, "value": 1.0} for p in param_ids]}
         r = self.c.post(f"{URL}/telemetry/batches", headers=self.h, json=self.body(
-            batch_id=str(uuid4()), run_id=str(uuid4()), records=[rec]))
+            batch_id=str(uuid4()), run_id=run or str(uuid4()), records=[rec]))
         assert r.status_code == 200, r.text
 
 
@@ -110,7 +117,9 @@ def make_device(client, vehicle):
     with store.connect() as db:
         db.execute("INSERT INTO v1_devices(device_id,vehicle_id,token_sha256) VALUES (%s,%s,%s)",
                    (device, vehicle, hashlib.sha256(token.encode()).hexdigest()))
-    return MockDevice(client, vehicle, device, token)
+    dev = MockDevice(client, vehicle, device, token)
+    dev.start()
+    return dev
 
 
 @pytest.fixture

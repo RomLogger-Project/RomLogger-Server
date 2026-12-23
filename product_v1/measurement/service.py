@@ -16,6 +16,7 @@ from psycopg.types.json import Jsonb
 
 from .. import sensors, store
 from ..principal import Principal
+from .delivery import measuring_ecu
 from .errors import PlanError
 
 PAYLOAD_SCHEMA = "romlogger.measurement_plan.v1"
@@ -472,7 +473,7 @@ def approval_basis(approved) -> str | None:
     return "direct_request" if approved["decided_by"].startswith(DIRECT_ACTOR) else "manual"
 
 
-def outcome(commands) -> str | None:
+def outcome(commands, measuring=True) -> str | None:
     """One-word result of the newest delivery. ``state`` only says whether the plan may
     still be delivered (it becomes ``expired`` even after a successful application)."""
     if not commands:
@@ -483,6 +484,8 @@ def outcome(commands) -> str | None:
         if q["state"] == "observed":
             return "observed_synthetic" if q.get("synthetic") else "observed"
         return "applied_not_observed"
+    if last["status"] == "queued" and not measuring:
+        return "waiting_for_recording"
     return {"queued": "waiting_for_device", "leased": "fetched_by_device",
             "received": "applying"}.get(last["status"], last["status"])
 
@@ -515,6 +518,8 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
               AND action='apply_measurement_plan'
             ORDER BY issued_at, command_id
         """, (pid,)).fetchall()
+        measuring = not cmds or cmds[-1]["status"] != "queued" or measuring_ecu(
+            db, vid, cmds[-1]["device_id"])
         commands = []
         for c in cmds:
             extra = {}
@@ -551,7 +556,7 @@ def get_plan_status(principal: Principal, vehicle_id, plan_revision_id) -> dict:
             "expires_at": (approved["expires_at"].isoformat() if approved else None),
             "basis": approval_basis(approved),
         },
-        "outcome": outcome(commands),
+        "outcome": outcome(commands, measuring),
         "parameters": row["plan_payload"]["parameters"],
         "commands": commands,
     }

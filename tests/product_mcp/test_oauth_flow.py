@@ -17,7 +17,8 @@ V1 = "00000000-0000-4000-8000-0000000000a1"
 V2 = "00000000-0000-4000-8000-0000000000a2"
 READ_TOOLS = {"get_my_access", "list_vehicles", "get_vehicle_status", "list_parameters",
               "list_measurement_runs", "query_telemetry", "get_telemetry_stats",
-              "list_plannable_parameters", "get_plan_status", "get_display_status"}
+              "list_plannable_parameters", "get_plan_status", "get_display_status",
+              "get_recording_status"}
 
 
 def grants(idp):
@@ -70,7 +71,8 @@ def test_tools_list_and_read_tools(srv, alice):
     r = rpc(srv, at, INIT)
     assert r.status_code == 200 and r.json()["result"]["serverInfo"]["name"] == "romlogger-product"
     tools = {t["name"]: t for t in rpc(srv, at, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]}
-    assert set(tools) == READ_TOOLS | {"submit_plan_draft", "apply_measurement_plan", "apply_display_preset"}
+    assert set(tools) == READ_TOOLS | {"submit_plan_draft", "apply_measurement_plan", "apply_display_preset",
+                                       "start_recording"}
     for name in ("apply_measurement_plan", "apply_display_preset"):      # declared as changes
         a = tools[name]["annotations"]
         assert a["readOnlyHint"] is False and a["destructiveHint"] is True
@@ -135,6 +137,10 @@ def test_vehicle_scope_and_roles(srv, idp, alice):
     assert r["tool_error"]["code"] == "forbidden"
     r = tool_result(call(srv, bob, "apply_display_preset", {"vehicle_id": V2, "preset_id": "engine"}))
     assert r["tool_error"]["code"] == "forbidden"
+    r = tool_result(call(srv, bob, "start_recording", {"vehicle_id": V2}))
+    assert r["tool_error"]["code"] == "forbidden"
+    assert tool_result(call(srv, bob, "get_recording_status", {"vehicle_id": V2})) == {
+        "request": None, "device": None}
     for tok in (mallory, stranger, admin):  # no grants / unknown subject / CLI-only roles -> fail closed
         assert tool_result(call(srv, tok, "list_vehicles"))["tool_error"]["code"] == "forbidden"
         assert tool_result(call(srv, tok, "get_my_access"))["granted"] is False
@@ -190,7 +196,8 @@ def test_tool_scope_without_plan_scope(srv):
     at = flow["token"]["access_token"]
     assert tool_result(call(srv, at, "list_vehicles"))["vehicles"]
     names = {t["name"] for t in rpc(srv, at, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]}
-    assert not {"submit_plan_draft", "apply_measurement_plan", "apply_display_preset"} & names and "list_vehicles" in names
+    assert not {"submit_plan_draft", "apply_measurement_plan", "apply_display_preset",
+                "start_recording"} & names and "list_vehicles" in names
     r = tool_result(call(srv, at, "submit_plan_draft", {
         "vehicle_id": V1, "purpose": "x", "parameters": [{"parameter_id": "P8"}]}))
     assert "Unknown tool" in r["tool_error"]["message"]

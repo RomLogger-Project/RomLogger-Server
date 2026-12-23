@@ -184,6 +184,8 @@ def run(a) -> int:
             st, iss = web.req("POST", f"/api/admin/plans/{pid}/issue", {"device_id": dev["device_id"]})
             check("issue to simulated device -> queued (not delivered)", st in (200, 201)
                   and iss.get("status") == "queued", f"http={st}")
+            check("agent records ECU values before the claim",
+                  agent.send(agent.ecu_records(1)).status_code == 200)
             rec = agent.reconcile()
             check("agent reconcile before claim", rec.status_code == 200, f"http={rec.status_code}")
             got = agent.claim().json() or {}

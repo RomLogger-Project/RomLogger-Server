@@ -181,6 +181,7 @@ def test_approval_cli_delivery_and_ack(populated, api, monkeypatch):
         dev.profiles, dev._seq = dict(agent.profiles), agent._seq
         other = SyntheticAgent(client, b["device_id"], b["vehicle_id"], b["token"])
         # Gates: global claim switch and simulated-delivery switch are both required.
+        assert dev.send(dev.ecu_records(1)).status_code == 200     # a plan waits for ECU values
         assert dev.reconcile().status_code == 200
         assert dev.claim().json()["status"] == "none"
         monkeypatch.setenv("ROMLOGGER_ENABLE_COMMAND_CLAIM", "true")
