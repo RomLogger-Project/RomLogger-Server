@@ -14,7 +14,15 @@
 - migration なし。JSON の形・エラーコードは不変
 - Android rc.3 以前は、20項目を超える計画と自分の容量計算を超える計画を断り、いまの計測を続ける
 
-## [wire v1 1.4.0] 計測データの gzip 受信（#148、2026-12-23、Draft PR／未マージ）
+## [運用] バックアップに容量の上限と空き容量の確認を追加（2026-12-23、Draft PR／未マージ）
+
+### Added
+- `scripts/ops/romlogger_backup.sh`：空きが `MIN_FREE_GB`（既定 5）を下回る見込みのとき、または2世代で `MAX_TOTAL_GB`（既定 10）を超えるときは、新しいバックアップを取らずに `ALERT:` と exit 3 で知らせる。成功後は合計が上限に収まるまで古い世代を削除する（新しい2世代は残す）。設定の推奨値は [production_readiness §7.1](../docs/ops/production_readiness.md)
+
+### Compatibility
+- migration・API・イメージの変更なし。既存の呼び出し方はそのまま使える
+
+## [wire v1 1.4.0] 計測データの gzip 受信（#148、2026-12-23、PR #170 で main に統合 `0b11551`）
 
 ### Added
 - `POST /telemetry/batches` が gzip の要求本文を任意で受け付ける。対応は応答ヘッダー `Accept-Encoding: gzip` で知らせる。契約は [server_agent_wire_v1 §4.6](../docs/interfaces/server_agent_wire_v1.md)。展開後 512 KiB で打ち切り、破損は 400 `INVALID_CONTENT_ENCODING`、gzip 以外は 415 `UNSUPPORTED_CONTENT_ENCODING`
@@ -23,7 +31,7 @@
 - 圧縮しない要求は不変で、期限なしに受け付ける。migration・環境変数・依存の追加なし
 - 以前は無視していた gzip・identity 以外の `Content-Encoding` は 415 になる（対象はこの URL だけ）
 
-## [計測計画] 周期の省略を最大の速さとして端末へ届ける（2026-12-23、Draft PR／未マージ）
+## [計測計画] 周期の省略を最大の速さとして端末へ届ける（2026-12-23、PR #167 で main に統合 `37c44d1`）
 
 ### Changed
 - 直接の計測変更で ECU の `rate_hz` をすべて省略すると、Server は 5 Hz を補わず `null` のまま送る。端末は読める最大の速さで読む。一部だけ指定した要求と、指定した周期の検査は不変。契約は [measurement_plan_v1 §0](../docs/interfaces/measurement_plan_v1.md)
@@ -32,7 +40,7 @@
 - migration なし。API・JSON の形・`schema`・エラーコードは不変
 - Android rc.4 より古い版は `null` を 5 Hz と読む。5 Hz に収まらない多項目の計画は、端末が失敗を報告して計測を続ける（以前は Server が周期を下げていた）
 
-## [表示契約 1.1] 停車を待たずに表示を反映（#76 / #94、2026-12-23、Draft PR／未マージ）
+## [表示契約 1.1] 停車を待たずに表示を反映（#76 / #94、2026-12-23、PR #166 で main に統合 `c0a7a4d`）
 
 ### Changed
 - 端末は走行中でも表示をそのまま切り替える。契約 [display_delivery_v1](../docs/interfaces/display_delivery_v1.md) を 1.1 に改め、MCP の説明・応答文、Web の説明を合わせた。実際の動作は、対応する Android 版から変わる
@@ -40,7 +48,7 @@
 ### Compatibility
 - migration なし。API・JSON・状態・エラーコードは不変。古い版の端末が送る `held` は引き続き受け付ける
 
-## [定義XML] ロガー定義XMLの登録と端末への配送（2026-12-22、Draft PR #164／未マージ）
+## [定義XML] ロガー定義XMLの登録と端末への配送（2026-12-22、PR #164 で main に統合 `1211945`）
 
 ### Added
 - 所有者が車両ごとに RomRaider のロガー定義XMLを登録し、ペアリング済みの端末が取得する。契約は [logger_definition_delivery_v1](../docs/interfaces/logger_definition_delivery_v1.md)。端末 API `logger-definition/check`・`logger-definition/{sha256}/content`、管理 API `/admin/v1/vehicles/{id}/logger-definition`、CLI `python -m product_v1.logger_definition`、Web「車両・端末」の登録欄
@@ -50,7 +58,7 @@
 - 既存の端末 API・計測・表示の配送は不変。旧端末は新しい API を呼ばないので影響を受けない
 - 新しい環境変数はない。`store.SCHEMA_VERSION` は 0012。DB と全イメージを同じ更新窓で入れ替え、`db_roles apply` を実行する
 
-## [Unreleased] テレメトリ受信の高速化（2026-12-22、Draft PR／未マージ）
+## [Unreleased] テレメトリ受信の高速化（2026-12-22、PR #165 で main に統合 `6752bc3`）
 
 ### Changed
 - `ingest_batch` の DB 往復を、1件ごとからバッチごとにまとめた。実車確認で、128件の応答に中央値約2秒かかり、端末の未送信（最大174秒の遅れ）が減らなかったため
@@ -59,7 +67,7 @@
 ### Compatibility
 - migration なし、API・エラーコード・検査の順序・`ingest_seq` の並びは不変。バッチ全体の原子性と車両単位の直列化もそのまま
 
-## [S13-F] 結果報告・復旧の整合（#144 / #145 / #150 / #151 / #154、2026-12-22、Draft PR／未マージ）
+## [S13-F] 結果報告・復旧の整合（#144 / #145 / #150 / #151 / #154、2026-12-22、PR #159 で main に統合 `624a7b1`）
 
 ### Fixed
 - `reconcile` でも期限切れのリースを `unknown` にする。`aligned` の後にだけ claim する端末（Android）では、取得の応答を失うと `leased` のまま残り、`resolve-unknown` も拒否していた
@@ -71,7 +79,7 @@
 ### Compatibility
 - migration なし（0010 のまま）。wire v1 の JSON・エラーコード・状態は不変
 
-## [S11-B] 能力情報の選択を端末ごとに（#71 / #154、2026-12-22、Draft PR／未マージ）
+## [S11-B] 能力情報の選択を端末ごとに（#71 / #154、2026-12-22、PR #158 で main に統合 `07e4ffc`）
 
 ### Fixed
 - 計測変更の検証と一覧が、車両内の別の端末や失効した端末の能力情報を使うことがあった。適用する端末自身の一覧だけを使う
@@ -83,7 +91,7 @@
 ### Compatibility
 - migration なし（0010 のまま）。API・JSON・エラーコードは不変。OpenAPI に既存の長さ・件数の上限を明記。契約は [capability_snapshot_v1](../docs/interfaces/capability_snapshot_v1.md)
 
-## [S12-C] 表示設定の配送（#76 / #94、2026-12-22、Draft PR／未マージ）
+## [S12-C] 表示設定の配送（#76 / #94、2026-12-22、PR #157 で main に統合 `1f9fb5e`）
 
 ### Added
 - 車載端末の表示を変える要求・配送・結果報告。契約は [display_delivery_v1](../docs/interfaces/display_delivery_v1.md)。端末 API `display/claim`・`display/{id}/reports`、管理 API `/admin/v1/display/*`、MCP `apply_display_preset`・`get_display_status`、Web「車載表示」
@@ -94,7 +102,7 @@
 - 新しい環境変数はない。計測配送のスイッチと端末許可を表示にも使う
 - `store.SCHEMA_VERSION` は 0011。DB と全イメージを同じ更新窓で入れ替える
 
-## [M3] 承認済み読取計画の常設配送（#151 / #150、2026-12-22、Draft PR／未マージ）
+## [M3] 承認済み読取計画の常設配送（#151 / #150、2026-12-22、PR #152 で main に統合 `bfb6eae`）
 
 ### Added
 - 本番 Compose の `ROMLOGGER_PLAN_DELIVERY`（既定 `false`）。api-v1 の claim／計画配送の2フラグをまとめて切り替え、admin-api にも表示用に渡す

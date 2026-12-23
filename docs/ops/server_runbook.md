@@ -123,6 +123,8 @@ docker compose ... exec -T -e DATABASE_URL=postgresql://romlogger:<pw>@db:5432/r
 | 端末が `401` | トークン誤り・失効・ローテーション後の旧トークン | `python -m product_v1.credentials status --device-id ...` で状態確認。再発行は `rotate`（旧トークン即時無効） |
 | 端末が `403 DEVICE_SCOPE` | 端末に割当外の車両/端末IDを送っている | 端末設定の vehicle_id/device_id を確認。他車両へは書けない（仕様） |
 | 端末が `409 RECORD_ID_CONFLICT` | 同じ record ID で内容が異なる | Agent の spool 不整合の疑い。上書きはされない。Agent 側の調査 |
+| 端末が `400 INVALID_CONTENT_ENCODING`／`415` | gzip の本文が途中で壊れた、または gzip 以外の圧縮 | 保存されていない。端末は同じ記録を非圧縮で送り直す（[wire §4.6](../interfaces/server_agent_wire_v1.md)）。続くなら入口が本文を変えていないか確認 |
+| gzip 対応前の版へ Server を戻す | — | DB の変更はないので、この機能のための手順は不要。端末は応答ヘッダーがなくなったことを見て非圧縮へ戻る |
 | API が 5xx だが版は一致 | 表の欠落など schema 破損 | ACK は返らず保存もされない（fail closed、受入試験で確認）。バックアップから復元し、原因を調査 |
 
 ログ: API は秘密・位置の値をログに出さない設計（受入試験で合成座標・トークンがログに出ないことを確認）。障害報告にログを貼る場合も、トークン・`DATABASE_URL` のパスワード・座標が含まれていないか確認する。

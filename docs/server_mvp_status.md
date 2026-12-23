@@ -29,9 +29,9 @@ Server MVP のコードは完成候補で、合成データによる自動受入
 | 参照層（一覧、最新、時系列、短期統計、ページング、上限） | 済 | #88（`40058fd`） | PASS | ChatGPT 経由の取得は §4（D1、オーナー確認） | NOT RUN |
 | 計測計画（MCP で下書き、CLI で承認、模擬端末へ配送） | 済 | #88 | PASS（模擬端末のみ） | 配送は有効（2026-12-22、#151）。許可端末は0台 | 実端末・実車での適用は未確認 |
 | 計測変更の直接配送（MCP・Web から都度承認なし、技術検証あり） | 済（#154） | #155（`035fa7a`） | PASS（模擬端末のみ） | 反映済み（2026-12-22、`035fa7a`）。Claude の依頼から合成端末の適用・観測まで PASS。許可端末は0台 | 実端末・実車・音声アプリは未確認 |
-| 車載表示の変更（MCP・Web、計測成功への連動） | 済（S12-C、#94） | Draft PR #157 | PASS（模擬端末、Android 受信実装との合成結合） | 未反映（DB 0011 への更新が必要） | 実端末・実車・音声アプリは未確認 |
-| ロガー定義XMLの登録と端末への配布（Web・管理CLI、端末API） | 済（migration 0012） | Draft PR #164 | PASS（合成XML。Web→管理API→DB→端末APIの全バイト一致） | 未反映（DB 0012 への更新が必要） | Android 実機・実物のXMLは NOT RUN |
-| 計測データの gzip 受信（任意。非圧縮も継続） | 済（wire v1 §4.6、migration なし） | #148 の Draft PR | PASS（合成。リポジトリの nginx 設定経由も確認） | 未反映。Cloudflare 経由は未確認 | 端末側（Android #62、RomRaider_agent #122）との結合は NOT RUN |
+| 車載表示の変更（MCP・Web、計測成功への連動） | 済（S12-C、#94） | #157（`1f9fb5e`）、契約 1.1 は #166（`c0a7a4d`） | PASS（模擬端末、Android 受信実装との合成結合） | #157 は反映済み（2026-12-23、`1211945`）。契約 1.1（#166）は未反映 | 実端末・実車・音声アプリは未確認 |
+| ロガー定義XMLの登録と端末への配布（Web・管理CLI、端末API） | 済（migration 0012） | #164（`1211945`） | PASS（合成XML。Web→管理API→DB→端末APIの全バイト一致） | 反映済み（2026-12-23、`1211945`、DB 0012） | Android 実機・実物のXMLは NOT RUN |
+| 計測データの gzip 受信（任意。非圧縮も継続） | 済（wire v1 §4.6、migration なし） | #170（`0b11551`） | PASS（合成。リポジトリの nginx 設定経由も確認） | 未反映。Cloudflare 経由は未確認 | 端末側（Android #62、RomRaider_agent #122）との結合は NOT RUN |
 | 認証付き MCP（Entra OAuth プロキシ、reader／planner、車両スコープ） | 済 | #80、#88、#115、#117 | PASS（模擬 OIDC） | §4 参照 | — |
 | 端末ペアリング登録（8桁・単回・短期コード） | 済 | #103（`a1733b2`） | PASS | VPS 上の使い捨て環境で入口経由の交換 PASS（`a1733b2`）。本番スタックは秘密未設定＝無効 | Android 実機結合は NOT RUN（#101） |
 | 本番 Compose、DB ロール分離、暗号化バックアップ、監視スクリプト | 済 | #106（`3442dc2`） | CI PASS | 起動・`db_roles check`・`migrate check` PASS。日次バックアップ・監視タイマーの稼働は未確認 | — |
@@ -96,6 +96,7 @@ S6 最終化時点（2026-12-20）の #118 の HEAD は `b5f1255` で、未マ�
 | #94 | 表示プリセットの配信契約 | Android ダッシュボード（#76）着手時 |
 | #95 | 帰宅後解析の補助（区間、時間ビン集計、分位点） | 実データ蓄積後 |
 | #108（P3） | `test_oauth_flow` がトークン寿命4秒に依存 | 遅い環境で CI を回すとき |
+| #148 の残り | 端末側の gzip 送信（Android #62、RomRaider_agent #122）との Lab 結合、Cloudflare 経由での圧縮本文と応答ヘッダーの通過確認（[手順](../deploy/ingress/README.md)） | 端末側の実装後、本番反映時 |
 | #6 の P2 残件 | `/health` が DB 到達を見ない、アプリ内 429・メトリクス未実装など（[受入表 §4](ops/acceptance_s4.md)） | 運用監視を強化するとき |
 | 文書と設定例の差（P2、非ブロッカー） | `.env.production.example` に `MCP_ALLOWED_REDIRECTS` の行がない（Claude を使う場合は設定が必要。[接続手順 F](ops/product_mcp_entra_chatgpt_setup.md)） | [#122](https://github.com/zawa356/RomRaiderServer/issues/122) に切り出し済み。S6 では機械可読な設定を変更しない |
 
