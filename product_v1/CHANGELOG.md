@@ -14,7 +14,15 @@
 - migration なし。JSON の形・エラーコードは不変
 - Android rc.3 以前は、20項目を超える計画と自分の容量計算を超える計画を断り、いまの計測を続ける
 
-## [運用] バックアップに容量の上限と空き容量の確認を追加（2026-12-23、Draft PR／未マージ）
+## [wire v1 1.4.1] gzip の通知を止める設定（#148、2026-12-23、PR #172）
+
+### Added
+- `ROMLOGGER_ANNOUNCE_GZIP`（既定は通知あり）。`false` で応答ヘッダーを付けなくなり、版を戻さずに全端末を非圧縮へ戻せる。gzip の受信は続ける
+
+### Compatibility
+- 設定しなければ動作は 1.4.0 と同じ。migration なし
+
+## [運用] バックアップに容量の上限と空き容量の確認を追加（2026-12-23、PR #169 で main に統合 `5926d3d`）
 
 ### Added
 - `scripts/ops/romlogger_backup.sh`：空きが `MIN_FREE_GB`（既定 5）を下回る見込みのとき、または2世代で `MAX_TOTAL_GB`（既定 10）を超えるときは、新しいバックアップを取らずに `ALERT:` と exit 3 で知らせる。成功後は合計が上限に収まるまで古い世代を削除する（新しい2世代は残す）。設定の推奨値は [production_readiness §7.1](../docs/ops/production_readiness.md)

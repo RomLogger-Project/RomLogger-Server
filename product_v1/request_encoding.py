@@ -5,10 +5,17 @@ application sees it, so validation, authorization, hashing and ACKs work on the 
 as for an uncompressed request. Runs before authentication: both the encoded and the
 decoded size are bounded, and decoding stops as soon as the limit is passed.
 """
+import os
 import zlib
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
+
+
+def announced() -> bool:
+    """Unset, empty or "true". Any other value stops the announcement, not the decoding:
+    clients then go back to plain JSON, and gzip requests already on the way still succeed."""
+    return os.environ.get("ROMLOGGER_ANNOUNCE_GZIP", "").strip().lower() in ("", "true")
 
 
 class BadGzip(Exception):
@@ -61,7 +68,7 @@ class GzipRequestMiddleware:
 
         async def announce(message):
             # RFC 9110 §12.5.3: request codings this resource accepts.
-            if message["type"] == "http.response.start":
+            if message["type"] == "http.response.start" and announced():
                 MutableHeaders(scope=message)["Accept-Encoding"] = "gzip"
             await send(message)
 

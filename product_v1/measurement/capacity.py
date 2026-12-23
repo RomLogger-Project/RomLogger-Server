@@ -15,7 +15,8 @@ unverified items this check can be the stricter one.
 
 The owner's ECU answered requests of up to 43 addresses and none of 44 (2026-12-23), so the app
 puts at most 40 in one request and splits the rest; every further request costs another 35.1 ms.
-40 is the app's plan for rc.4, to be confirmed; the speed of split reads is not measured yet.
+The speed of split reads is not measured yet. Items of the transmission need a request of their
+own, which only the device knows; it refuses a rate it cannot keep.
 """
 from math import ceil, floor
 
