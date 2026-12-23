@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "RomLogger Server–Agent API",
-    "version": "1.3.0-draft",
-    "description": "Product v1 API design contract. Documentation only (not proof of implementation/test). Event/gap may predate a segment and omit its ID; observation MUST specify one. See docs/interfaces/server_agent_wire_v1.md for semantics. 1.1.0 (#68): additive optional ProfileRevisionRequest.sensor_kind and observation source_kind device_sensor for GNSS/IMU; v1 legacy requests are unchanged. 1.2.0 (#71): additive optional CommandLease.measurement_plan, present only when action=apply_measurement_plan; Server delivers that action only to simulated mock devices behind a disabled-by-default flag. Applied reports for that action must name a registered observed_profile_revision_id. 1.3.0 (M3 #146/#145): additive optional CommandClaimRequest.applied_plan_revision_id (absent = legacy duplicate check against current_plan_revision_id; null = no measurement plan applied; used only to suppress re-delivery of the same apply, never as evidence) and optional CommandReportRequest.observed_profile_revision_ids (1-3 registered revisions of this device and vehicle, at most one per sensor_kind; 422 OBSERVED_PROFILE_SENSOR_DUPLICATE / OBSERVED_PROFILE_MISMATCH / UNKNOWN_PROFILE_REVISION) so an ECU+GNSS/IMU plan can be checked against several profiles. Servers before 1.3.0 reject these keys (unknown key), so clients send them only to 1.3.0 Servers."
+    "version": "1.4.0-draft",
+    "description": "Product v1 API design contract. Documentation only (not proof of implementation/test). Event/gap may predate a segment and omit its ID; observation MUST specify one. See docs/interfaces/server_agent_wire_v1.md for semantics. 1.1.0 (#68): additive optional ProfileRevisionRequest.sensor_kind and observation source_kind device_sensor for GNSS/IMU; v1 legacy requests are unchanged. 1.2.0 (#71): additive optional CommandLease.measurement_plan, present only when action=apply_measurement_plan; Server delivers that action only to simulated mock devices behind a disabled-by-default flag. Applied reports for that action must name a registered observed_profile_revision_id. 1.3.0 (M3 #146/#145): additive optional CommandClaimRequest.applied_plan_revision_id (absent = legacy duplicate check against current_plan_revision_id; null = no measurement plan applied; used only to suppress re-delivery of the same apply, never as evidence) and optional CommandReportRequest.observed_profile_revision_ids (1-3 registered revisions of this device and vehicle, at most one per sensor_kind; 422 OBSERVED_PROFILE_SENSOR_DUPLICATE / OBSERVED_PROFILE_MISMATCH / UNKNOWN_PROFILE_REVISION) so an ECU+GNSS/IMU plan can be checked against several profiles. Servers before 1.3.0 reject these keys (unknown key), so clients send them only to 1.3.0 Servers. 1.4.0 (#148): telemetry/batches optionally accepts a gzip request body (Content-Encoding: gzip). Clients compress only after a response from that path carried Accept-Encoding: gzip; uncompressed requests are unchanged. 512 KiB limits the decoded and the encoded body. See wire v1 §4.6."
   },
   "servers": [
     {
@@ -1282,14 +1282,32 @@
                   "$ref": "#/components/schemas/TelemetryBatchResponse"
                 }
               }
+            },
+            "headers": {
+              "Accept-Encoding": {
+                "description": "gzip: this Server accepts gzip request bodies on this path",
+                "schema": {
+                  "type": "string",
+                  "const": "gzip"
+                }
+              }
             }
           },
           "400": {
-            "description": "Malformed request",
+            "description": "Malformed request, or INVALID_CONTENT_ENCODING: the gzip body is damaged",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Accept-Encoding": {
+                "description": "gzip: this Server accepts gzip request bodies on this path",
+                "schema": {
+                  "type": "string",
+                  "const": "gzip"
                 }
               }
             }
@@ -1302,6 +1320,15 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "Accept-Encoding": {
+                "description": "gzip: this Server accepts gzip request bodies on this path",
+                "schema": {
+                  "type": "string",
+                  "const": "gzip"
+                }
+              }
             }
           },
           "403": {
@@ -1310,6 +1337,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Accept-Encoding": {
+                "description": "gzip: this Server accepts gzip request bodies on this path",
+                "schema": {
+                  "type": "string",
+                  "const": "gzip"
                 }
               }
             }
@@ -1322,14 +1358,51 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "Accept-Encoding": {
+                "description": "gzip: this Server accepts gzip request bodies on this path",
+                "schema": {
+                  "type": "string",
+                  "const": "gzip"
+                }
+              }
             }
           },
           "413": {
-            "description": "Payload too large",
+            "description": "Payload too large (decoded or encoded body over 512 KiB)",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Accept-Encoding": {
+                "description": "gzip: this Server accepts gzip request bodies on this path",
+                "schema": {
+                  "type": "string",
+                  "const": "gzip"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "UNSUPPORTED_CONTENT_ENCODING: only gzip is supported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Accept-Encoding": {
+                "description": "gzip: this Server accepts gzip request bodies on this path",
+                "schema": {
+                  "type": "string",
+                  "const": "gzip"
                 }
               }
             }
@@ -1342,6 +1415,15 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "Accept-Encoding": {
+                "description": "gzip: this Server accepts gzip request bodies on this path",
+                "schema": {
+                  "type": "string",
+                  "const": "gzip"
+                }
+              }
             }
           },
           "426": {
@@ -1350,6 +1432,15 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Accept-Encoding": {
+                "description": "gzip: this Server accepts gzip request bodies on this path",
+                "schema": {
+                  "type": "string",
+                  "const": "gzip"
                 }
               }
             }
@@ -1362,6 +1453,15 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "Accept-Encoding": {
+                "description": "gzip: this Server accepts gzip request bodies on this path",
+                "schema": {
+                  "type": "string",
+                  "const": "gzip"
+                }
+              }
             }
           },
           "503": {
@@ -1372,9 +1472,33 @@
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
+            },
+            "headers": {
+              "Accept-Encoding": {
+                "description": "gzip: this Server accepts gzip request bodies on this path",
+                "schema": {
+                  "type": "string",
+                  "const": "gzip"
+                }
+              }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "Content-Encoding",
+            "in": "header",
+            "required": false,
+            "description": "Omit for plain JSON. gzip only after the Server announced it (wire v1 §4.6).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "gzip",
+                "identity"
+              ]
+            }
+          }
+        ]
       }
     },
     "/api/agent/v1/status": {

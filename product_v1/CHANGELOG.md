@@ -14,6 +14,15 @@
 - migration なし。JSON の形・エラーコードは不変
 - Android rc.3 以前は、20項目を超える計画と自分の容量計算を超える計画を断り、いまの計測を続ける
 
+## [wire v1 1.4.0] 計測データの gzip 受信（#148、2026-12-23、Draft PR／未マージ）
+
+### Added
+- `POST /telemetry/batches` が gzip の要求本文を任意で受け付ける。対応は応答ヘッダー `Accept-Encoding: gzip` で知らせる。契約は [server_agent_wire_v1 §4.6](../docs/interfaces/server_agent_wire_v1.md)。展開後 512 KiB で打ち切り、破損は 400 `INVALID_CONTENT_ENCODING`、gzip 以外は 415 `UNSUPPORTED_CONTENT_ENCODING`
+
+### Compatibility
+- 圧縮しない要求は不変で、期限なしに受け付ける。migration・環境変数・依存の追加なし
+- 以前は無視していた gzip・identity 以外の `Content-Encoding` は 415 になる（対象はこの URL だけ）
+
 ## [計測計画] 周期の省略を最大の速さとして端末へ届ける（2026-12-23、Draft PR／未マージ）
 
 ### Changed
