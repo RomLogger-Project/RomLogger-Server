@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 版 | **1.1**（2026-12-23）。端末は停車を待たずに反映する。API・JSON・DB は 1.0（2026-12-22）と同じで、1.0 の端末もそのまま使える（§9）。以後の変更は後方互換の追加だけにし、互換性を壊す場合は `/display/v2` を設ける |
+| 版 | **1.2**（2026-12-23）。内蔵の表示に `monitor` を加えた。1.1 から端末は停車を待たずに反映する。API・JSON の形・DB は 1.0（2026-12-22）と同じで、1.0・1.1 の端末もそのまま使える（§9）。以後の変更は後方互換の追加だけにし、互換性を壊す場合は `/display/v2` を設ける |
 | 指示書 | [S11〜S13](https://github.com/zawa356/RomRaiderServer/blob/aa0cd3ef260b7145929dd0c8150e0fd7015aed94/docs/instructions/2026-12-22_S11-S13_ai_integration.md) C 節 |
 | 対象 | Server（`product_v1/display/`）と Android（`RemoteDisplayPresetReceiver`、`DisplayPresetValidator`） |
 | 表示 JSON | Android の既存形式 schemaVersion 1（`DisplayPreset.kt`、Android main `8d4a494`）を**そのまま**使う |
@@ -72,7 +72,7 @@
 
 | `source` | `presetId` / `version` | 端末の扱い |
 | --- | --- | --- |
-| `built_in` | `standard` / `engine` / `driving` / `logger`。内容は [`builtin_presets.json`](../../product_v1/display/builtin_presets.json)（Android `8d4a494` と同一） | 同じ ID の**端末内蔵の定義**を表示してよい。その場合は版が違っても拒否せず、実際の版を報告する |
+| `built_in` | `standard` / `engine` / `driving` / `logger` / `monitor`（1.2 で追加）。内容は [`builtin_presets.json`](../../product_v1/display/builtin_presets.json)（Android rc.4 `54aefbf` と同一） | 同じ ID の**端末内蔵の定義**を表示してよい。その場合は版が違っても拒否せず、実際の版を報告する |
 | `custom` | `presetId` は常に `custom`。`version` は車両ごとに Server が単調増加で付ける。直近と同じ内容なら同じ版を再利用する | 受信内容を検証し、適用済みの `custom` より古い版は `display_preset_version_not_newer` で拒否する。比較は同じ車両の中だけで行う |
 
 いま表示中の内容と同じ指示は、エラーにせず `applied`（`result_reason` は `already_active`）とする。
@@ -161,7 +161,7 @@ Server が閉じた理由：`expired`、`replaced_by_newer_request`、`cancelled
 | MCP | `apply_display_preset` | `get_display_status` |
 | 管理 API | `POST /admin/v1/display/requests`、`POST /admin/v1/display/requests/{id}/cancel` | `GET /admin/v1/display/requests?vehicle_id=`、`GET /admin/v1/display/requests/{id}` |
 
-指定は `preset_id`（内蔵4種）か `widgets`（項目指定、`name` 任意）の**どちらか一方**。`widgets` は `parameterId` だけでもよく、省略値は内蔵プリセットの定義から補う。補えない項目は `min` と `max` が要る。
+指定は `preset_id`（内蔵5種）か `widgets`（項目指定、`name` 任意）の**どちらか一方**。`widgets` は `parameterId` だけでもよく、省略値は内蔵プリセットの定義から補う。補えない項目は `min` と `max` が要る。
 
 受付は `accepted: true`・`applied: false`。同じ端末・内容・連動計画の未完了の指示があれば `already_requested` を返し、二重登録も期限延長もしない。受け付けられないときは `accepted: false` と `reason` を返し、**何も変更しない**。
 
@@ -179,11 +179,13 @@ Server が閉じた理由：`expired`、`replaced_by_newer_request`、`cancelled
 | --- | --- |
 | 1.0（2026-12-22） | 停車を確認できたときだけ反映し、走行中・停車不明は `held` |
 | 1.1（2026-12-23） | 停車を待たずに反映する。`held` を送らない |
+| 1.2（2026-12-23） | 1.1 と同じ。内蔵の表示に `monitor` がある（Android rc.4 以降） |
 
-変わるのは端末が反映する時機だけで、要求・応答・報告の形と保存先は同じ。そのため `/display/v2` は設けない。Server は端末の版を区別せず、更新の順序も問わない。
+変わるのは端末が反映する時機と内蔵の表示の種類だけで、要求・応答・報告の形と保存先は同じ。そのため `/display/v2` は設けない。Server は端末の版を区別せず、更新の順序も問わない。
 
 - **1.0 の端末と新しい Server**：これまでどおり `held` を受け付け、停車後の `applied` を記録する。409 `DISPLAY_NOT_OPEN` も残す。
 - **1.1 の端末と古い Server**：`held` を経ない `applied` は 1.0 でも正しい報告なので、そのまま動く。
-- 端末を 1.0 から 1.1 に更新したとき、保留中の指示が残っていれば、手順 4 の再確認をしてから反映する。
+- **`monitor` を持たない端末（rc.3 以前）に `monitor` を送った場合**：端末は `rejected`・`display_preset_invalid` を報告し、元の表示を続ける。Server は端末の版を知らないので、受付では止めない。
+- 端末を 1.0 から 1.1 以後に更新したとき、保留中の指示が残っていれば、手順 4 の再確認をしてから反映する。
 
 1.0 の停車条件は、#76（2026-12-19）の受入条件案と #94、S12 の指示書（「停車不明時は自動反映しない」）から入った。製品の要件定義は、停止時限定を最終仕様にしないとしている（[FR-SAFE-002](../system_requirements.md)、計測変更についての要件）。判断の記録は [ADR-035](../design_decisions.md)。
