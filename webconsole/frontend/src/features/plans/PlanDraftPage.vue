@@ -131,7 +131,7 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
             <span class="text-body-2" data-test="draft-count">選択 {{ picked.size }} 項目<span v-if="limits">（ECU 上限 {{ limits.per_sensor.ecu.max_parameters }}、全体 {{ limits.max_total_parameters }}）</span></span>
           </div>
           <div class="text-caption text-medium-emphasis mb-2">
-            能力スナップショット：{{ snapshotId ?? 'なし（ECU の読み取り確認がまだありません）' }}。「読み取り確認済み」以外の項目は、対応しているとは限りません。周期を空欄にすると既定値になります。
+            能力スナップショット：{{ snapshotId ?? 'なし（ECU の読み取り確認がまだありません）' }}。「読み取り確認済み」以外の項目は、対応しているとは限りません。ECU の周期をすべて空欄にすると、端末が読める最大の速さになります（古いアプリは 5 Hz）。1つでも指定すると、ECU の全項目がその周期になります。GPS・IMU の空欄は端末の既定値です。
           </div>
           <v-table density="compact" data-test="draft-catalog">
             <thead><tr><th></th><th>ID</th><th>名称</th><th>単位</th><th>種別</th><th>読み取り</th><th>周期 (Hz)</th></tr></thead>
@@ -146,7 +146,7 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
                 <td><v-chip size="x-small" label variant="tonal" :color="availabilityLabel(p.availability, p.verified).tone">{{ availabilityLabel(p.availability, p.verified).text }}</v-chip></td>
                 <td style="width: 140px">
                   <v-text-field v-if="picked.has(p.parameter_id)" :model-value="picked.get(p.parameter_id)" density="compact" hide-details
-                                type="number" min="0" :max="p.max_rate_hz" step="0.5" :placeholder="`既定（≤${p.max_rate_hz}）`"
+                                type="number" min="0" :max="p.max_rate_hz" step="0.5" :placeholder="`${p.sensor_kind === 'ecu' ? '最大' : '既定'}（≤${p.max_rate_hz}）`"
                                 :data-test="`draft-rate-${p.parameter_id}`" @update:model-value="(v: string) => picked.set(p.parameter_id, v)" />
                 </td>
               </tr>

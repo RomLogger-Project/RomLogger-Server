@@ -305,7 +305,9 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
             parameters: Annotated[list[PlanParameter], Field(
                 min_length=1, max_length=50,
                 description="the COMPLETE new set of items (it replaces the current one). Omit rate_hz unless "
-                            "the user asked for a rate; all items of one sensor kind share one rate")],
+                            "the user asked for a rate: ECU items are then read as fast as the device can "
+                            "(old app versions: 5 Hz). Fewer ECU items are read faster. All items of one "
+                            "sensor kind share one rate, so a rate on one ECU item applies to all of them")],
             device_id: Annotated[str | None, Field(description="only when several devices are permitted")] = None,
             expires_in_seconds: Annotated[int, Field(
                 ge=60, le=3600, description="how long the device may still fetch this change")] = 900,
@@ -314,8 +316,9 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
             then queues the change for the permitted device in this one call (no approval step).
             REPLACES the current set of measured items; recorded data is kept. Reading only: nothing is
             written to the ECU. Item ids come from list_plannable_parameters. accepted=true means waiting
-            for the device, not applied: follow it with get_plan_status. accepted=false means nothing was
-            changed; see reason, problems and suggestions."""
+            for the device, not applied: follow it with get_plan_status. rate_hz null in the answer means that
+            the device decides the rate; the rate really reached is known only from recorded data.
+            accepted=false means nothing was changed; see reason, problems and suggestions."""
             return await _call("apply_measurement_plan", "planner", plan.request_measurement_change, vehicle_id,
                                purpose=purpose, parameters=[p.model_dump() for p in parameters],
                                device_id=device_id, expires_in_seconds=expires_in_seconds)

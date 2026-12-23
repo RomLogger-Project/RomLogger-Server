@@ -2,6 +2,15 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [計測計画] 周期の省略を最大の速さとして端末へ届ける（2026-12-23、Draft PR／未マージ）
+
+### Changed
+- 直接の計測変更で ECU の `rate_hz` をすべて省略すると、Server は 5 Hz を補わず `null` のまま送る。端末は読める最大の速さで読む。一部だけ指定した要求と、指定した周期の検査は不変。契約は [measurement_plan_v1 §0](../docs/interfaces/measurement_plan_v1.md)
+
+### Compatibility
+- migration なし。API・JSON の形・`schema`・エラーコードは不変
+- Android rc.4 より古い版は `null` を 5 Hz と読む。5 Hz に収まらない多項目の計画は、端末が失敗を報告して計測を続ける（以前は Server が周期を下げていた）
+
 ## [表示契約 1.1] 停車を待たずに表示を反映（#76 / #94、2026-12-23、Draft PR／未マージ）
 
 ### Changed

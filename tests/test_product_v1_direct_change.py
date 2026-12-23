@@ -118,12 +118,35 @@ def test_unverified_items_are_accepted_with_a_warning(env):  # noqa: F811
     assert r["accepted"] and [w["parameter_id"] for w in r["warnings"]] == ["P9"]
 
 
-def test_omitted_ecu_rate_gets_one_that_fits(env):  # noqa: F811
+@pytest.mark.parametrize("count", [2, 20])
+def test_omitted_ecu_rate_reaches_the_device_as_null(env, count):  # noqa: F811
+    """No rate = the device reads as fast as it can. 20 items: no asked rate, so nothing to refuse."""
+    ids = [f"X{i}" for i in range(count)]
+    env["dev"].capabilities([(i, "verified_readable") for i in ids])
+    r = ask(env, ids, None)
+    assert r["accepted"] and [p["rate_hz"] for p in r["parameters"]] == [None] * count
+    assert ask(env, ids, None)["state"] == "already_requested"
+    env["dev"].reconcile()
+    sent = env["dev"].claim()["command"]["measurement_plan"]["parameters"]
+    assert [p["rate_hz"] for p in sent] == [None] * count
+
+
+def test_naming_a_rate_after_an_omitted_one_is_a_new_change(env):  # noqa: F811
+    free, named = ask(env, hz=None), ask(env, hz=5)
+    assert named["state"] == "queued" and named["replaced_plan_revision_id"] == free["plan_revision_id"]
+
+
+def test_omitted_ecu_rate_follows_a_named_one(env):  # noqa: F811
+    """One polling cycle has one rate, and a rate that somebody asked for must be kept."""
     env["dev"].capabilities([(f"X{i}", "verified_readable") for i in range(20)])
-    few = ask(env, ["X0", "X1"], None)
-    many = ask(env, [f"X{i}" for i in range(20)], None)
-    assert {p["rate_hz"] for p in few["parameters"]} == {5.0}
-    assert {p["rate_hz"] for p in many["parameters"]} == {capacity.recommended_max_hz(20)} == {3.6}
+    mixed = lambda hz: [{"parameter_id": "X0", "rate_hz": hz}] + [  # noqa: E731
+        {"parameter_id": f"X{i}", "rate_hz": None} for i in range(1, 20)]
+    r = ask(env, mixed(3) + [{"parameter_id": "gnss.speed", "rate_hz": None}])
+    assert {p["rate_hz"] for p in r["parameters"] if p["sensor_kind"] == "ecu"} == {3.0}
+    assert {p["rate_hz"] for p in r["parameters"] if p["sensor_kind"] == "gnss"} == {None}
+    refused = ask(env, mixed(10))
+    assert [p["code"] for p in refused["problems"]] == ["KLINE_CAPACITY"]
+    assert "omit rate_hz" in refused["suggestions"][0]
 
 
 def test_capacity_matches_the_android_estimate():
