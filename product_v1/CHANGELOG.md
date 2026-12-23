@@ -2,7 +2,7 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
-## [wire v1 1.4.1] gzip の通知を止める設定（#148、2026-12-23、PR #172）
+## [wire v1 1.4.1] gzip の通知を止める設定（#148、2026-12-23、PR #172 で main に統合 `38b9dcc`）
 
 ### Added
 - `ROMLOGGER_ANNOUNCE_GZIP`（既定は通知あり）。`false` で応答ヘッダーを付けなくなり、版を戻さずに全端末を非圧縮へ戻せる。gzip の受信は続ける
