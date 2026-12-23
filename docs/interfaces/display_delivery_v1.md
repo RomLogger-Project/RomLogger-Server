@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 版 | **1.0**（2026-12-22）。以後の変更は後方互換の追加だけにし、互換性を壊す場合は `/display/v2` を設ける |
+| 版 | **1.1**（2026-12-23）。端末は停車を待たずに反映する。API・JSON・DB は 1.0（2026-12-22）と同じで、1.0 の端末もそのまま使える（§9）。以後の変更は後方互換の追加だけにし、互換性を壊す場合は `/display/v2` を設ける |
 | 指示書 | [S11〜S13](https://github.com/zawa356/RomRaiderServer/blob/aa0cd3ef260b7145929dd0c8150e0fd7015aed94/docs/instructions/2026-12-22_S11-S13_ai_integration.md) C 節 |
 | 対象 | Server（`product_v1/display/`）と Android（`RemoteDisplayPresetReceiver`、`DisplayPresetValidator`） |
 | 表示 JSON | Android の既存形式 schemaVersion 1（`DisplayPreset.kt`、Android main `8d4a494`）を**そのまま**使う |
@@ -14,7 +14,7 @@
 
 表示は `commands/claim`・`commands/{id}/report`・`reconcile` を**使わない**。専用の2つの API を使い、保存先の表も別にする。
 
-- 計測の経路では、結果の出ていない指示が1件でもあると次を配送しない。停車待ちの表示をそこに載せると、計測の変更が止まるため分けた。
+- 計測の経路では、結果の出ていない指示が1件でもあると次を配送しない。結果待ちの表示をそこに載せると、計測の変更が止まるため分けた。
 - 旧端末は新しい API を呼ばないので、未知の指示を受け取らない。既存 API の形と応答は変わらない。
 - 表示の指示を `last_command_id` や `local_execution_records` に載せてはならない（reconcile が整合しなくなる）。
 
@@ -106,7 +106,7 @@ Server は配送前に次を検査し、不合格なら登録しない。端末�
 | Server の状態 | 意味 | 確定 |
 | --- | --- | --- |
 | `queued` | 端末の取得待ち。取得済みなら `fetched_at` あり。計測待ちは結果照会で `waiting_for_measurement` と示す | — |
-| `held` | 端末が受け取り、停車待ちで保留中 | — |
+| `held` | 1.0 の端末だけが報告する。端末が受け取り、停車待ちで保留中 | — |
 | `applied` / `rejected` / `failed` | 端末の報告による結果 | ○ |
 | `expired` / `superseded` / `cancelled` | Server が期限・置き換え・取消で閉じた。または端末が `expired` と報告した | △ |
 
@@ -117,11 +117,12 @@ Server は配送前に次を検査し、不合格なら登録しない。端末�
 1. **受信**：宛先、期限、`display_request_id` の重複を確認する。確定済みの ID は再適用せず、同じ報告を再送する。
 2. **許可と停止**：端末の遠隔変更の許可（既定 OFF、ON は永続）と、利用者の停止・`suspend_ai_changes` を確認する。許可が OFF なら取得自体を行わない。受信後に OFF や停止になったら `rejected`。
 3. **検証**：表示 JSON を検証する。不正なら `rejected`、旧表示を維持する。
-4. **停車判定**：停車を確認できたときだけ反映する。走行中（`vehicle_moving`）と**停車不明（`stop_state_unknown`）は `held`** とし、理由が変わらない限り1回だけ報告する。自動で反映しない。利用者が端末で明示的に反映を選んだ場合は反映してよいが、走行中に操作を求めない。
-5. **反映の直前**：期限・許可・停止・連動計画を再確認し、可能なら再度 claim する。`none` または別の ID が返ったら保留を破棄する。圏外なら、手元の期限内に限り反映してよい。期限切れは `expired`。
-6. **反映**：保存して表示を切り替え、`applied` を報告する。失敗したら旧表示に戻し `failed`。適用済みの表示は再起動後も維持する。保留中に再起動したら 1 からやり直す（同じ指示を再取得できる）。
+4. **反映の直前**：期限・許可・停止・連動計画を再確認する。期限切れは `expired`。受信後すぐに反映できなかった場合（再起動など）は、可能なら再度 claim し、`none` または別の ID が返ったら破棄する。圏外なら、手元の期限内に限り反映してよい。
+5. **反映**：保存して表示を切り替え、`applied` を報告する。失敗したら旧表示に戻し `failed`。適用済みの表示は再起動後も維持する。
 
-期限は 60〜86400 秒、既定 3600 秒。保留しても延長しない。
+**走行中・停車中・停車不明のどれでも反映する。** 車速は条件にせず、反映を遅らせない。音声の指示で、車を止めずに表示を変えるためのものだからである。その代わり、走行中に操作や確認を求めない。確認ダイアログや、触らないと消えない通知を出さず、1回で切り替える。
+
+期限は 60〜86400 秒、既定 3600 秒。延長しない。
 
 ## 6. `result_reason`
 
@@ -129,11 +130,11 @@ Server は配送前に次を検査し、不合格なら登録しない。端末�
 
 | state | reason |
 | --- | --- |
-| `held` | `vehicle_moving`、`stop_state_unknown` |
+| `held` | 1.0 の端末のみ：`vehicle_moving`、`stop_state_unknown` |
 | `applied` | （省略）、`already_active` |
 | `rejected` | `display_preset_invalid`、`display_preset_version_not_newer`、`unsupported_schema_version`、`wrong_target`、`linked_plan_not_applied`、`remote_changes_not_permitted`、`local_safety_gate:remote_changes_paused_by_user`、`local_safety_gate:ai_changes_suspended`、`rejected_by_user` |
 | `failed` | `display_apply_refused`、`display_save_failed` |
-| `expired` | `expired`、`expired_while_held` |
+| `expired` | `expired`、`expired_while_held`（1.0 の端末のみ） |
 
 Server が閉じた理由：`expired`、`replaced_by_newer_request`、`cancelled_by_requester`、`measurement_not_applied`、`measurement_replaced`。
 
@@ -147,7 +148,7 @@ Server が閉じた理由：`expired`、`replaced_by_newer_request`、`cancelled
 | Server のスイッチ | `ROMLOGGER_ENABLE_COMMAND_CLAIM` と `ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY`（本番は `ROMLOGGER_PLAN_DELIVERY`、既定 OFF） |
 | 端末ごとの許可 | `plan_delivery_mode='simulated'`（歴史的な名前。所有者が一度だけ設定） |
 | 停止 | 未完了の `suspend_ai_changes` があれば、登録も配送もしない |
-| 端末 | 端末側の許可・停止・停車判定が最後に決める |
+| 端末 | 端末側の許可・停止が最後に決める |
 
 指示ごとの承認や時間制限の許可は設けない。失効した端末は認証で拒否される。
 
@@ -171,3 +172,18 @@ Server が閉じた理由：`expired`、`replaced_by_newer_request`、`cancelled
 | `linked_plan_not_available` | 連動先の計画がこの端末に発行されていない、失敗済み、または現在の計画ではない |
 
 結果照会の `outcome`：`waiting_for_measurement`、`waiting_for_device`、`fetched_by_device`、`held`、`applied`、`rejected`、`failed`、`expired`、`superseded`、`cancelled`。`applied` は端末がそう報告したことを示し、受付や取得とは区別する。
+
+## 9. 版と互換
+
+| 版 | 端末の動作 |
+| --- | --- |
+| 1.0（2026-12-22） | 停車を確認できたときだけ反映し、走行中・停車不明は `held` |
+| 1.1（2026-12-23） | 停車を待たずに反映する。`held` を送らない |
+
+変わるのは端末が反映する時機だけで、要求・応答・報告の形と保存先は同じ。そのため `/display/v2` は設けない。Server は端末の版を区別せず、更新の順序も問わない。
+
+- **1.0 の端末と新しい Server**：これまでどおり `held` を受け付け、停車後の `applied` を記録する。409 `DISPLAY_NOT_OPEN` も残す。
+- **1.1 の端末と古い Server**：`held` を経ない `applied` は 1.0 でも正しい報告なので、そのまま動く。
+- 端末を 1.0 から 1.1 に更新したとき、保留中の指示が残っていれば、手順 4 の再確認をしてから反映する。
+
+1.0 の停車条件は、#76（2026-12-19）の受入条件案と #94、S12 の指示書（「停車不明時は自動反映しない」）から入った。製品の要件定義は、停止時限定を最終仕様にしないとしている（[FR-SAFE-002](../system_requirements.md)、計測変更についての要件）。判断の記録は [ADR-035](../design_decisions.md)。
