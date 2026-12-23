@@ -4,7 +4,7 @@ Android の本物の受信部（`RemoteDisplayPresetReceiver`・`OkHttpAgentApi`
 
 ```bash
 git clone https://github.com/zawa356/RomLogger_AndroidApp /tmp/android
-git -C /tmp/android checkout cf42157388cec25dbb625c01ef1041b54674817d   # rc.4 候補（Android PR #89）
+git -C /tmp/android checkout 54aefbf99b77556019251ef955423c06ab0c199a   # v0.1.0-rc.4（main）
 DATABASE_URL=postgresql://<使い捨てDB> PYTHON=<Server と試験の依存を入れた python> \
   tests/e2e/android_display/run.sh /tmp/android
 ```
