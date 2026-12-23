@@ -98,6 +98,10 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 
 `v1_logger_definitions` は、`romlogger_app` が読取りだけ、`romlogger_admin` が登録・削除と本文以外の読取り、`romlogger_mcp` と `romlogger_web` は権限なし。0012 への更新後は `db_roles apply` を必ず実行する（`db-setup` は migrate→apply を続けて行う）。
 
+### 4.3 記録開始の指示（0013）の権限
+
+`v1_recording_requests` は、`romlogger_mcp` が登録と読取り（更新は期限切れの確定に使う状態の列だけ）、`romlogger_app` が読取りと進行状態の列の更新。`v1_recording_reports` へ追記できるのは `romlogger_app` だけ。`romlogger_admin` と `romlogger_web` は権限なし。
+
 ## 5. 公開前チェックリスト
 
 1つでも NG／未確認なら**公開 BLOCKED**。公開・DNS・Firewall の変更はオーナーの個別承認後に行う。

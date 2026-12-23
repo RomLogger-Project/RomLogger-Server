@@ -300,7 +300,7 @@ Serverを先に更新し、端末はいつ更新してもよい。Serverを対�
 
 `POST /api/agent/v1/status`
 
-必須: protocol_version, device_id, vehicle_id, reported_at, agent_version, logger_state (`not_started|starting|logging|stopped|error|unknown`), acquisition (`last_observed_at` nullable, `recent_hz` nullable, `drop_count`非負整数), spool (`unacked_records`, `pending_bytes`非負整数)。任意: `run_id`, `segment_id`, `profile_revision_id`, `ecu_state`, `link_error_count`。Serverが受信時刻を別に保持し、古い報告を無条件に最新へ上書きしない。HTTP 200 `{"status":"recorded","server_received_at":"..."}`。
+必須: protocol_version, device_id, vehicle_id, reported_at, agent_version, logger_state (`not_started|starting|logging|stopped|error|unknown`), acquisition (`last_observed_at` nullable, `recent_hz` nullable, `drop_count`非負整数), spool (`unacked_records`, `pending_bytes`非負整数)。任意: `run_id`, `segment_id`, `profile_revision_id`, `ecu_state`, `link_error_count`, `logger_state_reason`（`[a-z0-9_]{1,64}`、2026-12-24 追加。値と、旧 Server への送り方は[記録開始 v1](recording_start_v1.md) §4）。Serverが受信時刻を別に保持し、古い報告を無条件に最新へ上書きしない。HTTP 200 `{"status":"recorded","server_received_at":"..."}`。
 
 ### IF-004 能力情報
 
@@ -326,7 +326,7 @@ device_id, vehicle_id, logger_version, definition_fingerprint, ecu_identity（�
 
 Agentは各操作に `command_id`、`report_id`（UUID・冪等ID）、`state`、`observed_profile_revision_id`（nullable）、`result_reason`（nullable）、`reported_at` を報告。状態候補: `received|rejected|applying|applied_unverified|verified|failed|expired|cancelled|unknown`。`apply_measurement_plan` の `applied_unverified`/`verified` は同端末に登録済みの `observed_profile_revision_id` を必須とする（v1.2、無ければ422）。v1.3（M3 #145）で任意 `observed_profile_revision_ids`（1〜3件、同端末・同車両に登録済み、sensor_kind ごとに1件まで。単数キーと併用時は単数が配列に含まれること）を追加し、ECU＋GNSS/IMU の計画を sensor_kind 別の revision で照合できる。エラー 422 `OBSERVED_PROFILE_SENSOR_DUPLICATE`／`OBSERVED_PROFILE_MISMATCH`／`UNKNOWN_PROFILE_REVISION`。実行前に期限・版・安全条件・ユーザー介入を再確認し、`verified`のみ計測品質まで確認した成功。
 
-再接続・再起動時のreconcileはローカル操作履歴・適用プロファイル実状態・run_id・最後に確認したcommand_id／計画版を提示し、Serverの期待状態と照合。結果不明のコマンドは**新しい操作として自動再実行せず**、安全側の判定に回す。ローカルユーザー介入と安全停止はServerから復帰を強制できない。
+再接続・再起動時のreconcileはローカル操作履歴・適用プロファイル実状態・run_id・最後に確認したcommand_id／計画版を提示し、Serverの期待状態と照合。結果不明のコマンドは**新しい操作として自動再実行せず**、安全側の判定に回す。ローカルユーザー介入と安全停止はServerから復帰を強制できない。例外は、本人が記録を止めた**後に**本人が頼んだ記録開始だけ（[記録開始 v1](recording_start_v1.md) §2.5、所有者の決定 2026-12-23）。安全停止に例外はない。計測計画は、端末の現在の run で ECU の値を受信している間だけ渡す（同 §3）。
 
 ## 7. 運用・互換・制限値
 
