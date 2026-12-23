@@ -151,7 +151,20 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 1. db コンテナ内の `pg_dump -Fc`（サーバーと同じ PG16 クライアント）を `.partial` に書き出し、
 2. `pg_restore --list` で読めることを確認、
 3. `AGE_RECIPIENT`（age の公開鍵）で暗号化して平文を削除し、確定名 `romlogger_<UTC>.dump.age` へ移動（ファイル名にナノ秒を含め、`mv -n` で既存の世代は上書きせず失敗。失敗時は暗号化途中のものも含め `.partial` を削除）、
-4. 成功した場合だけ、`romlogger_*.dump.age` を新しい順に `KEEP`（既定7）世代残して削除（平文ファイルは消さない）。
+4. 成功した場合だけ、`romlogger_*.dump.age` を新しい順に `KEEP`（既定7）世代残して削除（平文ファイルは消さない）。合計が `MAX_TOTAL_GB` を超える場合は、さらに古い世代から削除する（新しい2世代は必ず残す）。
+
+**ログの保存を優先する**：次の場合は DB を読む前に `ALERT: backup skipped` を出して exit 3 で終わり、新しいバックアップを取らない（既存の世代は残す）。
+
+| 変数 | 既定 | 取らない条件 |
+|---|---|---|
+| `MIN_FREE_GB` | 5 GiB | 空き容量から次回の見込み（最新世代の2倍。平文と暗号化後のファイルが一時的に並ぶため）を引いた残りが、この値を下回る |
+| `MAX_TOTAL_GB` | 10 GiB | 最新世代の2倍がこの値を超える（2世代を残せない） |
+
+- 頻度の目安：データは追記だけなので、最新の1世代に全データが入る。世代を残すのは、破損や誤操作に後から気付いた場合のため。2026-12-23 時点の実測では 24,070 件で約3.9 MB（1件約163バイト）。
+- 本番（ディスク 145 GiB）では毎日・`KEEP=7`・`MIN_FREE_GB=20`・`MAX_TOTAL_GB=10` を推奨する。既定の 5 GiB は小さい CI／Lab 環境でも動く値。
+- DB 自体は記録1時間あたり約0.24 GB（ECU の件数が増えれば 0.6〜0.7 GB の見込み）で増え、バックアップより先にディスクを使う。§9 のディスク監視も必ず動かす。
+- 毎日より間隔を空ける場合は、§9 の鮮度判定（26時間）も変える必要がある。
+- 対象は PostgreSQL だけ。MCP の認証ストアと Web の認証情報は含まない。
 
 **暗号化は必須**：`AGE_RECIPIENT` が未設定、または `age` が無い場合は、ダンプを取る前に exit 2 で失敗し、既存のバックアップは削除しない。平文の出力は合成データの CI/Lab 試験だけで、`ROMLOGGER_BACKUP_PLAINTEXT_FOR_SYNTHETIC_TEST=1` を明示した場合に限る（本番では設定しない）。監視（§9）の鮮度判定も完成した暗号化世代だけを数える。
 
@@ -160,9 +173,10 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 [Service]
 Type=oneshot
 Environment=ROMLOGGER_DIR=/opt/romlogger BACKUP_DIR=/var/backups/romlogger KEEP=7
+Environment=MIN_FREE_GB=20 MAX_TOTAL_GB=10
 Environment=AGE_RECIPIENT=age1...   # 公開鍵のみ。秘密鍵はVM外で保管
 ExecStart=/opt/romlogger/scripts/ops/romlogger_backup.sh
-# /etc/systemd/system/romlogger-backup.timer
+# /etc/systemd/system/romlogger-backup.timer（sudo が使えない場合は ~/.config/systemd/user/ と `systemctl --user`。Linger が必要）
 [Timer]
 OnCalendar=*-*-* 03:30:00
 Persistent=true
