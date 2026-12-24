@@ -37,7 +37,7 @@ networks:
 | --- | --- | --- |
 | `WEB_DATABASE_URL` | （必須） | `romlogger_web` ロールの接続 URL |
 | `WEB_DISPLAY_TZ` | `Asia/Tokyo` | 表示タイムゾーン（IANA 名） |
-| `WEB_SCHEMA_VERSIONS` | `0008_device_enrollment,0009_admin_audit,0010_command_resolutions,0011_display_requests,0012_logger_definitions,0013_recording_requests` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
+| `WEB_SCHEMA_VERSIONS` | `0008_device_enrollment,0009_admin_audit,0010_command_resolutions,0011_display_requests,0012_logger_definitions,0013_recording_requests,0014_latest_value_index` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
 | `WEB_ACCESS_TEAM_DOMAIN` / `WEB_ACCESS_AUD` | 空 | 任意の外側の層。両方設定すると Cloudflare Access JWT を全リクエスト（`/api/health` を含む）で再検証。アプリのログインの代わりにはならない |
 | `WEB_STATEMENT_TIMEOUT_MS` | 5000 | 1 問い合わせの上限 |
 | `WEB_DB_POOL_MAX` | 4 | 接続数上限（ロール側 CONNECTION LIMIT 5） |
@@ -129,6 +129,10 @@ networks:
 ### 6.5.2 0012→0013（記録開始の指示）の更新
 
 `0013_recording_requests` は2表の追加だけで、手順は §6.5.1 と同じ（0012→0013 に読み替える）。`api-v1`・`product-mcp`・`admin-api`・`web` を同じ更新窓で入れ替え、`db_roles apply` を省かない。新しい環境変数はない。`WEB_SCHEMA_VERSIONS` を明示している場合だけ `0013_recording_requests` を加える。旧イメージは 0013 の DB では起動しない。
+
+### 6.5.3 0013→0014（現在値の索引）の更新
+
+`0014_latest_value_index` は `v1_records` に索引を1つ加えるだけで、表・列・行・DB ロールの権限は変わらない。手順は §6.5.1 と同じ（0013→0014 に読み替える）。0012 からは 0013 と続けて1回で適用できる。作成中は `v1_records` への書込みが待つため、`api-v1` を止めて行う（30万件で1秒未満。Lab ではなく開発環境の実測）。`WEB_SCHEMA_VERSIONS` を明示している場合だけ `0014_latest_value_index` を加える。旧イメージは 0014 の DB では起動しない。
 
 ### 6.6 #139 の構成（0009 稼働中・Web は loopback の閲覧のみ）からの移行（W6、別承認）
 

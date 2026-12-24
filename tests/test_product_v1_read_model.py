@@ -432,6 +432,40 @@ def test_list_parameters_and_runs(car):
                 cursor=both["next_cursor"]).code == "invalid_cursor"
 
 
+def test_items_without_recent_values_do_not_scan_the_whole_vehicle(client, monkeypatch):
+    """Many later observations must not slow down items that stopped or never had a value."""
+    dev = make_device(client)
+    p, vid = reader(dev), dev["vehicle"]
+    silent = [f"ecu.silent_{i}" for i in range(40)]
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    old = register(dev, [("ecu.old", "C")] + [(x, "u") for x in silent])
+    new = register(dev, (("ecu.now", "rpm"),))
+    run, seg = uuid4(), uuid4()
+    post(dev, run, [obs(old, 0, uuid4(), t0, {"ecu.old": 80.0}),
+                    obs(new, 1, seg, t0 + timedelta(seconds=1), {"ecu.now": 1.0})])
+    with store.connect() as db:
+        db.execute("""WITH r AS (
+              INSERT INTO v1_records(record_id,device_id,vehicle_id,run_id,segment_id,kind,sequence,
+                captured_at,source_kind,profile_revision_id,content_hash,payload,ingest_seq)
+              SELECT gen_random_uuid(),%s,%s,%s,%s,'observation',n,%s+n*interval '50 ms','ecu',%s,
+                repeat('0',64),'{}',n FROM generate_series(100,40099) n RETURNING record_id)
+            INSERT INTO v1_values(record_id,parameter_id,value) SELECT record_id,'ecu.now',2 FROM r""",
+                   (dev["device"], vid, run, seg, t0, new))
+        db.execute("UPDATE v1_ingest_clock SET last_seq=40099 WHERE vehicle_id=%s", (vid,))
+    monkeypatch.setattr(c, "STATEMENT_TIMEOUT_MS", 1000)   # scanning per item takes several seconds
+
+    params = {x["parameter_id"]: x for x in rm.list_parameters(p, vehicle_id=vid)["parameters"]}
+    assert params["ecu.old"]["last_captured_at"] == c.iso(t0)
+    assert params["ecu.now"]["last_captured_at"] == c.iso(t0 + timedelta(milliseconds=50 * 40099))
+    assert all(params[x]["last_captured_at"] is None for x in silent)
+
+    unknown = [f"ecu.unknown_{i}" for i in range(20)]      # not in any profile of the vehicle
+    latest = rm.get_vehicle_status(p, vehicle_id=vid,
+                                   parameter_ids=["ecu.old", *silent[:20], *unknown])["latest"]
+    assert latest["ecu.old"]["value"] == 80.0 and latest["ecu.old"]["unit"] == "C"
+    assert all(latest[x]["value"] is None for x in (*silent[:20], *unknown))
+
+
 # ---- transaction safety ------------------------------------------------------
 def test_read_transaction_is_read_only_and_time_bounded(monkeypatch):
     with pytest.raises(ReadError) as ro:
