@@ -2,7 +2,7 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
-## [読み取り] 項目一覧と現在値の時間切れを解消（2026-12-24、PR #179、本番未反映）
+## [読み取り] 項目一覧と現在値の時間切れを解消（2026-12-24、PR #179、2026-12-24 17:13 JST に本番反映 `88d52c2`）
 
 ### Fixed
 - 記録が約30万件の車両で、`list_parameters` と、値のない項目を指定した `get_vehicle_status` が5秒の時間切れになっていた。項目ごとに車両の全記録をさかのぼっていたため。項目ごとの最新値の場所を受信時に `v1_latest_values` へ記録し、そこから読むようにした。返す内容は同じ
@@ -10,7 +10,7 @@
 ### Migration
 - `0014_latest_values`（1表を追加し、既存の記録から1回だけ埋める。既存の表は不変）。`db_roles apply` が必要
 
-## [記録開始] Lab 検証で見つかった点の修正（2026-12-24、本番未反映）
+## [記録開始] Lab 検証で見つかった点の修正（2026-12-24、PR #178、2026-12-24 17:13 JST に本番反映 `88d52c2`）
 
 ### Fixed
 - `product-mcp` が DB の版を確かめずに起動していた。版が違えば、`api-v1` と同じく起動しない
@@ -20,7 +20,7 @@
 ### Compatibility
 - API・DB・環境変数の変更なし
 
-## [記録開始] AI からの記録開始と、計測計画の待機（2026-12-24、PR #177 で main に統合 `117fb00`、本番未反映）
+## [記録開始] AI からの記録開始と、計測計画の待機（2026-12-24、PR #177 で main に統合 `117fb00`、2026-12-24 17:13 JST に本番反映 `88d52c2`）
 
 ### Added
 - 記録開始の指示：`POST /api/agent/v1/recording/claim`・`/recording/{id}/reports`、MCP `start_recording`・`get_recording_status`。契約は [recording_start_v1](../docs/interfaces/recording_start_v1.md)
