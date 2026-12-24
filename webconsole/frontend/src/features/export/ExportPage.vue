@@ -7,7 +7,7 @@ import { api, type DataClass, type Parameter, type RunItem } from '@/shared/api'
 import { store } from '@/shared/store'
 import { fmtDateTime, fmtDuration, fmtNum, localDate } from '@/shared/time'
 import { icons } from '@/shared/icons'
-import { exportAdvice, fetchEstimate, type ExportEstimate, type ExportTarget } from './estimate'
+import { exportAdvice, fetchEstimate, type ExportEstimate, type ExportFormat, type ExportTarget } from './estimate'
 
 const route = useRoute()
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -17,6 +17,8 @@ const qRun = String(route.query.run ?? '')
 const dataClass = ref<DataClass>(store.dataClass)
 // Everything unless the page was opened for a run or a day.
 const target = ref<ExportTarget>(qRun ? 'run' : route.query.from ? 'range' : 'all')
+const format = ref<ExportFormat>('long')
+const romraider = computed(() => format.value === 'romraider')
 const runId = ref(UUID_RE.test(qRun) ? qRun : '')
 const today = localDate(Date.now(), store.displayTz)
 const from = ref(String(route.query.from ?? today))
@@ -86,6 +88,12 @@ const problem = computed(() => {
 })
 const url = computed(() => {
   if (problem.value || !store.vehicleId) return null
+  if (romraider.value) {
+    return api.exportRomRaiderUrl(store.vehicleId, {
+      data: dataClass.value,
+      ...(target.value === 'run' ? { run_id: runId.value } : target.value === 'range' ? { from_date: from.value, to_date: to.value } : {}),
+    })
+  }
   if (target.value === 'all') {
     return api.exportAllUrl(store.vehicleId, { data: dataClass.value, include_position: includePosition.value, include_markers: includeMarkers.value })
   }
@@ -122,10 +130,11 @@ watch(url, (u) => {
 }, { immediate: true })
 onBeforeUnmount(() => { clearTimeout(estimateTimer); estimateAbort?.abort() })
 const advice = computed(() => estimate.value
-  ? exportAdvice(estimate.value, { target: target.value, selectedParams: selected.value.length }) : null)
+  ? exportAdvice(estimate.value, { target: target.value, selectedParams: selected.value.length, format: format.value }) : null)
 // An over-limit request would only return an error, so the link is not offered.
 const downloadUrl = computed(() => (advice.value?.level === 'over' ? null : url.value))
-const downloadLabel = computed(() => (target.value === 'all' ? 'すべてダウンロード（ZIP）' : 'CSV をダウンロード'))
+const downloadLabel = computed(() => (target.value === 'all' ? 'すべてダウンロード（ZIP）'
+  : romraider.value ? 'ダウンロード（ZIP）' : 'CSV をダウンロード'))
 const ADVICE_TYPE = { empty: 'info', ok: 'success', large: 'info', over: 'error', unknown: 'info' } as const
 
 const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_at_utc', 'captured_at_local(TZ)', 'received_at_utc',
@@ -145,18 +154,19 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
                 <v-btn value="real" size="small" :prepend-icon="icons.real">実測</v-btn>
                 <v-btn value="synthetic" size="small" :prepend-icon="icons.synthetic">合成</v-btn>
               </v-btn-toggle>
-              <div class="text-caption text-medium-emphasis mt-1">実測と合成は1つのファイルに混ぜません。各行の data_class 列にも区分が入ります。</div>
+              <div class="text-caption text-medium-emphasis mt-1">実測と合成は1つのファイルに混ぜません。<template v-if="!romraider">各行の data_class 列にも区分が入ります。</template></div>
             </div>
 
             <div>
               <div class="text-subtitle-2 mb-1">2. 対象</div>
               <v-radio-group v-model="target" inline hide-details density="compact" class="mb-2" data-test="export-target">
-                <v-radio value="all" label="すべて（ZIP）" />
+                <v-radio value="all" :label="romraider ? 'すべて' : 'すべて（ZIP）'" />
                 <v-radio value="run" label="run を指定" />
                 <v-radio value="range" label="期間を指定" />
               </v-radio-group>
               <div v-if="target === 'all'" class="text-caption text-medium-emphasis" data-test="export-all-note">
-                この車両の{{ dataClass === 'real' ? '実測' : '合成' }}の記録を、全項目まとめて 1 つの ZIP で出力します。中身は run ごとの CSV です（100 万行を超える run は分割）。
+                <template v-if="romraider">この車両のすべての run の{{ dataClass === 'real' ? '実測' : '合成' }}の ECU 記録を出力します。</template>
+                <template v-else>この車両の{{ dataClass === 'real' ? '実測' : '合成' }}の記録を、全項目まとめて 1 つの ZIP で出力します。中身は run ごとの CSV です（100 万行を超える run は分割）。</template>
               </div>
               <template v-else-if="target === 'run'">
                 <v-autocomplete v-model="runId" :items="runItems" label="run" density="compact" variant="outlined" hide-details clearable
@@ -175,7 +185,18 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
             </div>
 
             <div>
-              <div class="text-subtitle-2 mb-1">3. 項目</div>
+              <div class="text-subtitle-2 mb-1">3. 形式</div>
+              <v-radio-group v-model="format" inline hide-details density="compact" data-test="export-format-select">
+                <v-radio value="long" label="標準（全データ）" />
+                <v-radio value="romraider" label="RomRaider 形式（ECU のみ）" />
+              </v-radio-group>
+              <div v-if="romraider" class="text-caption text-medium-emphasis mt-1" data-test="export-romraider-note">
+                RomRaider Logger のログと同じ並びの CSV を ZIP で出力します。計測項目が変わるごとにファイルが分かれます。GNSS・IMU・イベントは入りません。
+              </div>
+            </div>
+
+            <div v-if="!romraider">
+              <div class="text-subtitle-2 mb-1">4. 項目</div>
               <v-autocomplete v-model="selected" :items="paramItems" item-props multiple chips closable-chips clearable density="compact" variant="outlined"
                               v-if="target !== 'all'" label="パラメーター（未選択＝すべて）" :loading="paramsLoading" hide-details no-data-text="パラメーターがありません" data-test="export-params" />
               <div v-if="target === 'all'" class="text-caption text-medium-emphasis">全項目を出力します（緯度・経度は下のチェックで追加）。</div>
@@ -186,7 +207,7 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
               <v-checkbox v-model="includeMarkers" label="欠測(gap)・イベントの行を含める" density="compact" hide-details data-test="export-markers" />
             </div>
 
-            <div class="position-box pa-3">
+            <div v-if="!romraider" class="position-box pa-3">
               <v-checkbox v-model="includePosition" label="GNSS緯度・経度を含める（位置情報）" density="compact" hide-details color="warning" data-test="export-position" />
               <div class="text-caption" :class="includePosition ? 'text-warning' : 'text-medium-emphasis'">
                 <v-icon :icon="icons.error" size="14" /> 緯度・経度は自宅や行き先が分かる位置情報です。既定では出力しません。
@@ -211,7 +232,7 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
               <v-btn v-if="downloadUrl" :href="downloadUrl" download color="primary" size="large" :prepend-icon="icons.export" data-test="export-download">{{ downloadLabel }}</v-btn>
               <v-btn v-else disabled size="large" :prepend-icon="icons.export" data-test="export-download-disabled">{{ downloadLabel }}</v-btn>
               <div v-if="problem" class="text-caption text-error mt-1" data-test="export-problem">{{ problem }}</div>
-              <div class="text-caption text-medium-emphasis mt-2">
+              <div v-if="!romraider" class="text-caption text-medium-emphasis mt-2">
                 1 つの CSV の上限は {{ maxRows !== undefined ? fmtNum(maxRows, 0) : '—' }} 行です。「すべて（ZIP）」には上限がありません。行数とサイズはダウンロード前の目安です。
               </div>
               <div v-if="downloadUrl" class="text-caption text-medium-emphasis mono mt-1" style="word-break: break-all" data-test="export-url">{{ downloadUrl }}</div>
@@ -224,7 +245,16 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
         <v-card data-test="export-format">
           <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.help" size="small" />出力形式</v-card-title>
           <v-card-text class="text-body-2">
-            <ul class="pl-4 fmt-list">
+            <ul v-if="romraider" class="pl-4 fmt-list" data-test="export-format-romraider">
+              <li><b>1 行＝ECU の 1 回の読み取り</b>、1 列＝1 項目です。先頭の列は <span class="mono">Time (msec)</span>（そのファイルの最初の行からの経過ミリ秒）、ほかの列名は「項目名 (単位)」です。</li>
+              <li>ファイル名は <span class="mono">romraiderlog_日付_時刻.csv</span>（{{ store.displayTz }} の開始時刻）です。カンマ区切り、UTF-8（BOM なし）、改行は CRLF。</li>
+              <li><b>計測項目が変わると新しいファイルに分かれます。</b>1 つのファイルの列は最後まで同じです。</li>
+              <li>端末が交代で読む項目は、次に読むまで<b>直前の値を繰り返します</b>（最長 5 秒）。5 秒を超えて読めなかった項目があれば、その項目のない新しいファイルに分かれます。</li>
+              <li>ファイルの最初の、まだ全項目がそろっていない行は出力しません。</li>
+              <li>項目名と単位はこのシステムの登録どおりです。RomRaider の名称・単位（空燃比の Lambda など）と異なる場合があります。</li>
+              <li>ZIP に <span class="mono">EXPORT_INCOMPLETE.txt</span> がある場合、出力は途中で中断されており不完全です。</li>
+            </ul>
+            <ul v-else class="pl-4 fmt-list">
               <li><b>long形式（1行＝1観測値）</b>。1レコードに複数項目がある場合は項目ごとに行が分かれます。欠測(gap)・イベントは value が空の行です。</li>
               <li>文字コードは <b>UTF-8（BOM付き）</b>、改行は CRLF。Excel でそのまま開けます。</li>
               <li>転送中は gzip で圧縮されます（保存されるのは通常の CSV）。1 時間・全項目で約 78 万行・約 250 MB が目安です。</li>
@@ -234,8 +264,8 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
               <li>表計算ソフトで数式として解釈されうる文字列（= + - @ で始まる名称など）は<b>無害化</b>して出力します。</li>
               <li>ファイル末尾に <span class="mono">#EXPORT_INCOMPLETE</span> の行がある場合（ZIP では <span class="mono">EXPORT_INCOMPLETE.txt</span> がある場合）、出力は途中で中断されており不完全です。</li>
             </ul>
-            <div class="text-subtitle-2 mt-3 mb-1">列</div>
-            <div class="d-flex flex-wrap ga-1">
+            <div v-if="!romraider" class="text-subtitle-2 mt-3 mb-1">列</div>
+            <div v-if="!romraider" class="d-flex flex-wrap ga-1">
               <v-chip v-for="c in COLUMNS" :key="c" size="x-small" label variant="outlined" class="mono">{{ c }}</v-chip>
             </div>
           </v-card-text>
