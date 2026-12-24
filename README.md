@@ -95,4 +95,4 @@ docker compose -f compose.production.yaml --env-file .env.production --profile o
 
 ## ライセンス
 
-このリポジトリのコードと文書は [MIT License](LICENSE) です。依存ライブラリはそれぞれのライセンスに従います。RomRaider のコードと Logger 定義 XML は含まれておらず、このライセンスの対象ではありません。[RomRaider_agent](https://github.com/zawa356/RomRaider_agent) は RomRaider と同じプロセスで動くため、別のライセンス（GPL-2.0-or-later）です。
+このリポジトリのコードと文書は [MIT License](LICENSE) です。依存ライブラリはそれぞれのライセンスに従います。RomRaider のコードと Logger 定義 XML は含まれておらず、このライセンスの対象ではありません。 Android アプリと Windows Agent のライセンスは、それぞれのリポジトリに従います。
