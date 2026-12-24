@@ -43,7 +43,7 @@ networks:
 | `WEB_DB_POOL_MAX` | 4 | 接続数上限（ロール側 CONNECTION LIMIT 5） |
 | `WEB_SERIES_MAX_PARAMS` / `WEB_SERIES_MAX_SPAN_HOURS` / `WEB_SERIES_MAX_POINTS` | 8 / 24 / 4000 | 解析グラフの上限 |
 | `WEB_RUNS_MAX_DAYS` | 92 | run 一覧の期間上限 |
-| `WEB_EXPORT_MAX_ROWS` / `WEB_EXPORT_MAX_SPAN_DAYS` | 1000000 / 31 | CSV の上限 |
+| `WEB_EXPORT_MAX_ROWS` / `WEB_EXPORT_MAX_SPAN_DAYS` | 5000000 / 31 | 1 つの CSV の上限（ZIP の一括出力には掛からない） |
 | `WEB_TRIP_MAX_POINTS` | 200000 | 走行履歴 1 回の GNSS 点数上限 |
 | `WEB_GNSS_BREAK_SECONDS` / `WEB_GNSS_MAX_ACCURACY_M` | 10 / 50 | GNSS 区間の切れ目・除外する精度 |
 | `WEB_ADMIN_API_URL` | 空 | 管理 API の内部 URL（例 `http://admin-api:8095`）。空なら管理機能は無効（メニュー非表示、`/api/admin/*` は 404 相当） |

@@ -133,7 +133,13 @@ export const api = {
   series: (vid: string, p: { parameter_ids: string[]; data: DataClass; run_id?: string; from?: string; to?: string; time_basis?: 'captured' | 'received'; max_points?: number }) =>
     get<SeriesResponse>(`/api/vehicles/${vid}/series`, { ...p, parameter_ids: p.parameter_ids.join(',') }),
   trips: (vid: string, p: { date?: string; run_id?: string; data: DataClass }) => get<TripsResponse>(`/api/vehicles/${vid}/trips`, p),
-  /** Build a download URL; the browser downloads it with the same session cookie. */
+  // Download URLs; the browser downloads them with the same session cookie.
+  exportAllUrl: (vid: string, p: { data: DataClass; include_position?: boolean; include_markers?: boolean }) => {
+    const sp = new URLSearchParams({ data: p.data })
+    if (p.include_position) sp.set('include_position', 'true')
+    if (p.include_markers === false) sp.set('include_markers', 'false')
+    return `/api/vehicles/${vid}/export.zip?${sp.toString()}`
+  },
   exportUrl: (vid: string, p: { data: DataClass; run_id?: string; from_date?: string; to_date?: string; parameter_ids?: string[]; include_position?: boolean; include_markers?: boolean }) => {
     const sp = new URLSearchParams()
     sp.set('data', p.data)

@@ -6,41 +6,46 @@ from .common import MARKER_CLASS, _cls, _marker_keep, _run_cls_ctes
 
 # ---------------------------------------------------------------------- export
 
-_EXPORT_WINDOW = """r.vehicle_id=%(v)s
-        AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
-        AND (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid)
-        AND (%(cut)s::timestamptz IS NULL OR r.received_at <= %(cut)s::timestamptz)"""
+# The rows are read in short steps in (captured_at, record_id) order through the
+# (vehicle_id, captured_at, record_id) index: at most ``n`` records per step, each step one
+# short statement. One statement over the whole export (count, or sort of all rows) grows
+# with the data and hit statement_timeout on real drives.
+#   1. STEP_SQL: the key of the last record of the step and the runs whose gap/event class
+#      must be known. It counts ALL records of the vehicle, so sparse filters still advance.
+#   2. step_lines_query: the CSV lines of the records after ``k`` up to that key.
+# ``cut`` (received_at upper bound, fixed when the export starts) keeps late uploads out,
+# although every step is a transaction of its own.
 
+STEP_SQL = """SELECT count(*) AS n,
+    (array_agg(s.captured_at ORDER BY s.captured_at DESC, s.record_id DESC))[1] AS last_t,
+    (array_agg(s.record_id ORDER BY s.captured_at DESC, s.record_id DESC))[1] AS last_id,
+    array_agg(DISTINCT s.run_id) FILTER (WHERE s.kind IN ('gap','event')
+      AND s.source_kind='agent' AND (%(run)s::uuid IS NULL OR s.run_id=%(run)s::uuid)) AS agent_runs
+  FROM (SELECT r.captured_at, r.record_id, r.run_id, r.kind, r.source_kind
+        FROM v1_records r
+        WHERE r.vehicle_id=%(v)s AND r.captured_at < %(hi)s
+          AND (r.captured_at, r.record_id) > (%(kt)s::timestamptz, %(kid)s::uuid)
+        ORDER BY r.captured_at, r.record_id LIMIT %(n)s) s"""
 
-def export_query(data: str, select: str, order: str = "", join: str = "") -> str:
-    """Long-format export query. ``cut`` (received_at upper bound, taken from the
-    pre-count transaction) makes the pre-count and the streamed rows cover the same
-    records even when late uploads arrive in between."""
-    agent_runs = (f"SELECT DISTINCT r.run_id FROM v1_records r WHERE {_EXPORT_WINDOW} "
-                  "AND %(markers)s AND r.kind IN ('gap','event') AND r.source_kind='agent'")
-    return f"""WITH {_run_cls_ctes(agent_runs)}
-      SELECT {select}
+# Class of the agent gap/event records of a run (see common.MARKER_CLASS).
+RUN_CLASS_SQL = f"""WITH {_run_cls_ctes("SELECT unnest(%(ids)s::uuid[]) AS run_id")}
+  SELECT run_id, has_s, has_r FROM arun"""
+
+# Upper estimate of the rows without reading v1_values: observations per profile revision
+# (the caller multiplies by the items the revision defines) and gap/event records.
+def estimate_query(data: str) -> str:
+    return f"""SELECT r.profile_revision_id, count(*) AS n
       FROM v1_records r
-      LEFT JOIN arun ON arun.run_id = r.run_id
-      LEFT JOIN v1_values v ON v.record_id = r.record_id
-        AND (cardinality(%(pids)s::text[]) = 0 OR v.parameter_id = ANY(%(pids)s::text[]))
-        AND (%(pos)s OR v.parameter_id <> ALL(%(posids)s::text[])){join}
-      WHERE {_EXPORT_WINDOW}
-        AND ((r.kind='observation' AND {_cls(data)} AND v.parameter_id IS NOT NULL)
-             OR (%(markers)s AND r.kind IN ('gap','event') AND {_marker_keep(data)}))
-      {order}"""
+      WHERE r.vehicle_id=%(v)s AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
+        AND (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid)
+        AND r.received_at <= %(cut)s
+        AND ((r.kind='observation' AND {_cls(data)}) OR (%(markers)s AND r.kind IN ('gap','event')))
+      GROUP BY r.profile_revision_id"""
 
 
 DATA_CLASS_OUT = f"""CASE WHEN r.kind = 'observation' THEN
     CASE WHEN r.source_kind='synthetic' THEN 'synthetic' ELSE 'real' END
   ELSE {MARKER_CLASS} END"""
-
-EXPORT_COLUMNS = f"""r.record_id, r.run_id, r.segment_id, r.kind, r.captured_at, r.received_at,
-  r.source_kind, CASE WHEN r.kind='observation' THEN COALESCE(r.sensor_kind,'ecu') END AS sensor_kind,
-  r.profile_revision_id, r.sequence, v.parameter_id, v.value,
-  CASE WHEN r.kind <> 'observation' THEN left(r.payload->>'event_type', 120) END AS event_type,
-  {DATA_CLASS_OUT} AS data_class"""
-
 
 # ------------------------------------------------------------ CSV text in SQL
 # The CSV line is assembled by PostgreSQL (C) instead of a Python csv.writer per
@@ -110,3 +115,28 @@ EXPORT_LINE_JOIN = """
         THEN left(r.payload->>'event_type', 120) END AS event_type) AS ev
       LEFT JOIN unnest(%(nm_prid)s::uuid[], %(nm_pid)s::text[], %(nm_frag)s::text[]) AS nm(prid, pid, frag)
         ON nm.prid = r.profile_revision_id AND nm.pid = v.parameter_id"""
+
+
+def step_lines_query(data: str) -> str:
+    """CSV lines (pre, value, post) of one step. ``OFFSET 0`` in the values lateral forces
+    an index lookup per record, whatever the planner estimates."""
+    return f"""WITH r AS MATERIALIZED (
+        SELECT r.record_id, r.run_id, r.segment_id, r.kind, r.captured_at, r.received_at,
+          r.source_kind, r.sensor_kind, r.profile_revision_id, r.sequence, r.payload
+        FROM v1_records r
+        WHERE r.vehicle_id=%(v)s AND r.captured_at < %(hi)s
+          AND (r.captured_at, r.record_id) > (%(kt)s::timestamptz, %(kid)s::uuid)
+        ORDER BY r.captured_at, r.record_id LIMIT %(n)s)
+      SELECT {EXPORT_LINE_COLUMNS}
+      FROM r
+      LEFT JOIN unnest(%(ar_run)s::uuid[], %(ar_s)s::boolean[], %(ar_r)s::boolean[])
+        AS arun(run_id, has_s, has_r) ON arun.run_id = r.run_id
+      LEFT JOIN LATERAL (SELECT v.parameter_id, v.value FROM v1_values v
+        WHERE r.kind='observation' AND v.record_id = r.record_id
+          AND (cardinality(%(pids)s::text[]) = 0 OR v.parameter_id = ANY(%(pids)s::text[]))
+          AND (%(pos)s OR v.parameter_id <> ALL(%(posids)s::text[]))
+        OFFSET 0) v ON true{EXPORT_LINE_JOIN}
+      WHERE (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid) AND r.received_at <= %(cut)s
+        AND ((r.kind='observation' AND {_cls(data)} AND v.parameter_id IS NOT NULL)
+             OR (%(markers)s AND r.kind IN ('gap','event') AND {_marker_keep(data)}))
+      ORDER BY r.captured_at, r.record_id, v.parameter_id"""

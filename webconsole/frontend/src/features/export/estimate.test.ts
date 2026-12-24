@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimateUrl, exportAdvice, fmtBytes, LARGE_ROWS, type ExportEstimate } from '@/features/export/estimate'
+import { estimateUrl, exportAdvice, fmtBytes, LARGE_ROWS, SHEET_ROWS, type ExportEstimate } from '@/features/export/estimate'
 
 const est = (rows: number, over = false): ExportEstimate => ({
   rows, max_rows: 1_000_000, over_limit: over, estimated_bytes: rows * 331,
@@ -10,6 +10,8 @@ describe('export estimate', () => {
   it('builds the estimate URL from the download URL with the same parameters', () => {
     expect(estimateUrl('/api/vehicles/v1/export.csv?data=real&run_id=r1&parameter_ids=P8%2CP9'))
       .toBe('/api/vehicles/v1/export/estimate?data=real&run_id=r1&parameter_ids=P8%2CP9')
+    expect(estimateUrl('/api/vehicles/v1/export.zip?data=real'))
+      .toBe('/api/vehicles/v1/export/estimate?all_runs=true&data=real')
   })
 
   it('formats sizes', () => {
@@ -24,7 +26,7 @@ describe('export estimate', () => {
     expect(a.level).toBe('over')
     expect(a.summary).toContain('1,000,000')
     expect(a.hints.join()).toContain('項目')
-    expect(a.hints.join()).toContain('run')
+    expect(a.hints.join()).toContain('すべて')
   })
 
   it('warns on large exports, stays quiet on small ones', () => {
@@ -39,5 +41,21 @@ describe('export estimate', () => {
   it('does not suggest selecting items when items are already selected', () => {
     const a = exportAdvice(est(LARGE_ROWS + 1), { target: 'run', selectedParams: 3 })
     expect(a.hints.some((h) => h.includes('必要な項目'))).toBe(false)
+  })
+
+  it('keeps the download available when the rows were not counted', () => {
+    const none: ExportEstimate = { ...est(0), rows: null, estimated_bytes: null, estimated_gzip_bytes: null }
+    expect(exportAdvice(none, { target: 'all', selectedParams: 0 }).level).toBe('unknown')
+  })
+
+  it('describes the ZIP of all runs without asking to narrow it', () => {
+    const a = exportAdvice(est(2_000_000), { target: 'all', selectedParams: 0 })
+    expect(a.level).toBe('large')
+    expect(a.summary).toContain('ZIP')
+    expect(a.hints).toEqual([])
+  })
+
+  it('warns when a single CSV is too long for a spreadsheet', () => {
+    expect(exportAdvice(est(SHEET_ROWS + 1), { target: 'run', selectedParams: 1 }).hints.join()).toContain('Excel')
   })
 })

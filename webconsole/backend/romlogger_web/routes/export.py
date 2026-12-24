@@ -1,14 +1,18 @@
-"""Long-format CSV export (streamed) and its pre-check estimate.
+"""Long-format CSV export (streamed), all runs as one ZIP, and the pre-check estimate.
 
-Request flow (both endpoints share ``_plan``):
-1. validate the request and the window (run or local calendar days);
-2. in one read transaction: take the ``received_at`` cut-off and count the rows
-   (the count, the limit check and the streamed rows use the same cut-off);
-3. ``export.csv`` streams the CSV from a server-side cursor in a second read
-   transaction. PostgreSQL builds each line's text (``queries.export``), Python only
-   adds the value and joins a batch, so memory stays bounded by one batch.
+- ``export.csv``: one run or local calendar days as one CSV.
+- ``export.zip``: every run of the vehicle, one CSV per run (split at
+  ``ZIP_PART_ROWS`` so each file opens in a spreadsheet). No item selection.
+- ``export/estimate``: an upper estimate of the rows, for the page. It is only a hint:
+  when it cannot be computed in time ``rows`` is null and the download still works.
 
-Transfer: when the client accepts gzip the body is gzip-compressed while streaming
+Reading: ``_Reader`` walks the records in time order in short steps (``queries.export``),
+each step a read transaction of its own. The size of the export therefore never runs into
+``statement_timeout``, and no connection is held while the client is slow. A step that
+times out is repeated with fewer records. PostgreSQL builds each line's text, Python only
+adds the value, so memory stays bounded by one step.
+
+Transfer: when the client accepts gzip the CSV is gzip-compressed while streaming
 (``Content-Encoding: gzip``; browsers save the decompressed CSV). The CSV is very
 repetitive (UUIDs, timestamps), so this cuts the bytes on the Tunnel by ~10x.
 """
@@ -17,10 +21,12 @@ from __future__ import annotations
 import csv
 import io
 import logging
+import zipfile
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import Request
 from fastapi.responses import StreamingResponse
@@ -40,20 +46,36 @@ HEADER = ["record_id", "run_id", "segment_id", "record_kind", "captured_at_utc",
 INCOMPLETE_LIMIT = ("\r\n#EXPORT_INCOMPLETE: 出力行数が上限を超えたため途中で打ち切りました。"
                     "このファイルは不完全です\r\n")
 INCOMPLETE_ERROR = "\r\n#EXPORT_INCOMPLETE: 出力が途中で中断されました。このファイルは不完全です\r\n"
-FETCH_ROWS = 5000          # server-side cursor batch (one FETCH must stay under statement_timeout)
+INCOMPLETE_ZIP = "出力が途中で中断されました。この ZIP には一部の記録しか入っていません。\r\n"
+STEP_RECORDS = 1000        # records per step (one record has up to ~64 values)
+STEP_MIN_RECORDS = 10      # smallest step tried after timeouts
+ZIP_PART_ROWS = 1_000_000  # rows per CSV in the ZIP (spreadsheets stop at 1,048,576)
 GZIP_LEVEL = 1             # fastest level: ~1 s CPU per 260 MB, still ~10x smaller (docs/api.md)
 # Average bytes per CSV line measured on the synthetic 1 h run (ECU 8 Hz + IMU 20 Hz + GNSS):
 # 261,017,859 B / 789,122 rows. Used only for the size estimate shown before download.
 EST_BYTES_PER_ROW = 331
 EST_GZIP_RATIO = 0.11
+NIL = UUID(int=0)
 
 
-@dataclass
-class _Plan:
-    params: dict
-    rows: int
+@dataclass(frozen=True)
+class _Scope:
+    """What to export: half-open window ``[lo, hi)``, optionally of one run."""
+    vid: UUID
+    data: str
     tz: str
-    filename: str
+    lo: datetime
+    hi: datetime
+    run: UUID | None
+    pids: list
+    pos: bool
+    markers: bool
+    cut: datetime          # received_at upper bound, fixed when the request starts
+
+    def params(self) -> dict:
+        return {"v": self.vid, "lo": self.lo, "hi": self.hi, "run": self.run, "pids": self.pids,
+                "pos": self.pos, "posids": list(q.POSITION_IDS), "markers": self.markers,
+                "tz": self.tz, "cut": self.cut}
 
 
 def _name_unit_arrays(profs: dict) -> dict:
@@ -78,12 +100,118 @@ def _accepts_gzip(request: Request) -> bool:
     return False
 
 
+class _Reader:
+    """Reads scopes step by step; the names and run classes are kept between scopes."""
+
+    def __init__(self, database, vid: UUID):
+        self.database, self.step = database, STEP_RECORDS
+        self.classes: dict[UUID, tuple[bool, bool]] = {}
+        with database.read() as conn:
+            self.names = _name_unit_arrays(q.profiles(conn, vid))
+
+    def _read_step(self, scope: _Scope, key: tuple) -> tuple[list, tuple | None]:
+        """Lines after ``key`` and the next key (None = finished)."""
+        params = {**scope.params(), **self.names, "kt": key[0], "kid": key[1], "n": self.step}
+        with self.database.read() as conn:
+            st = conn.execute(qx.STEP_SQL, params, prepare=False).fetchone()
+            if not st["n"]:
+                return [], None
+            new = [i for i in st["agent_runs"] or [] if i not in self.classes] if scope.markers else []
+            if new:
+                for r in conn.execute(qx.RUN_CLASS_SQL, {"ids": new}, prepare=False):
+                    self.classes[r["run_id"]] = (r["has_s"], r["has_r"])
+            runs = [i for i in st["agent_runs"] or [] if i in self.classes]
+            params.update(ar_run=runs, ar_s=[self.classes[i][0] for i in runs],
+                          ar_r=[self.classes[i][1] for i in runs])
+            rows = conn.cursor(row_factory=tuple_row).execute(
+                qx.step_lines_query(scope.data), params, prepare=False).fetchall()
+        return rows, ((st["last_t"], st["last_id"]) if st["n"] == self.step else None)
+
+    def steps(self, scope: _Scope):
+        """Yield the CSV lines of each step (a list of strings)."""
+        key = (scope.lo, NIL)
+        while key is not None:
+            try:
+                rows, key = self._read_step(scope, key)
+            except DataError as e:
+                if e.code != "db_timeout" or self.step <= STEP_MIN_RECORDS:
+                    raise
+                self.step = max(STEP_MIN_RECORDS, self.step // 4)
+                continue
+            self.step = min(STEP_RECORDS, self.step * 2)
+            if rows:
+                yield [pre + post + "\r\n" if v is None else f"{pre}{v!r}{post}\r\n"
+                       for pre, v, post in rows]
+
+
+class _Sink:
+    """Write-only target of the streamed ZIP; ``take`` returns what was written since."""
+
+    def __init__(self):
+        self.buf = bytearray()
+
+    def write(self, b) -> int:
+        self.buf += b
+        return len(b)
+
+    def flush(self) -> None:
+        pass
+
+    def take(self) -> bytes:
+        out = bytes(self.buf)
+        self.buf.clear()
+        return out
+
+
+def _header_line(tz: str) -> str:
+    return "\ufeff" + ",".join(HEADER).replace("{tz}", tz) + "\r\n"
+
+
+def _zip_body(reader: _Reader, runs: list[tuple[str, _Scope]]):
+    """The ZIP as byte chunks: ``runs`` = (file name without extension, scope)."""
+    sink = _Sink()
+    with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED, compresslevel=GZIP_LEVEL) as z:
+        try:
+            for name, scope in runs:
+                part, written, f = 0, 0, None
+                try:
+                    for lines in reader.steps(scope):
+                        if f is None or written + len(lines) > ZIP_PART_ROWS:
+                            if f is not None:
+                                f.close()
+                            part, written = part + 1, 0
+                            f = z.open(f"{name}{f'_part{part}' if part > 1 else ''}.csv", "w")
+                            f.write(_header_line(scope.tz).encode("utf-8"))
+                        f.write("".join(lines).encode("utf-8"))
+                        written += len(lines)
+                        if sink.buf:
+                            yield sink.take()
+                except Exception:
+                    if f is not None:
+                        f.write(INCOMPLETE_ERROR.encode("utf-8"))
+                    raise
+                finally:
+                    if f is not None:
+                        f.close()
+        except Exception as e:  # noqa: BLE001 - headers are already sent; mark the ZIP
+            log.warning("zip export aborted: %s", getattr(e, "code", type(e).__name__))
+            z.writestr("EXPORT_INCOMPLETE.txt", INCOMPLETE_ZIP.encode("utf-8-sig"))
+        yield sink.take()
+    yield sink.take()
+
+
 def register(app, c: Ctx) -> None:
     s, database, checker = c.s, c.database, c.checker
     vehicle_scope, tz_of = c.vehicle_scope, c.tz_of
 
-    def _plan(vid, data, run_id, from_date, to_date, parameter_ids, include_position,
-              include_markers, tz) -> _Plan:
+    def _cut(conn, z: str) -> datetime:
+        # The time zone is also checked here, so PostgreSQL rejecting it is a 422 and not
+        # a broken file after the headers were sent.
+        return conn.execute("SELECT now() AS t, now() AT TIME ZONE %(tz)s AS l",
+                            {"tz": z}).fetchone()["t"]
+
+    def _scope(vid, data, run_id, from_date, to_date, parameter_ids, include_position,
+               include_markers, tz) -> _Scope:
         checker.require()
         z = tz_of(tz)
         pids = _pids(parameter_ids, 200, False)
@@ -107,76 +235,88 @@ def register(app, c: Ctx) -> None:
                 lo, hi = local_day_bounds(d0, d1, z)
             else:
                 raise bad("run_id または from_date/to_date を指定してください")
-            params = {"v": vid, "lo": lo, "hi": hi, "run": run_id, "pids": pids,
-                      "pos": include_position, "posids": list(q.POSITION_IDS),
-                      "markers": include_markers, "tz": z, "cut": None}
-            # Same received_at cut-off for the pre-count and the streamed rows. The
-            # time zone is also checked here, so PostgreSQL rejecting it is a 422 and
-            # not a broken file after the headers were sent.
-            params["cut"] = conn.execute("SELECT now() AS t, now() AT TIME ZONE %(tz)s AS l",
-                                         params).fetchone()["t"]
-            n = conn.execute(qx.export_query(data, "count(*) AS n"), params).fetchone()["n"]
-        fname = f"romlogger_{data}_{(str(run_id)[:8] if run_id else f'{from_date}_{to_date}')}.csv"
-        return _Plan(params, n, z, fname)
+            return _Scope(vid, data, z, lo, hi, run_id, pids, include_position,
+                          include_markers, _cut(conn, z))
 
-    def _too_large(n: int) -> DataError:
-        return DataError(413, "export_too_large",
-                         f"出力行数 {n} が上限 {s.export_max_rows} を超えます。期間や項目を絞ってください")
+    def _all_scope(vid, data, include_position, include_markers, tz) -> _Scope:
+        checker.require()
+        z = tz_of(tz)
+        with database.read() as conn:
+            vehicle_scope(conn, vid)
+            cut = _cut(conn, z)
+        return _Scope(vid, data, z, datetime(1970, 1, 1, tzinfo=timezone.utc),
+                      datetime(2200, 1, 1, tzinfo=timezone.utc), None, [], include_position,
+                      include_markers, cut)
+
+    def _estimate_rows(scope: _Scope) -> int | None:
+        """Upper estimate of the rows (values missing from a record are not known here);
+        None when it takes too long."""
+        try:
+            with database.read() as conn:
+                profs = q.profiles(conn, scope.vid)
+                counts = conn.execute(qx.estimate_query(scope.data), scope.params()).fetchall()
+        except DataError as e:
+            if e.code != "db_timeout":
+                raise
+            return None
+        rows = 0
+        for r in counts:
+            if r["profile_revision_id"] is None:      # gap/event: one line each
+                rows += r["n"]
+                continue
+            defined = (profs.get(r["profile_revision_id"]) or {}).get("params", {})
+            rows += r["n"] * sum(1 for p in defined if (not scope.pids or p in scope.pids)
+                                 and (scope.pos or p not in q.POSITION_IDS))
+        return rows
 
     @app.get("/api/vehicles/{vid}/export/estimate")
     def export_estimate(vid: UUID, data: DataQ = "real", run_id: UUID | None = None,
                         from_date: str | None = None, to_date: str | None = None,
                         parameter_ids: str | None = None, include_position: bool = False,
-                        include_markers: bool = True, tz: str | None = None):
-        """Row count and an approximate size, for the confirmation shown before download."""
-        p = _plan(vid, data, run_id, from_date, to_date, parameter_ids, include_position,
-                  include_markers, tz)
-        return {"rows": p.rows, "max_rows": s.export_max_rows, "over_limit": p.rows > s.export_max_rows,
-                "estimated_bytes": p.rows * EST_BYTES_PER_ROW,
-                "estimated_gzip_bytes": int(p.rows * EST_BYTES_PER_ROW * EST_GZIP_RATIO),
-                "estimate_basis": "average line length of the synthetic 1 h run; actual size varies"}
+                        include_markers: bool = True, tz: str | None = None,
+                        all_runs: bool = False):
+        """Upper estimate of rows and size, shown before the download."""
+        if all_runs:
+            scope, limit = _all_scope(vid, data, include_position, include_markers, tz), None
+        else:
+            scope, limit = _scope(vid, data, run_id, from_date, to_date, parameter_ids,
+                                  include_position, include_markers, tz), s.export_max_rows
+        n = _estimate_rows(scope)
+        return {"rows": n, "max_rows": limit,
+                "over_limit": n is not None and limit is not None and n > limit,
+                "estimated_bytes": None if n is None else n * EST_BYTES_PER_ROW,
+                "estimated_gzip_bytes": None if n is None else int(n * EST_BYTES_PER_ROW * EST_GZIP_RATIO),
+                "estimate_basis": "observations x defined items (upper estimate); average line "
+                                  "length of the synthetic 1 h run; actual size varies"}
 
     @app.get("/api/vehicles/{vid}/export.csv")
     def export_csv(request: Request, vid: UUID, data: DataQ = "real", run_id: UUID | None = None,
                    from_date: str | None = None, to_date: str | None = None,
                    parameter_ids: str | None = None, include_position: bool = False,
                    include_markers: bool = True, tz: str | None = None):
-        p = _plan(vid, data, run_id, from_date, to_date, parameter_ids, include_position,
-                  include_markers, tz)
-        if p.rows > s.export_max_rows:
-            raise _too_large(p.rows)
+        scope = _scope(vid, data, run_id, from_date, to_date, parameter_ids, include_position,
+                       include_markers, tz)
+        n = _estimate_rows(scope)
+        if n is not None and n > s.export_max_rows:
+            raise DataError(413, "export_too_large", f"出力行数（最大 {n}）が上限 {s.export_max_rows} を"
+                            "超えます。期間や項目を絞るか、すべての run の ZIP を使ってください")
+        reader = _Reader(database, vid)
         gz = _accepts_gzip(request)
-        header_line = ",".join(HEADER).replace("{tz}", p.tz)
 
         def text_chunks():
-            yield "\ufeff" + header_line + "\r\n"
+            yield _header_line(scope.tz)
             written = 0
             try:
-                with database.read() as conn2:
-                    # unit/name definitions from the same snapshot as the rows
-                    names = _name_unit_arrays(q.profiles(conn2, vid))
-                    cur = conn2.cursor(name="export", row_factory=tuple_row)
-                    cur.itersize = FETCH_ROWS
-                    cur.execute(qx.export_query(
-                        data, qx.EXPORT_LINE_COLUMNS,
-                        "ORDER BY r.captured_at, r.record_id, v.parameter_id LIMIT %(lim)s",
-                        join=qx.EXPORT_LINE_JOIN),
-                        {**p.params, **names, "lim": s.export_max_rows + 1})
-                    while True:
-                        batch = cur.fetchmany(FETCH_ROWS)
-                        if not batch:
-                            break
-                        over = written + len(batch) > s.export_max_rows
-                        if over:   # row limit enforced while streaming too
-                            batch = batch[:s.export_max_rows - written]
-                        yield "".join([pre + post + "\r\n" if v is None else f"{pre}{v!r}{post}\r\n"
-                                       for pre, v, post in batch])
-                        written += len(batch)
-                        if over:
-                            yield INCOMPLETE_LIMIT
-                            return
-            except Exception:  # noqa: BLE001 - headers are already sent; mark the file
-                log.warning("export aborted after %d rows", written)
+                for lines in reader.steps(scope):
+                    room = s.export_max_rows - written
+                    yield "".join(lines[:room])
+                    if len(lines) > room:
+                        yield INCOMPLETE_LIMIT
+                        return
+                    written += len(lines)
+            except Exception as e:  # noqa: BLE001 - headers are already sent; mark the file
+                log.warning("export aborted after %d rows: %s", written,
+                            getattr(e, "code", type(e).__name__))
                 yield INCOMPLETE_ERROR
 
         def body():
@@ -191,9 +331,31 @@ def register(app, c: Ctx) -> None:
                     yield out
             yield comp.flush()
 
-        headers = {"Content-Disposition": f'attachment; filename="{p.filename}"',
-                   "X-Export-Rows": str(p.rows), "Vary": "Accept-Encoding",
-                   "Cache-Control": "no-store"}
+        fname = f"romlogger_{data}_{(str(run_id)[:8] if run_id else f'{from_date}_{to_date}')}.csv"
+        headers = {"Content-Disposition": f'attachment; filename="{fname}"',
+                   "Vary": "Accept-Encoding", "Cache-Control": "no-store"}
         if gz:
             headers["Content-Encoding"] = "gzip"
         return StreamingResponse(body(), media_type="text/csv; charset=utf-8", headers=headers)
+
+    @app.get("/api/vehicles/{vid}/export.zip")
+    def export_zip(vid: UUID, data: DataQ = "real", include_position: bool = False,
+                   include_markers: bool = True, tz: str | None = None):
+        """Every run that has observations of the data class, one CSV per run."""
+        base = _all_scope(vid, data, include_position, include_markers, tz)
+        with database.read() as conn:
+            ids = [r["run_id"] for r in conn.execute(
+                "SELECT run_id FROM v1_runs WHERE vehicle_id=%s", (vid,))]
+            aggs = q.run_aggregates(conn, vid, ids) if ids else []
+        obs = "real_obs" if data == q.REAL else "synth_obs"
+        aggs = sorted((a for a in aggs if a[obs]), key=lambda a: (a["first"], a["run_id"]))
+        if not aggs:
+            raise DataError(404, "no_data", "出力できる記録がありません")
+        zone = ZoneInfo(base.tz)
+        runs = [(f"romlogger_{data}_{a['first'].astimezone(zone):%Y-%m-%d_%H%M%S}_{str(a['run_id'])[:8]}",
+                 replace(base, run=a["run_id"], lo=a["first"], hi=a["last"] + timedelta(microseconds=1)))
+                for a in aggs]
+        fname = f"romlogger_{data}_all_{base.cut.astimezone(zone):%Y-%m-%d}.zip"
+        return StreamingResponse(_zip_body(_Reader(database, vid), runs), media_type="application/zip",
+                                 headers={"Content-Disposition": f'attachment; filename="{fname}"',
+                                          "Cache-Control": "no-store"})

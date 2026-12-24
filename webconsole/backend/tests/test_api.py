@@ -196,7 +196,6 @@ def test_export_default_excludes_position(client, va, run_ids):
     assert "gnss.latitude" not in pids and "gnss.longitude" not in pids and "gnss.speed" in pids
     assert {x["data_class"] for x in rows} == {"real"}
     assert {x["record_kind"] for x in rows} == {"observation", "gap", "event"}
-    assert int(r.headers["x-export-rows"]) == len(rows)
     p8 = next(x for x in rows if x["parameter_id"] == "P8")
     assert p8["unit"] == "rpm" and p8["parameter_name"] == "Engine Speed" and p8["captured_at_utc"].endswith("Z")
 
@@ -276,3 +275,14 @@ def test_trips_break_at_coordless_gnss(client, va, run_ids):
     assert tr["segment_count"] == 4
     assert tr["fixes_dropped"] == 2
     assert tr["fixes_used"] == 180 - 10 - 2
+
+
+def test_runs_marker_counts_are_per_run(client, va, owner):
+    """Runs of one day are aggregated together: markers stay with their own run and only
+    within a day of its observations."""
+    items = client.get(f"/api/vehicles/{va}/runs", params={"limit": 200}).json()["items"]
+    want = {str(r[0]): (r[1], r[2]) for r in owner.execute(
+        """SELECT run_id, count(*) FILTER (WHERE kind='gap'), count(*) FILTER (WHERE kind='event')
+           FROM v1_records WHERE vehicle_id=%s GROUP BY run_id""", (va,))}
+    assert {i["run_id"]: (i["gap_records"], i["event_records"]) for i in items} == want
+    assert any(g for g, _ in want.values()) and any(not g for g, _ in want.values())
