@@ -128,7 +128,12 @@ networks:
 
 ### 6.5.2 0012→0013（記録開始の指示）の更新
 
-`0013_recording_requests` は2表の追加だけで、手順は §6.5.1 と同じ（0012→0013 に読み替える）。`api-v1`・`product-mcp`・`admin-api`・`web` を同じ更新窓で入れ替え、`db_roles apply` を省かない。新しい環境変数はない。`WEB_SCHEMA_VERSIONS` を明示している場合だけ `0013_recording_requests` を加える。旧イメージは 0013 の DB では起動しない。
+`0013_recording_requests` は2表の追加だけで、手順は §6.5.1 と同じ（0012→0013 に読み替える）。`api-v1`・`product-mcp`・`admin-api`・`web` を同じ更新窓で入れ替え、`db_roles apply` を省かない。新しい環境変数はない。`WEB_SCHEMA_VERSIONS` を明示している場合だけ `0013_recording_requests` を加える。
+
+- `db-setup` のイメージも新しい版で build する（`api-v1`・`product-mcp`・`admin-api`・`web`・`ops`・`db-setup`・`mcp-admin`）。
+- 0013 の DB で、旧 `api-v1`・`admin-api` は起動を拒否し、旧 `web` は起動するがデータは 503 になる。**#177 以前の `product-mcp` は DB の版を確かめずに起動する**（healthz も 200）ので、入れ替えたイメージの版を必ず確認する。#177 の次の修正から、`product-mcp` も版が違えば起動しない。
+- 戻すときは [production_readiness §7.2](../../../docs/ops/production_readiness.md) で復元し、`web-role-setup` も復元先で実行する。本番の VPS では暗号化バックアップを復号できず、所有者の秘密鍵が要る。更新前に戻し方を所有者と確認する。更新後に受け取ったデータは、復元した DB には入らない。
+- 2026-12-24 に Lab で 0012→0013（約149万行）と戻しを確認した。停止は、本番の手順なら25〜30秒の計算（DB 約400 MB の場合）。
 
 ### 6.5.3 0013→0014（現在値の索引）の更新
 

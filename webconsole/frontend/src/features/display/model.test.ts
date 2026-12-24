@@ -7,6 +7,7 @@ const view = (reason: string | null) => ({ reason }) as DisplayRequestView
 describe('display model', () => {
   it('sends either a built-in preset or items, never both', () => {
     expect(buildBody('v', form)).toEqual({ vehicle_id: 'v', preset_id: 'engine', after_plan_revision_id: null, device_id: null, expires_in_seconds: 3600 })
+    expect(buildBody('v', { ...form, after: 'p', expires: null })).not.toHaveProperty('expires_in_seconds')
     const b = buildBody('v', { ...form, choice: CUSTOM, items: ['ecu.boost'], name: ' 過給圧 ', after: 'p' })
     expect(b).toMatchObject({ name: '過給圧', widgets: [{ parameterId: 'ecu.boost' }], after_plan_revision_id: 'p' })
     expect(b).not.toHaveProperty('preset_id')

@@ -19,7 +19,7 @@ export type DisplayResponse =
   | { accepted: false; reason: string; message: string; problems?: DisplayProblem[]; device_ids?: string[]; audit_recorded: boolean }
 export interface DisplayBody {
   vehicle_id: string; preset_id?: string; name?: string; widgets?: { parameterId: string }[]
-  after_plan_revision_id: string | null; device_id: string | null; expires_in_seconds: number
+  after_plan_revision_id: string | null; device_id: string | null; expires_in_seconds?: number
 }
 
 type Tone = 'success' | 'warning' | 'error' | 'info' | 'grey'
@@ -46,6 +46,7 @@ const REASON: Record<string, string> = {
   linked_plan_not_applied: '連動する計測計画が端末で有効ではありません',
   remote_changes_not_permitted: '端末側で遠隔変更が許可されていません',
   'local_safety_gate:remote_changes_paused_by_user': '端末側で遠隔変更が停止されています',
+  'local_safety_gate:logging_stopped_by_user': '端末で記録を止めているため、変えていません（古い版のアプリの動作）',
   'local_safety_gate:ai_changes_suspended': '停止指示により変更が止められています',
 }
 /** Known reasons in Japanese; an unknown one is shown as the device sent it. */
@@ -68,16 +69,18 @@ export function refusalText(r: Extract<DisplayResponse, { accepted: false }>): s
   return `変更していません。${REFUSAL[r.reason] ?? r.message}${list ? `（${list}）` : ''}`
 }
 
-export const EXPIRY_OPTIONS = [
+/** null: the Server decides (1 hour, or as long as the linked measurement change may wait). */
+export const EXPIRY_OPTIONS: { value: number | null; title: string }[] = [
+  { value: null, title: '自動（1時間。計測変更に連動するときは、その期限まで）' },
   { value: 900, title: '15分' }, { value: 3600, title: '1時間' }, { value: 6 * 3600, title: '6時間' }, { value: 86400, title: '24時間' },
 ]
 
-export interface DisplayForm { choice: string; items: string[]; name: string; after: string | null; device: string | null; expires: number }
+export interface DisplayForm { choice: string; items: string[]; name: string; after: string | null; device: string | null; expires: number | null }
 export const CUSTOM = 'custom'
 /** Request body, or null while the form is incomplete. */
 export function buildBody(vehicleId: string | null, f: DisplayForm): DisplayBody | null {
   if (!vehicleId) return null
-  const common = { vehicle_id: vehicleId, after_plan_revision_id: f.after, device_id: f.device, expires_in_seconds: f.expires }
+  const common = { vehicle_id: vehicleId, after_plan_revision_id: f.after, device_id: f.device, ...(f.expires === null ? {} : { expires_in_seconds: f.expires }) }
   if (f.choice !== CUSTOM) return { ...common, preset_id: f.choice }
   const name = f.name.trim()
   return name && f.items.length ? { ...common, name, widgets: f.items.map((parameterId) => ({ parameterId })) } : null

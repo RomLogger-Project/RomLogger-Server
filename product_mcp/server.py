@@ -437,6 +437,10 @@ def build_from_settings(settings: Settings):
     from .auth import build_auth
     from .authz import PgGrantStore, StaticGrantStore
 
+    if settings.backend == "product":
+        # Same fail-closed start as the product API: never serve a schema this build does not know.
+        from product_v1 import store
+        store.require_schema()
     grants = (StaticGrantStore(settings.static_grants_json) if settings.grants == "static"
               else PgGrantStore(settings.database_url))
     return build_server(settings, backends_mod.load(settings.backend), grants, build_auth(settings))

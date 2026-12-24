@@ -141,7 +141,7 @@ async function decide(reason: string | null) {
                       <tr v-for="c in plan.commands" :key="c.command_id">
                         <td class="mono text-caption">{{ c.command_id.slice(0, 8) }}</td>
                         <td class="mono text-caption">{{ c.device_id.slice(0, 8) }}</td>
-                        <td>{{ deliveryText(String(c.stages.delivery)) }}</td>
+                        <td>{{ deliveryText(String(c.stages.delivery), plan.outcome) }}</td>
                         <td>{{ applyText(c.stages.application) }}<div v-if="c.result_reason" class="text-caption">{{ c.result_reason }}</div></td>
                         <td>{{ qualityText(c.stages.quality) }}</td>
                         <td class="text-caption">{{ fmt(c.expires_at) }}</td>
