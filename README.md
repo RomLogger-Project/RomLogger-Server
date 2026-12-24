@@ -92,3 +92,7 @@ docker compose -f compose.production.yaml --env-file .env.production --profile o
 ## 旧PoC について
 
 2026年10月の旧PoC（`app/`、`compose.yaml`、静的 Bearer の `/mcp`、匿名の `voice-demo`、X270 模擬エージェント）はリポジトリに残っていますが、製品の手順ではありません。説明は [旧PoC README](docs/legacy/poc_readme.md) に移しました。
+
+## ライセンス
+
+このリポジトリのコードと文書は [MIT License](LICENSE) です。依存ライブラリはそれぞれのライセンスに従います。RomRaider のコードと Logger 定義 XML は含まれておらず、このライセンスの対象ではありません。[RomRaider_agent](https://github.com/zawa356/RomRaider_agent) は RomRaider と同じプロセスで動くため、別のライセンス（GPL-2.0-or-later）です。
