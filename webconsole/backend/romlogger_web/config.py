@@ -53,7 +53,7 @@ class Settings:
     series_max_points: int = 4000
     series_break_seconds: int = 5
     runs_max_days: int = 92
-    export_max_rows: int = 1_000_000
+    export_max_rows: int = 5_000_000
     export_max_span_days: int = 31
     trip_max_points: int = 200_000
     trip_track_max_points: int = 3000
@@ -129,7 +129,7 @@ def load() -> Settings:
         series_max_span_hours=_int("WEB_SERIES_MAX_SPAN_HOURS", 24, 1, 168),
         series_max_points=_int("WEB_SERIES_MAX_POINTS", 4000, 200, 20000),
         runs_max_days=_int("WEB_RUNS_MAX_DAYS", 92, 1, 400),
-        export_max_rows=_int("WEB_EXPORT_MAX_ROWS", 1_000_000, 1000, 5_000_000),
+        export_max_rows=_int("WEB_EXPORT_MAX_ROWS", 5_000_000, 1000, 50_000_000),
         export_max_span_days=_int("WEB_EXPORT_MAX_SPAN_DAYS", 31, 1, 366),
         trip_max_points=_int("WEB_TRIP_MAX_POINTS", 200_000, 1000, 1_000_000),
         gnss_break_seconds=_int("WEB_GNSS_BREAK_SECONDS", 10, 1, 600),

@@ -5,15 +5,20 @@ import { ApiError, type ApiErrorBody } from '@/shared/api'
 import { noteResponse } from '@/shared/auth'
 
 export interface ExportEstimate {
-  rows: number; max_rows: number; over_limit: boolean
-  estimated_bytes: number; estimated_gzip_bytes: number; estimate_basis: string
+  /** Upper estimate; null = not counted in time (the download still works). */
+  rows: number | null; max_rows: number | null; over_limit: boolean
+  estimated_bytes: number | null; estimated_gzip_bytes: number | null; estimate_basis: string
 }
 
 /** Rows above which the page recommends narrowing (≈ 1 h of all items at full rate). */
 export const LARGE_ROWS = 300_000
 
-/** The estimate URL for a download URL built by api.exportUrl (same parameters). */
+/** Rows a spreadsheet can open in one file (Excel: 1,048,576). */
+export const SHEET_ROWS = 1_000_000
+
+/** The estimate URL for a download URL built by api.exportUrl / exportAllUrl (same parameters). */
 export function estimateUrl(downloadUrl: string): string {
+  if (downloadUrl.includes('/export.zip?')) return downloadUrl.replace('/export.zip?', '/export/estimate?all_runs=true&')
   return downloadUrl.replace('/export.csv?', '/export/estimate?')
 }
 
@@ -44,23 +49,32 @@ export function fmtBytes(n: number): string {
   return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
 }
 
-export type AdviceLevel = 'empty' | 'ok' | 'large' | 'over'
+export type ExportTarget = 'all' | 'run' | 'range'
+export type AdviceLevel = 'empty' | 'ok' | 'large' | 'over' | 'unknown'
 export interface Advice { level: AdviceLevel; summary: string; hints: string[] }
 
 /** What to tell the user before the download. Pure (unit-tested). */
-export function exportAdvice(e: ExportEstimate, ctx: { target: 'run' | 'range'; selectedParams: number }): Advice {
+export function exportAdvice(e: ExportEstimate, ctx: { target: ExportTarget; selectedParams: number }): Advice {
+  if (e.rows === null || e.estimated_bytes === null || e.estimated_gzip_bytes === null) {
+    return { level: 'unknown', summary: 'データが多いため、行数の確認を省略しました。このままダウンロードできます。', hints: [] }
+  }
+  if (e.rows === 0) return { level: 'empty', summary: '条件に合う行がありません。データ区分・対象・項目を確認してください。', hints: [] }
   const rows = e.rows.toLocaleString('ja-JP')
+  if (ctx.target === 'all') {
+    return { level: e.rows > LARGE_ROWS ? 'large' : 'ok', hints: [],
+      summary: `最大 ${rows} 行・ZIP 約 ${fmtBytes(e.estimated_gzip_bytes)}（展開すると約 ${fmtBytes(e.estimated_bytes)}）。`
+        + (e.rows > LARGE_ROWS ? '完了まで数分かかることがあります。' : '') }
+  }
   const size = `約 ${fmtBytes(e.estimated_bytes)}（転送は圧縮され約 ${fmtBytes(e.estimated_gzip_bytes)}）`
   const hints: string[] = []
   if (ctx.selectedParams === 0) hints.push('必要な項目だけを選ぶと行数が大きく減ります（IMU は 1 項目でも行数が多い）。')
-  if (ctx.target === 'range') hints.push('期間ではなく run を指定するか、期間を短く分けて複数回に分けて出力してください。')
-  else hints.push('run 単位で足りない場合は、項目を分けて複数のファイルに出力してください。')
-  if (e.rows === 0) return { level: 'empty', summary: '条件に合う行がありません。データ区分・対象・項目を確認してください。', hints: [] }
   if (e.over_limit) {
-    return { level: 'over', summary: `出力行数 ${rows} 行が上限 ${e.max_rows.toLocaleString('ja-JP')} 行を超えるため出力できません。`, hints }
+    hints.push('すべての記録が必要な場合は、対象で「すべて」を選ぶと ZIP で出力できます。')
+    return { level: 'over', summary: `出力行数（最大 ${rows} 行）が上限 ${(e.max_rows ?? 0).toLocaleString('ja-JP')} 行を超えるため出力できません。`, hints }
   }
+  if (e.rows > SHEET_ROWS) hints.push('Excel は 1 ファイル約 104 万行までしか開けません。対象で「すべて」を選ぶと、100 万行ごとに分けて出力します。')
   if (e.rows > LARGE_ROWS) {
-    return { level: 'large', summary: `${rows} 行・${size}。大きいため数十秒以上かかることがあります。`, hints }
+    return { level: 'large', summary: `最大 ${rows} 行・${size}。大きいため数十秒以上かかることがあります。`, hints }
   }
-  return { level: 'ok', summary: `${rows} 行・${size}`, hints: [] }
+  return { level: 'ok', summary: `最大 ${rows} 行・${size}`, hints: [] }
 }

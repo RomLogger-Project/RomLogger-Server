@@ -18,8 +18,9 @@
 | `/api/vehicles/{vid}/runs/{run_id}` | `tz` | run 詳細（segment、gap/event、宣言パラメーター、重複） |
 | `/api/vehicles/{vid}/series` | `parameter_ids`（最大 8）, `data=real|synthetic`, `run_id` または `from`/`to`（ISO8601・TZ 必須、最大 24 時間）, `time_basis=captured|received`, `max_points` | 時系列。`points` は `[epoch_ms, value]` または `null`（切れ目）。原本統計、欠測数、間引き有無、gap/event マーカー（`data`=real|synthetic|unknown と原値の `source_kind`） |
 | `/api/vehicles/{vid}/trips` | `date` または `run_id`, `data`, `tz` | 日別・run 別の GNSS 軌跡（区間ごと）、推定距離、速度統計。GNSS がない run は `track: null` |
-| `/api/vehicles/{vid}/export.csv` | `data`, `run_id` または `from_date`/`to_date`（最大 31 日）, `parameter_ids`, `include_position`, `include_markers`, `tz` | long 形式 CSV のストリーム。`X-Export-Rows` に事前件数（出力も同じ受信時刻上限を使うため通常一致するが、別トランザクションによる近似で厳密一致は保証しない）。上限超は 413。`Accept-Encoding: gzip` なら `Content-Encoding: gzip` で圧縮転送（保存内容は同じ CSV）。中断・打ち切り時は末尾に `#EXPORT_INCOMPLETE` 行 |
-| `/api/vehicles/{vid}/export/estimate` | export.csv と同じ | ダウンロード前の確認用。`{rows, max_rows, over_limit, estimated_bytes, estimated_gzip_bytes, estimate_basis}`。`rows` は export.csv の `X-Export-Rows` と同じ数え方（同じ検証・同じ受信時刻上限）。サイズは合成 1 時間 run の平均行長（331 B/行、gzip 約 11%）からの目安 |
+| `/api/vehicles/{vid}/export.csv` | `data`, `run_id` または `from_date`/`to_date`（最大 31 日）, `parameter_ids`, `include_position`, `include_markers`, `tz` | long 形式 CSV のストリーム。見積もり行数が上限（既定 500 万行）を超えると 413。`Accept-Encoding: gzip` なら `Content-Encoding: gzip` で圧縮転送（保存内容は同じ CSV）。中断・打ち切り時は末尾に `#EXPORT_INCOMPLETE` 行。以前の `X-Export-Rows` ヘッダーは廃止（正確な事前件数の問い合わせが実データで時間切れになるため） |
+| `/api/vehicles/{vid}/export.zip` | `data`, `include_position`, `include_markers`, `tz` | 車両の全 run・全項目を 1 つの ZIP でストリーム。run ごとに 1 CSV（形式は export.csv と同じ、100 万行ごとに `_part2` 以降へ分割）。対象は指定した区分の観測がある run。行数の上限なし。中断時は `EXPORT_INCOMPLETE.txt` が入る。対象がなければ 404 `no_data` |
+| `/api/vehicles/{vid}/export/estimate` | export.csv と同じ。`all_runs=true` で export.zip の見積もり | ダウンロード前の目安。`{rows, max_rows, over_limit, estimated_bytes, estimated_gzip_bytes, estimate_basis}`。`rows` は「観測件数 × 定義された項目数」による上限側の見積もりで、値の欠けは引かない。時間内に数えられなければ `rows` とサイズは null（ダウンロードは可能）。サイズは合成 1 時間 run の平均行長（331 B/行、gzip 約 11%）からの目安 |
 
 ## CSV の列
 

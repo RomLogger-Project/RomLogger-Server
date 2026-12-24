@@ -55,32 +55,37 @@ def calendar(conn, vid: UUID, tz: str, lo: datetime, hi: datetime) -> list[dict]
 
 # ------------------------------------------------------------------------ runs
 
-# Observations use the partial unique index (run_id, sequence) WHERE kind='observation';
-# gap/event records are looked up by time near the run (vehicle_time index), so no
-# query scans the whole vehicle history. A run with only gap/event records falls back
-# to _RUN_AGG_MARKERS_ONLY.
-_RUN_AGG = """
-  WITH o AS (
-    SELECT r.run_id, min(r.captured_at) AS ofirst, max(r.captured_at) AS olast,
-      count(*) FILTER (WHERE r.source_kind<>'synthetic') AS real_obs,
-      count(*) FILTER (WHERE r.source_kind='synthetic') AS synth_obs,
-      count(*) FILTER (WHERE COALESCE(r.sensor_kind,'ecu')='ecu') AS ecu_obs,
-      count(*) FILTER (WHERE r.sensor_kind='gnss') AS gnss_obs,
-      count(*) FILTER (WHERE r.sensor_kind='imu') AS imu_obs,
-      min(r.received_at) AS first_received, max(r.received_at) AS last_received,
-      array_agg(DISTINCT r.source_kind) AS sources
-    FROM v1_records r
-    WHERE r.kind='observation' AND r.run_id = ANY(%(ids)s::uuid[]) AND r.vehicle_id=%(v)s
-    GROUP BY r.run_id)
-  SELECT o.*, m.gaps, m.events, m.msources,
-    LEAST(o.ofirst, m.mfirst) AS first, GREATEST(o.olast, m.mlast) AS last
-  FROM o CROSS JOIN LATERAL (
-    SELECT count(*) FILTER (WHERE r.kind='gap') AS gaps, count(*) FILTER (WHERE r.kind='event') AS events,
-      min(r.captured_at) AS mfirst, max(r.captured_at) AS mlast,
-      array_agg(DISTINCT r.source_kind) FILTER (WHERE r.source_kind IS NOT NULL) AS msources
-    FROM v1_records r
-    WHERE r.vehicle_id=%(v)s AND r.run_id=o.run_id AND r.kind IN ('gap','event')
-      AND r.captured_at >= o.ofirst - interval '1 day' AND r.captured_at <= o.olast + interval '1 day') m"""
+# Observations use the partial unique index (run_id, sequence) WHERE kind='observation',
+# one statement per run, so statement_timeout applies to a run and not to the whole list.
+# gap/event records have no index of their own: they are read in ONE pass over the time
+# span of the runs. (A lookup per run re-read every record of the day for each run and
+# timed out once a day held a few dozen runs.) A run with only gap/event records falls
+# back to _RUN_AGG_MARKERS_ONLY.
+_RUN_AGG_OBS = """
+  SELECT %(id)s::uuid AS run_id, min(r.captured_at) AS ofirst, max(r.captured_at) AS olast,
+    count(*) FILTER (WHERE r.source_kind<>'synthetic') AS real_obs,
+    count(*) FILTER (WHERE r.source_kind='synthetic') AS synth_obs,
+    count(*) FILTER (WHERE COALESCE(r.sensor_kind,'ecu')='ecu') AS ecu_obs,
+    count(*) FILTER (WHERE r.sensor_kind='gnss') AS gnss_obs,
+    count(*) FILTER (WHERE r.sensor_kind='imu') AS imu_obs,
+    min(r.received_at) AS first_received, max(r.received_at) AS last_received,
+    array_agg(DISTINCT r.source_kind) AS sources
+  FROM v1_records r
+  WHERE r.kind='observation' AND r.run_id=%(id)s AND r.vehicle_id=%(v)s
+  HAVING count(*) > 0"""
+
+# Markers up to one day before/after the observations of their run belong to its span.
+_RUN_AGG_MARKERS = """
+  SELECT r.run_id, count(*) FILTER (WHERE r.kind='gap') AS gaps,
+    count(*) FILTER (WHERE r.kind='event') AS events,
+    min(r.captured_at) AS mfirst, max(r.captured_at) AS mlast,
+    array_agg(DISTINCT r.source_kind) AS msources
+  FROM v1_records r
+  JOIN unnest(%(ids)s::uuid[], %(los)s::timestamptz[], %(his)s::timestamptz[]) AS o(run_id, lo, hi)
+    ON o.run_id = r.run_id AND r.captured_at >= o.lo AND r.captured_at <= o.hi
+  WHERE r.vehicle_id=%(v)s AND r.kind IN ('gap','event')
+    AND r.captured_at >= %(lo)s AND r.captured_at <= %(hi)s
+  GROUP BY r.run_id"""
 
 _RUN_AGG_MARKERS_ONLY = """
   SELECT r.run_id, min(r.captured_at) AS first, max(r.captured_at) AS last,
@@ -96,7 +101,21 @@ _RUN_AGG_MARKERS_ONLY = """
 
 
 def run_aggregates(conn, vid: UUID, ids: list, lo=None, hi=None) -> list[dict]:
-    rows = conn.execute(_RUN_AGG, {"v": vid, "ids": ids}).fetchall()
+    rows = []
+    for i in ids:
+        rows += conn.execute(_RUN_AGG_OBS, {"v": vid, "id": i}).fetchall()
+    if rows:
+        day = timedelta(days=1)
+        los, his = [r["ofirst"] - day for r in rows], [r["olast"] + day for r in rows]
+        marks = {m["run_id"]: m for m in conn.execute(_RUN_AGG_MARKERS, {
+            "v": vid, "ids": [r["run_id"] for r in rows], "los": los, "his": his,
+            "lo": min(los), "hi": max(his)})}
+        for r in rows:
+            m = marks.get(r["run_id"])
+            r.update(gaps=m["gaps"] if m else 0, events=m["events"] if m else 0,
+                     msources=m["msources"] if m else None,
+                     first=min(r["ofirst"], m["mfirst"]) if m else r["ofirst"],
+                     last=max(r["olast"], m["mlast"]) if m else r["olast"])
     missing = [i for i in ids if i not in {r["run_id"] for r in rows}]
     if missing:
         rows += conn.execute(_RUN_AGG_MARKERS_ONLY, {"v": vid, "ids": missing, "lo": lo, "hi": hi}).fetchall()

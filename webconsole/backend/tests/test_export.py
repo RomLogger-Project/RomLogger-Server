@@ -15,6 +15,7 @@ import json
 import os
 import secrets
 import uuid
+import zipfile
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -27,9 +28,10 @@ from romlogger_web import queries as q
 from authutil import logged_in, make_settings
 from romlogger_web.app import create_app
 from romlogger_web.config import Settings
-from romlogger_web.db import Database
+from romlogger_web.db import Database, DataError
 from romlogger_web.http import csv_safe
 from romlogger_web.queries import export as qx
+from romlogger_web.queries.common import _cls, _marker_keep, _run_cls_ctes
 from romlogger_web.routes import export as rx
 
 from conftest import ADMIN
@@ -131,6 +133,37 @@ def edge(pg):
     synthdb.drop(ADMIN, name)
 
 
+_REF_WINDOW = """r.vehicle_id=%(v)s
+        AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
+        AND (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid)
+        AND (%(cut)s::timestamptz IS NULL OR r.received_at <= %(cut)s::timestamptz)"""
+
+
+def reference_query(data: str, select: str, order: str = "", join: str = "") -> str:
+    """The former one-statement export query (the oracle for the stepwise export)."""
+    agent_runs = (f"SELECT DISTINCT r.run_id FROM v1_records r WHERE {_REF_WINDOW} "
+                  "AND %(markers)s AND r.kind IN ('gap','event') AND r.source_kind='agent'")
+    return f"""WITH {_run_cls_ctes(agent_runs)}
+      SELECT {select}
+      FROM v1_records r
+      LEFT JOIN arun ON arun.run_id = r.run_id
+      LEFT JOIN v1_values v ON v.record_id = r.record_id
+        AND (cardinality(%(pids)s::text[]) = 0 OR v.parameter_id = ANY(%(pids)s::text[]))
+        AND (%(pos)s OR v.parameter_id <> ALL(%(posids)s::text[])){join}
+      WHERE {_REF_WINDOW}
+        AND ((r.kind='observation' AND {_cls(data)} AND v.parameter_id IS NOT NULL)
+             OR (%(markers)s AND r.kind IN ('gap','event') AND {_marker_keep(data)}))
+      {order}"""
+
+
+REF_COLUMNS = f"""r.record_id, r.run_id, r.segment_id, r.kind, r.captured_at, r.received_at,
+  r.source_kind, CASE WHEN r.kind='observation' THEN COALESCE(r.sensor_kind,'ecu') END AS sensor_kind,
+  r.profile_revision_id, r.sequence, v.parameter_id, v.value,
+  CASE WHEN r.kind <> 'observation' THEN left(r.payload->>'event_type', 120) END AS event_type,
+  {qx.DATA_CLASS_OUT} AS data_class"""
+
+
+
 def reference_csv(web_url: str, vid: str, data: str, *, run_id=None, lo=None, hi=None, pids=(),
                   pos=False, markers=True, tz="Asia/Tokyo") -> str:
     """The pre-W2-B Python formatter (csv.writer per row), unchanged."""
@@ -151,8 +184,8 @@ def reference_csv(web_url: str, vid: str, data: str, *, run_id=None, lo=None, hi
                   "posids": list(q.POSITION_IDS), "markers": markers,
                   "cut": conn.execute("SELECT now() AS t").fetchone()["t"]}
         profs = q.profiles(conn, uuid.UUID(vid))
-        for r in conn.execute(qx.export_query(
-                data, qx.EXPORT_COLUMNS, "ORDER BY r.captured_at, r.record_id, v.parameter_id"), params):
+        for r in conn.execute(reference_query(
+                data, REF_COLUMNS, "ORDER BY r.captured_at, r.record_id, v.parameter_id"), params):
             name = unit = None
             if r["parameter_id"] is not None:
                 name, unit = (profs.get(r["profile_revision_id"]) or {}).get(
@@ -215,17 +248,16 @@ def test_scenario_range_matches_reference(edge, data, markers, pids, pos):
     hi = datetime(2026, 12, 22, tzinfo=ZoneInfo("Asia/Tokyo")).astimezone(timezone.utc)
     ref = reference_csv(edge["web_url"], va, data, lo=lo, hi=hi, pids=pids, pos=pos, markers=markers)
     assert r.content.decode("utf-8") == ref and ref.count("\r\n") > 10
-    assert int(r.headers["x-export-rows"]) == len(list(csv.reader(io.StringIO(ref)))) - 1
+    est = c.get(f"/api/vehicles/{va}/export/estimate", params=params).json()
+    assert est["rows"] >= len(list(csv.reader(io.StringIO(ref)))) - 1      # an upper estimate
 
 
-def test_late_upload_past_cutoff_is_neither_counted_nor_streamed(edge):
+def test_late_upload_past_cutoff_is_not_exported(edge):
     c, va = edge["client"], edge["va"]
     r = _get(c, va, run_id=edge["runs"]["edge"])
     rows = list(csv.DictReader(io.StringIO(r.content.decode("utf-8-sig"))))
     assert edge["runs"]["late_record"] not in {x["record_id"] for x in rows}
-    assert int(r.headers["x-export-rows"]) == len(rows)
-    est = c.get(f"/api/vehicles/{va}/export/estimate", params={"run_id": edge["runs"]["edge"]}).json()
-    assert est["rows"] == len(rows)
+    assert rows
 
 
 def test_gzip_transfer_is_the_same_csv(edge):
@@ -248,7 +280,9 @@ def test_estimate(edge):
     p = {"from_date": "2026-12-10", "to_date": "2026-12-21"}
     est = c.get(base + "/estimate", params=p).json()
     r = _get(c, va, **p)
-    assert est["rows"] == int(r.headers["x-export-rows"]) and est["over_limit"] is False
+    n = r.text.count("\r\n") - 1
+    # upper estimate: the scenario omits P58 from every 10th ECU record
+    assert n <= est["rows"] < n * 1.05 and est["over_limit"] is False
     assert est["max_rows"] == Settings(database_url=None).export_max_rows
     assert 0.5 < est["estimated_bytes"] / len(r.content) < 2.0
     assert 0 < est["estimated_gzip_bytes"] < est["estimated_bytes"]
@@ -271,6 +305,17 @@ def test_estimate_over_limit(edge):
     db.close()
 
 
+def test_row_limit_is_enforced_while_streaming_without_an_estimate(edge, monkeypatch):
+    s = make_settings(edge["web_url"], export_max_rows=1500, statement_timeout_ms=500)
+    monkeypatch.setattr(rx.qx, "estimate_query", lambda data: "SELECT pg_sleep(60), %(v)s::uuid")
+    db = Database(s)
+    with logged_in(create_app(s, db), "viewer") as c:
+        text = _get(c, edge["va"], from_date="2026-12-10", to_date="2026-12-21").text
+    db.close()
+    body, mark = text.split("\r\n#EXPORT_INCOMPLETE")
+    assert body.count("\r\n") == 1501 and "上限" in mark
+
+
 def test_unknown_time_zone_is_rejected_before_streaming(edge):
     c, va = edge["client"], edge["va"]
     r = c.get(f"/api/vehicles/{va}/export.csv", params={"run_id": edge["runs"]["edge"], "tz": "Mars/Olympus"})
@@ -287,3 +332,118 @@ def test_accepts_gzip_parsing():
     assert not rx._accepts_gzip(R("identity"))
     assert not rx._accepts_gzip(R(None))
     assert not rx._accepts_gzip(R("x-gzip"))
+
+
+# ------------------------------------------------------- stepwise read and ZIP
+
+RANGE = {"from_date": "2026-12-10", "to_date": "2026-12-21"}
+
+
+def _zip(c, vid, **params):
+    r = c.get(f"/api/vehicles/{vid}/export.zip", params=params)
+    assert r.status_code == 200, r.text
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert z.testzip() is None
+    return r, z
+
+
+@pytest.mark.parametrize("step", [1, 7])
+def test_step_size_does_not_change_the_csv(edge, monkeypatch, step):
+    """Boundaries between steps (also inside records of the same time) lose or repeat nothing."""
+    c, va = edge["client"], edge["va"]
+    run = {"run_id": edge["runs"]["edge"]}
+    want = _get(c, va, **run).content
+    monkeypatch.setattr(rx, "STEP_RECORDS", step)
+    assert _get(c, va, **run).content == want
+
+
+def test_timed_out_step_is_retried_with_fewer_records(edge, monkeypatch):
+    c, va = edge["client"], edge["va"]
+    want = _get(c, va, **RANGE).content
+    real, sizes = rx._Reader._read_step, []
+
+    def slow(self, scope, key):
+        sizes.append(self.step)
+        if self.step > 300:
+            raise DataError(504, "db_timeout", "x")
+        return real(self, scope, key)
+    monkeypatch.setattr(rx._Reader, "_read_step", slow)
+    assert _get(c, va, **RANGE).content == want
+    assert max(sizes) > 300 and min(sizes) <= 300
+
+    def never(self, scope, key):
+        raise DataError(504, "db_timeout", "x")
+    monkeypatch.setattr(rx._Reader, "_read_step", never)
+    assert "#EXPORT_INCOMPLETE" in _get(c, va, **RANGE).text
+
+
+def test_download_works_without_an_estimate(edge, monkeypatch):
+    """The count is only a hint: a statement timeout there must not block the download."""
+    c, va = edge["client"], edge["va"]
+    want = _get(c, va, **RANGE).content
+    monkeypatch.setattr(rx.qx, "estimate_query", lambda data: "SELECT pg_sleep(60), %(v)s::uuid")
+    s = make_settings(edge["web_url"], statement_timeout_ms=500)
+    db = Database(s)
+    with logged_in(create_app(s, db), "viewer") as c2:
+        est = c2.get(f"/api/vehicles/{va}/export/estimate", params=RANGE)
+        assert est.status_code == 200
+        assert est.json()["rows"] is None and est.json()["over_limit"] is False
+        assert _get(c2, va, **RANGE).content == want
+    db.close()
+
+
+def test_zip_holds_every_run_as_the_same_csv(edge):
+    c, va = edge["client"], edge["va"]
+    r, z = _zip(c, va)
+    assert r.headers["content-type"] == "application/zip" and ".zip" in r.headers["content-disposition"]
+    runs = c.get(f"/api/vehicles/{va}/runs", params={"data": "real", "limit": 200}).json()["items"]
+    runs = {x["run_id"] for x in runs if x["real_observations"]}
+    assert {n.rsplit("_", 1)[1] for n in z.namelist()} == {x[:8] + ".csv" for x in runs}
+    for name in z.namelist():
+        run = next(x for x in runs if x[:8] + ".csv" == name.rsplit("_", 1)[1])
+        assert z.read(name) == _get(c, va, run_id=run).content
+    text = b"".join(z.read(n) for n in z.namelist())
+    assert b"gnss.latitude" not in text and b"gnss.speed" in text and b",synthetic," not in text
+    est = c.get(f"/api/vehicles/{va}/export/estimate", params={"all_runs": "true"}).json()
+    assert est["rows"] >= sum(z.read(n).count(b"\r\n") - 1 for n in z.namelist()) and est["max_rows"] is None
+
+
+def test_zip_position_class_and_scope(edge):
+    c, va = edge["client"], edge["va"]
+    _, z = _zip(c, va, include_position="true", include_markers="false")
+    text = b"".join(z.read(n) for n in z.namelist())
+    assert b"gnss.latitude" in text and b",gap," not in text
+    _, z = _zip(c, va, data="synthetic")
+    rows = [x for n in z.namelist() for x in csv.DictReader(io.StringIO(z.read(n).decode("utf-8-sig")))]
+    assert rows and {x["data_class"] for x in rows if x["record_kind"] == "observation"} == {"synthetic"}
+    assert c.get(f"/api/vehicles/{uuid.uuid4()}/export.zip").status_code == 404
+    vb = synthdb.uid("vehicle", "B")
+    assert c.get(f"/api/vehicles/{vb}/export.zip", params={"data": "synthetic"}).json()["error"]["code"] == "no_data"
+
+
+def test_zip_splits_large_runs(edge, monkeypatch):
+    c, va = edge["client"], edge["va"]
+    _, whole = _zip(c, va)
+    monkeypatch.setattr(rx, "ZIP_PART_ROWS", 20_000)
+    _, z = _zip(c, va)
+    assert any("_part2" in n for n in z.namelist())
+    header = whole.read(whole.namelist()[0]).split(b"\r\n")[0]
+    for name in whole.namelist():
+        parts = [z.read(n) for n in z.namelist() if n.startswith(name[:-4])]
+        assert all(p.startswith(header) and p.count(b"\r\n") <= 20_001 for p in parts)
+        assert b"".join(p[len(header) + 2:] for p in parts) == whole.read(name)[len(header) + 2:]
+
+
+def test_interrupted_zip_is_valid_and_marked(edge, monkeypatch):
+    c, va = edge["client"], edge["va"]
+    real, calls = rx._Reader._read_step, []
+
+    def broken(self, scope, key):
+        calls.append(1)
+        if len(calls) > 3:
+            raise DataError(503, "db_unavailable", "x")
+        return real(self, scope, key)
+    monkeypatch.setattr(rx._Reader, "_read_step", broken)
+    _, z = _zip(c, va)
+    assert z.namelist()[-1] == "EXPORT_INCOMPLETE.txt" and len(z.namelist()) == 3
+    assert "#EXPORT_INCOMPLETE" in z.read(z.namelist()[1]).decode("utf-8-sig")

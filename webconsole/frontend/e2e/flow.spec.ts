@@ -78,6 +78,15 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   expect(text.split('\n')[0]).toContain('record_id,run_id,segment_id,record_kind')
   expect(text).not.toContain('gnss.latitude')
   await shot('5-export')
+  // 5b. Everything as one ZIP: the default when the page is opened from the menu
+  await page.goto('/export')
+  await expect(link).toHaveAttribute('href', /export\.zip\?data=real$/)
+  await expect(page.locator('[data-test="export-params"]')).toHaveCount(0)
+  await expect(est).toContainText('ZIP')
+  const zip = await page.request.get((await link.getAttribute('href'))!)
+  expect(zip.status()).toBe(200)
+  expect((await zip.body()).subarray(0, 2).toString()).toBe('PK')
+  await shot('5b-export-all')
 
   expect(external, 'no external requests with tiles off').toEqual([])
   expect(cspErrors).toEqual([])
