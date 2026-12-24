@@ -136,11 +136,12 @@ const QUALITY_TEXT: Record<string, string> = {
   not_applicable: '対象外', awaiting_observations: '観測待ち', observed: '計画どおりの観測を確認', unverifiable: '確認できません',
 }
 export const applyText = (s: string) => APPLY_TEXT[s] ?? s
-export const deliveryText = (s: string) => DELIVERY_TEXT[s] ?? s
+export const deliveryText = (s: string, outcome?: string | null) =>
+  s === 'pending' && outcome === 'waiting_for_recording' ? '記録待ち（次の記録で ECU の値が届いたら配送）' : DELIVERY_TEXT[s] ?? s
 export const qualityText = (q: PlanCommand['stages']['quality']) => (QUALITY_TEXT[q.state] ?? q.state) + (q.synthetic ? '（合成データ）' : '')
 
 /** Most advanced command (latest issued) drives the summary; every command is listed separately too. */
-export function lifecycle(d: Pick<PlanDetail, 'state' | 'approval' | 'commands' | 'history'>): Step[] {
+export function lifecycle(d: Pick<PlanDetail, 'state' | 'approval' | 'commands' | 'history' | 'outcome'>): Step[] {
   const approvedEver = d.history.some((h) => h.decision === 'approved') || d.approval.approval_scope_id !== null
   const stopped = d.state === 'rejected' || d.state === 'revoked' || d.state === 'superseded' || d.state === 'expired'
   const cmd = d.commands[d.commands.length - 1]
@@ -161,7 +162,7 @@ export function lifecycle(d: Pick<PlanDetail, 'state' | 'approval' | 'commands' 
   }
   const del = String(cmd.stages.delivery)
   steps[2].state = del === 'not_delivered' ? 'stopped' : del === 'pending' ? 'current' : 'done'
-  steps[2].text = deliveryText(del)
+  steps[2].text = deliveryText(del, d.outcome)
   const app = cmd.stages.application
   steps[3].text = applyText(app)
   steps[3].state = app === 'not_started' ? (del === 'pending' ? 'todo' : 'current')

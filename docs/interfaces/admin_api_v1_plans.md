@@ -69,11 +69,12 @@
 | `approval` | `{"state", "approval_scope_id", "expires_at"}` |
 | `commands[]` | 配送登録ごとの `stages`：`accepted`（承認）／`delivery`（`pending`・`leased`・`delivered`・`not_delivered`）／`application`（端末の報告：`not_started`・`received`・`applying`・`applied_unverified`・`verified`・`failed`…）／`quality`（Server 側の観測確認：`not_applicable`・`awaiting_observations`・`observed`・`unverifiable`、合成データは `synthetic: true`）。**承認・配送待ち・端末 ACK・適用・観測は別物として表示する** |
 | `delivery` | `simulated_devices`（この車両で simulated かつ未失効の端末）、`command_claim_enabled`、`simulated_delivery_enabled`（Server の現在のフラグ）。`simulated` は歴史的な名前で「計画配送を許可した端末」を指す（#151）。以前の `real_vehicle_delivery` は廃止 |
+| `outcome` | 最新の配送の要約（[measurement_plan_v1 §0](measurement_plan_v1.md)）。`waiting_for_recording` は、次の記録で ECU の値が届くまで配送を待っている |
 | `available_actions` | 現在成功しうる操作（`approve`・`reject`・`issue`・`revoke` の部分集合）。UI のボタン表示用のヒントで、実際の可否は各 POST が行ロック下で再判定する |
 
 ### POST `/admin/v1/plans/apply` — 計測を変更する（200、#154）
 
-`{"vehicle_id", "purpose", "parameters": [{"parameter_id", "rate_hz"}], "device_id": null, "expires_in_seconds": 900}`（後の2つは省略可）。検証と配送登録を1回で行う。結果は [measurement_plan_v1 §0](measurement_plan_v1.md) ＋ `audit_recorded`。技術的に受け付けられないときも 200 で `accepted: false`。監査の操作名は `plan.apply`。直接要求の `history[].decided_by` には `"automatic": true` が付く。
+`{"vehicle_id", "purpose", "parameters": [{"parameter_id", "rate_hz"}], "device_id": null, "expires_in_seconds": 900}`（後の2つは省略可。期限の省略時は、ECU を計測中なら900秒、それ以外は86400秒）。検証と配送登録を1回で行う。結果は [measurement_plan_v1 §0](measurement_plan_v1.md) ＋ `audit_recorded`。技術的に受け付けられないときも 200 で `accepted: false`。監査の操作名は `plan.apply`。直接要求の `history[].decided_by` には `"automatic": true` が付く。
 
 ### POST `/admin/v1/plans` — 下書き作成（201）
 

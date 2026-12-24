@@ -1,4 +1,5 @@
 """Fail-closed configuration, and the Entra (AzureProvider) shape offline (no network to Entra)."""
+import os
 import base64
 import hashlib
 import html
@@ -66,6 +67,18 @@ def test_backends_load_contract_functions():
     assert not hasattr(b.plan, "approve")  # approval/delivery stay CLI-only
     with pytest.raises(ValueError):
         backends.load("other")
+
+
+@pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="PostgreSQL required")
+def test_product_backend_refuses_another_schema_version(monkeypatch, tmp_path):
+    from product_mcp.server import build_from_settings
+    from product_v1 import store
+    settings = config.load({**GOOD, "MCP_BACKEND": "product", "DATABASE_URL": os.environ["DATABASE_URL"],
+                            "MCP_STORAGE_DIR": str(tmp_path / "s")})
+    assert build_from_settings(settings)
+    monkeypatch.setattr(store, "SCHEMA_VERSION", "9999_other")
+    with pytest.raises(RuntimeError, match="schema version"):
+        build_from_settings(settings)
 
 
 def test_entra_proxy_metadata_and_upstream_redirect(tmp_path):

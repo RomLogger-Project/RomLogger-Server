@@ -74,6 +74,8 @@ describe('lifecycle keeps approval, queue, device report and observation separat
     const s = lifecycle(plan({ state: 'approved', approval: approved, commands: [cmd('pending', 'not_started', 'not_applicable')] }))
     expect(by(s)).toMatchObject({ queued: 'current', device: 'todo', observed: 'na' })
     expect(s[2].text).toContain('配送待ち')
+    const w = lifecycle(plan({ state: 'approved', approval: approved, outcome: 'waiting_for_recording', commands: [cmd('pending', 'not_started', 'not_applicable')] }))
+    expect(w[2]).toMatchObject({ state: 'current', text: expect.stringContaining('記録待ち') })
   })
   it('device ACK is not application, applied is not observed', () => {
     expect(by(lifecycle(plan({ state: 'approved', approval: approved, commands: [cmd('delivered', 'received', 'not_applicable')] }))))

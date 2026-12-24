@@ -205,6 +205,7 @@ age -d -i /path/to/backup_key.txt romlogger_YYYYMMDDTHHMMSS.NNNNNNNNNZ.dump.age 
 # owner 側の一回実行コンテナだけを復元先へ向ける（DB 名だけを指定。パスワードをコマンド行・履歴に入れない）
 ROMLOGGER_TARGET_DB=romlogger_restore $P --profile ops run --rm ops python -m product_v1.migrate check
 ROMLOGGER_TARGET_DB=romlogger_restore $P run --rm db-setup     # 復元先にロール権限を再適用
+# Web を使う環境では、compose.webconsole.yaml も重ねて web-role-setup を復元先へ実行する（romlogger_web の権限）
 ```
 
 - `ROMLOGGER_TARGET_DB` は `db-setup`／`ops`／`mcp-admin` の接続先 DB 名だけを変える（既定 `romlogger`）。`api-v1`／`product-mcp` は常に `romlogger` を使う。作業後はシェルに残さない（`unset ROMLOGGER_TARGET_DB`）。owner のパスワードは `.env.production` からだけ読まれる。

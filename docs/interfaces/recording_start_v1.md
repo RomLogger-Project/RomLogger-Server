@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 状態 | **Server 実装済み（2026-12-24、PR #177。main 統合・本番反映は未実施）。** 端末側（Android）は未実装で、端末との結合・実機・実車は未確認。§9 は所有者が決定済み |
+| 状態 | **Server 実装済み（2026-12-24、PR #177 で main に統合 `117fb00`、Lab 検証済み。本番は未反映）。** 端末側（Android）は未実装で、端末との結合・実機・実車は未確認。§9 は所有者が決定済み |
 | 目的 | 音声だけで、車を止めずに記録を始める・計測項目を変える |
 | 確認した版 | Server main `7610d6e`、Android main `d4f66a7`、Windows W1（RomRaider_agent PR #121）`eeccbc3`。端末の動作はコードを読んだ結果で、動作試験はしていない |
 | 関連 | [wire v1](server_agent_wire_v1.md)、[計測計画 v1](measurement_plan_v1.md)、[復旧 v1](measurement_plan_recovery_v1.md)、[表示の配送 v1](display_delivery_v1.md)、[配送の運用](../ops/plan_delivery.md) |

@@ -76,6 +76,8 @@ export interface PlanDetail {
   confirm_hash: string
   validation: Validation; draft_expires_at: string
   approval: { state: ApprovalState; approval_scope_id: string | null; expires_at: string | null; basis?: 'direct_request' | 'manual' | null }
+  /** result of the newest delivery, e.g. waiting_for_recording */
+  outcome?: string | null
   parameters: PlanParameter[]; commands: PlanCommand[]
   created_by: Actor | null; created_at: string; capability_snapshot_id: string | null
   base: { plan_revision_id: string; parameters: PlanParameter[] | null } | null

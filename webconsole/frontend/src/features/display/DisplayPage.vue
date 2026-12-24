@@ -26,7 +26,7 @@ const error = ref<string | null>(null)
 const busy = ref(false)
 const notice = ref<{ type: 'success' | 'warning' | 'error'; text: string } | null>(null)
 const deviceIds = ref<string[]>([])
-const form = reactive<DisplayForm>({ choice: 'standard', items: [], name: '', after: null, device: null, expires: 3600 })
+const form = reactive<DisplayForm>({ choice: 'standard', items: [], name: '', after: null, device: null, expires: null })
 
 async function reload() {
   const v = vehicleId.value
