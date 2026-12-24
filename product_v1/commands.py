@@ -191,6 +191,9 @@ def claim(device, body):
               actions,current_plan,applied_plan)).fetchone()
         if not row:
             return _none()
+        if row["action"] == plan_delivery.ACTION and not plan_delivery.ready_for_plan(
+                db, row, local.get("current_run_id")):
+            return _none()     # stays queued until the device measures (recording_start_v1 §3)
         lease = db.execute("""
             UPDATE v1_command_requests SET status='leased',
                 lease_until=LEAST(expires_at, now() + interval '30 seconds'),

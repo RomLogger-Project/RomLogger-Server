@@ -21,7 +21,7 @@ import os
 
 from ..principal import Principal
 from . import capacity, delivery
-from ._activation import (ACTION, COMMAND_MAX_SECONDS, activate, insert_apply_command,
+from ._activation import (ACTION, WAITING_SECONDS, activate, insert_apply_command,
                           pending_safety_commands)
 from .errors import PlanError
 from .service import (DIRECT_ACTOR, _catalog, _clean_purpose, _connect, _parse_parameters,
@@ -99,21 +99,23 @@ def _same_open_request(commands, device, parameters):
 
 
 def request_measurement_change(principal: Principal, vehicle_id, purpose, parameters,
-                               device_id=None, expires_in_seconds: int = DEFAULT_SECONDS) -> dict:
+                               device_id=None, expires_in_seconds: int | None = None) -> dict:
     """Validate and queue a change of read items/rates for ONE permitted device.
 
-    ``accepted`` means queued for the device's next pull, never applied. Refusals that the
+    ``accepted`` means queued for the device's next pull, never applied. By default it waits
+    15 minutes while the device measures the ECU, else up to a day for the next recording
+    (recording_start_v1 §3). Refusals that the
     caller can act on are returned (``accepted: false``); identity, scope and malformed
     input raise PlanError."""
     vid = _require(principal, "planner", vehicle_id)
     text = _clean_purpose(purpose)
     requested = _parse_parameters(parameters)
     wanted = _uuid(device_id, "device_id") if device_id is not None else None
-    if type(expires_in_seconds) is not int or not (
-            MIN_SECONDS <= expires_in_seconds <= COMMAND_MAX_SECONDS):
+    if expires_in_seconds is not None and (type(expires_in_seconds) is not int or not (
+            MIN_SECONDS <= expires_in_seconds <= WAITING_SECONDS)):
         raise PlanError("invalid_argument", "expires_in_seconds out of range",
                         {"field": "expires_in_seconds", "min": MIN_SECONDS,
-                         "max": COMMAND_MAX_SECONDS})
+                         "max": WAITING_SECONDS})
     with _connect() as db:
         db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE", (vid,))
         _vehicle_exists(db, vid)
@@ -135,8 +137,13 @@ def request_measurement_change(principal: Principal, vehicle_id, purpose, parame
             return refusal
         if pending_safety_commands(db, vid):
             return _refused("safety_command_pending")
+        measuring = delivery.measuring_ecu(db, vid, device)
+        keep_waiting = expires_in_seconds is None and not measuring
+        if expires_in_seconds is None:
+            expires_in_seconds = DEFAULT_SECONDS if measuring else WAITING_SECONDS
         commands = db.execute("""
             SELECT c.command_id, c.device_id, c.plan_revision_id, c.status, c.expires_at,
+                   c.expires_at-c.issued_at<make_interval(secs=>%s) AS short,
                    c.expires_at<=now() AS expired, t.state='active' AS current,
                    a.revoked_at IS NOT NULL AS revoked,
                    d.revoked_at IS NULL AS device_active, p.plan_payload->'parameters' AS parameters
@@ -148,15 +155,17 @@ def request_measurement_change(principal: Principal, vehicle_id, purpose, parame
             WHERE c.vehicle_id=%s AND c.action=%s
               AND c.status IN ('queued','leased','received','applying','applied_unverified','unknown')
             ORDER BY c.issued_at DESC, c.command_id
-        """, (vid, ACTION)).fetchall()
+        """, (WAITING_SECONDS, vid, ACTION)).fetchall()
         shown = [{k: p[k] for k in ("parameter_id", "name", "unit", "sensor_kind", "rate_hz",
                                     "verified")} for p in resolved]
         warnings = [p for p in problems if p["severity"] == "warning"]
         same = _same_open_request(commands, device,
                                   {p["parameter_id"]: p["rate_hz"] for p in resolved})
+        if same and keep_waiting and same["status"] == "queued" and same["short"]:
+            same = None     # asked while measuring, stopped since: replace it by one that waits
         if same:
             return _accepted("already_requested", same["plan_revision_id"], same["command_id"],
-                             device, same["expires_at"], shown, warnings,
+                             device, same["expires_at"], shown, warnings, not measuring,
                              command_status=same["status"])
         for c in commands:
             facts = {"plan_revision_id": str(c["plan_revision_id"]),
@@ -177,16 +186,19 @@ def request_measurement_change(principal: Principal, vehicle_id, purpose, parame
             expires_in_seconds, DIRECT_REASON)
         command_id = insert_apply_command(db, vid, device, task_id, plan_id, scope_id,
                                           issued, expires)
-    return _accepted("queued", plan_id, command_id, device, expires, shown, warnings,
+    return _accepted("queued", plan_id, command_id, device, expires, shown, warnings, not measuring,
                      replaced_plan_revision_id=str(previous) if previous else None)
 
 
-def _accepted(state, plan_id, command_id, device, expires, parameters, warnings, **facts):
+def _accepted(state, plan_id, command_id, device, expires, parameters, warnings, waits, **facts):
     return {"accepted": True, "state": state, "applied": False,
             "message": ("Waiting for the device to fetch the change. It is NOT applied yet; "
                         "check get_plan_status." if state == "queued" else
                         "The same change was already requested and is still open; nothing new was "
-                        "queued. Check get_plan_status."),
+                        "queued. Check get_plan_status.")
+            + (" The device is not measuring the ECU now: the change waits for the next recording "
+               "until expires_at." if waits else ""),
+            "waiting_for_recording": waits,
             "plan_revision_id": str(plan_id), "command_id": str(command_id),
             "device_id": str(device), "expires_at": expires.isoformat(),
             "parameters": parameters, "warnings": warnings, **facts}

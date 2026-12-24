@@ -85,7 +85,7 @@ class MockPlanService:
                 "approval": {"required": True, "state": "pending"}}
 
     def request_measurement_change(self, principal, vehicle_id, purpose, parameters,
-                                   device_id=None, expires_in_seconds=900):
+                                   device_id=None, expires_in_seconds=None):
         self._check(principal, "planner", vehicle_id)
         # Synthetic data only: there is no device to deliver to.
         return _refused("no_permitted_device")

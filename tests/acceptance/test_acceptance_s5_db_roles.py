@@ -156,6 +156,7 @@ def test_app_role_runs_device_flow_and_delivery(roles, api, monkeypatch):
     with api(roles["app_url"]) as client:
         dev = SyntheticAgent(client, a["device_id"], a["vehicle_id"], a["token"], seed=agent.seed)
         dev.profiles, dev._seq = dict(agent.profiles), agent._seq
+        assert dev.send(dev.ecu_records(1)).status_code == 200     # a plan waits for ECU values
         assert dev.reconcile().status_code == 200
         lease = dev.claim().json()
         assert lease["status"] == "leased", lease
@@ -289,7 +290,7 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch, api):
     assert first["state"] == second["state"] == "queued"
     assert ask(planner, 2)["state"] == "already_requested"
     st = lambda r: measurement.get_plan_status(planner, a["vehicle_id"], r["plan_revision_id"])  # noqa: E731
-    assert (st(first)["outcome"], st(second)["outcome"]) == ("cancelled", "waiting_for_device")
+    assert (st(first)["outcome"], st(second)["outcome"]) == ("cancelled", "waiting_for_recording")
 
     # S12 #94: request (mcp role) -> claim/report (app role) -> result (mcp role).
     from product_v1 import display
@@ -305,6 +306,24 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch, api):
             "result_reason": "display_save_failed", "reported_at": "2026-12-22T00:00:00Z"}).status_code == 200
     monkeypatch.setenv("DATABASE_URL", url)
     assert display.get_display_status(planner, a["vehicle_id"])["request"]["outcome"] == "failed"
+
+    # Recording start: the same split of roles; the mcp role also closes an expired request.
+    from product_v1 import recording
+    start = lambda: recording.request_recording_start(planner, a["vehicle_id"])  # noqa: E731
+    old = start()
+    with psycopg.connect(roles["owner"], autocommit=True) as db:
+        db.execute("SET session_replication_role=replica")
+        db.execute("UPDATE v1_recording_requests SET issued_at=now()-interval '5 min', "
+                   "expires_at=now()-interval '1 min'")
+    r = start()
+    assert r["recording_request_id"] != old["recording_request_id"]
+    with api(roles["app_url"]) as client:
+        assert client.post("/api/agent/v1/recording/claim", headers=h, json=base).json()["status"] == "offered"
+        assert client.post(f"/api/agent/v1/recording/{r['recording_request_id']}/reports", headers=h, json={
+            **base, "recording_request_id": r["recording_request_id"], "report_id": str(uuid4()),
+            "state": "started", "run_id": str(uuid4()), "reported_at": "2026-12-22T00:00:00Z"}).status_code == 200
+    monkeypatch.setenv("DATABASE_URL", url)
+    assert recording.get_recording_status(planner, a["vehicle_id"])["request"]["outcome"] == "started"
 
     for stmt in ("SELECT token_sha256 FROM v1_devices",
                  "SELECT * FROM samples",
@@ -329,6 +348,9 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch, api):
                  "UPDATE v1_display_requests SET preset='{}'",
                  "DELETE FROM v1_display_requests",
                  "INSERT INTO v1_display_reports SELECT * FROM v1_display_reports LIMIT 0",
+                 "UPDATE v1_recording_requests SET expires_at=now()",
+                 "DELETE FROM v1_recording_requests",
+                 "INSERT INTO v1_recording_reports SELECT * FROM v1_recording_reports LIMIT 0",
                  "SELECT sha256 FROM v1_logger_definitions",
                  "DELETE FROM v1_measurement_plans",
                  "SELECT * FROM v1_enrollment_codes",

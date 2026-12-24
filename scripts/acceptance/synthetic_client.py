@@ -224,7 +224,8 @@ class SyntheticAgent:
 
     def reconcile(self, revision: str = "acceptance-rev-1"):
         return self.call("POST", "/reconcile", self.envelope(
-            reported_at=iso(self.now()), client_state_revision=revision))
+            reported_at=iso(self.now()), client_state_revision=revision,
+            current_run_id=self.run_id))
 
     def claim(self, plan_revision_id: str | None = None, revision: str = "acceptance-rev-1"):
         return self.call("POST", "/commands/claim", self.envelope(

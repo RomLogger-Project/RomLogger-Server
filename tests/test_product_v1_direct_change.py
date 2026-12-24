@@ -282,7 +282,7 @@ def test_replaces_a_manually_approved_plan_and_respects_a_pending_stop(env):  # 
     assert ask(env, ["P8"])["replaced_plan_revision_id"] == d["plan_revision_id"]
 
 
-@pytest.mark.parametrize("bad", [{"expires_in_seconds": 59}, {"expires_in_seconds": 3601},
+@pytest.mark.parametrize("bad", [{"expires_in_seconds": 59}, {"expires_in_seconds": 86401},
                                  {"device_id": "x"}, {"params": []}])
 def test_malformed_input(env, bad):  # noqa: F811
     with pytest.raises(PlanError) as e:

@@ -2,6 +2,23 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [記録開始] AI からの記録開始と、計測計画の待機（2026-12-24、PR #177、本番未反映）
+
+### Added
+- 記録開始の指示：`POST /api/agent/v1/recording/claim`・`/recording/{id}/reports`、MCP `start_recording`・`get_recording_status`。契約は [recording_start_v1](../docs/interfaces/recording_start_v1.md)
+- 状態報告の任意キー `logger_state_reason`（本人が停止・ECU待ち）
+- migration `0013_recording_requests`（2表の追加。既存の表は不変、自動の down なし）
+
+### Changed
+- 計測計画は、端末の現在の run で ECU の値を直近30秒以内に受信しているときだけ渡す。それ以外は配送待ちのまま（`outcome` は `waiting_for_recording`）
+- 直接の計測変更の期限：省略時は、ECU を計測中なら15分、それ以外は24時間。上限を1時間から24時間にした
+- 計画に連動する表示は、期限を省略すると計画の期限まで待つ
+
+### Compatibility
+- 既存の端末 API の形は不変。端末の更新なしで計画の待機が効く。記録開始は対応する版の端末だけが取得する
+- 状態や観測を送らずに計画だけを取得する端末には、計画が渡らなくなる
+- DB の版が変わるため、`api-v1`・`product-mcp`・`admin-api`・`web` と DB を同じ更新窓で入れ替える
+
 ## [表示契約 1.2] 内蔵の表示に monitor を追加（#94、2026-12-23、PR #175）
 
 ### Added

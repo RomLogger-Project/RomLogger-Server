@@ -10,9 +10,11 @@
 
 ## 0. 直接の計測変更（2026-12-22 #154、通常の経路）
 
-`request_measurement_change(principal, vehicle_id, purpose, parameters, device_id=None, expires_in_seconds=900)`。MCP `apply_measurement_plan` と管理 API `POST /admin/v1/plans/apply` が使う。**1回の要求で検証・記録・配送登録まで行い、人の承認・ハッシュ入力・発行操作は要らない。** §3 の手動承認は互換のため残す。
+`request_measurement_change(principal, vehicle_id, purpose, parameters, device_id=None, expires_in_seconds=None)`。MCP `apply_measurement_plan` と管理 API `POST /admin/v1/plans/apply` が使う。**1回の要求で検証・記録・配送登録まで行い、人の承認・ハッシュ入力・発行操作は要らない。** §3 の手動承認は互換のため残す。
 
-**受け付ける条件（すべて）**：`planner` 役割と車両の権限（MCP ではスコープ `plan.draft` も）、配送スイッチ（2フラグ）、未失効で配送を許可した端末、下の技術検証。端末が複数なら `device_id` を求め、推測しない。要求の期限は60〜3600秒（既定900秒）で、延長しない。
+**受け付ける条件（すべて）**：`planner` 役割と車両の権限（MCP ではスコープ `plan.draft` も）、配送スイッチ（2フラグ）、未失効で配送を許可した端末、下の技術検証。端末が複数なら `device_id` を求め、推測しない。要求の期限は60〜86400秒で、延長しない。省略すると、ECU を計測中なら900秒、それ以外は86400秒。
+
+**記録していないとき（2026-12-24）**：計画は配送待ちのまま Server が預かり、端末の現在の run で ECU の値を直近30秒以内に受信してから渡す。古い計画の待ち方・置き換えは[記録開始 v1](recording_start_v1.md) §3。
 
 **技術検証**（§2 の検証に追加）：
 
@@ -38,7 +40,7 @@ GNSS・IMU の省略は従来どおり `null` のまま送り、端末の既定�
 
 **結果**：
 
-- 受付：`accepted: true`、`state` は `queued` か `already_requested`（同じ端末・項目・周期の要求がまだ完了していない。二重登録も期限延長もしない）、`applied: false`、`plan_revision_id`、`command_id`、`device_id`、`expires_at`、`parameters`、`warnings`。
+- 受付：`accepted: true`、`state` は `queued` か `already_requested`（同じ端末・項目・周期の要求がまだ完了していない。二重登録も期限延長もしない）、`applied: false`、`plan_revision_id`、`command_id`、`device_id`、`expires_at`、`parameters`、`warnings`、`waiting_for_recording`（次の記録を待つか）。
 - 拒否：`accepted: false`、`reason`、`message`。**何も変更しない**（いまの計画・タスク・配送待ちはそのまま）。
 
 | `reason` | 意味 |
@@ -54,7 +56,7 @@ GNSS・IMU の省略は従来どおり `null` のまま送り、端末の既定�
 
 **記録**：`v1_approval_scopes`／`v1_plan_decisions` は配送契約に必要なので作るが、`approved_by`／`decided_by` は `direct:<要求者>`、`reason` は「技術検証に合格、人の承認なし」の固定文。範囲はその要求だけで、期限も要求と同じ。取消は手動承認と同じ `revoke`。
 
-**`get_plan_status` の追加キー**：`approval.basis`（`direct_request`／`manual`）、`commands[].result_reason`（端末が報告した失敗・拒否の理由）、`outcome`（最新の配送の要約：`waiting_for_device`／`fetched_by_device`／`applying`／`applied_not_observed`／`observed`／`observed_synthetic`／`failed`／`rejected`／`expired`／`cancelled`／`unknown`、配送なしは null）。`state` は「まだ配送できるか」だけを示し、適用後でも期限が来れば `expired` になる。結果は `outcome` で見る。
+**`get_plan_status` の追加キー**：`approval.basis`（`direct_request`／`manual`）、`commands[].result_reason`（端末が報告した失敗・拒否の理由）、`outcome`（最新の配送の要約：`waiting_for_device`／`waiting_for_recording`／`fetched_by_device`／`applying`／`applied_not_observed`／`observed`／`observed_synthetic`／`failed`／`rejected`／`expired`／`cancelled`／`unknown`、配送なしは null）。`state` は「まだ配送できるか」だけを示し、適用後でも期限が来れば `expired` になる。結果は `outcome` で見る。
 
 端末との通信（claim／report／reconcile）と DB の構成は変えていない。
 

@@ -408,7 +408,7 @@ def json_size(obj) -> int:
 
 # Device status keys that are safe to show (no location, no token, no free text
 # beyond the bounded Agent-supplied ecu_state). Unknown keys are dropped.
-SAFE_STATUS_KEYS = ("logger_state", "agent_version", "acquisition", "spool", "run_id",
+SAFE_STATUS_KEYS = ("logger_state", "logger_state_reason", "agent_version", "acquisition", "spool", "run_id",
                     "segment_id", "profile_revision_id", "ecu_state", "link_error_count")
 
 

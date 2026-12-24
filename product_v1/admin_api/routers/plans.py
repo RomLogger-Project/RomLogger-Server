@@ -167,7 +167,7 @@ async def apply_change(request: Request, p: Principal = Depends(require_owner)):
         result = await run_in_threadpool(
             direct.request_measurement_change, p, b.get("vehicle_id"), b.get("purpose"),
             b.get("parameters"), b.get("device_id"),
-            b.get("expires_in_seconds", direct.DEFAULT_SECONDS))
+            b.get("expires_in_seconds"))
     except PlanError as exc:
         await run_in_threadpool(_audit, p, "plan.apply", None, "denied:" + exc.code)
         return _error(exc)
