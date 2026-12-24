@@ -432,6 +432,74 @@ def test_list_parameters_and_runs(car):
                 cursor=both["next_cursor"]).code == "invalid_cursor"
 
 
+def test_items_without_recent_values_do_not_scan_the_records(client, monkeypatch):
+    """Items that stopped, or never had a value, stay fast in a long recording that declares them."""
+    dev = make_device(client)
+    p, vid = reader(dev), dev["vehicle"]
+    silent = [f"ecu.silent_{i}" for i in range(40)]
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    prof = register(dev, [("ecu.old", "C"), ("ecu.now", "rpm")] + [(x, "u") for x in silent])
+    run, seg = uuid4(), uuid4()
+    first = obs(prof, 0, seg, t0, {"ecu.old": 80.0, "ecu.now": 1.0})
+    post(dev, run, [first])
+    # The silent items do have values on another vehicle.
+    other = make_device(client, "Synthetic vehicle (other)")
+    oprof = register(other, [(x, "u") for x in silent])
+    post(other, uuid4(), [obs(oprof, 0, uuid4(), t0, {x: 7.0 for x in silent})])
+    with store.connect() as db:
+        db.execute("""WITH r AS (
+              INSERT INTO v1_records(record_id,device_id,vehicle_id,run_id,segment_id,kind,sequence,
+                captured_at,source_kind,profile_revision_id,content_hash,payload,ingest_seq)
+              SELECT gen_random_uuid(),%s,%s,%s,%s,'observation',n,%s+n*interval '50 ms','ecu',%s,
+                repeat('0',64),'{}',n FROM generate_series(100,40099) n RETURNING record_id)
+            INSERT INTO v1_values(record_id,parameter_id,value) SELECT record_id,'ecu.now',2 FROM r""",
+                   (dev["device"], vid, run, seg, t0, prof))
+        db.execute("UPDATE v1_ingest_clock SET last_seq=40099 WHERE vehicle_id=%s", (vid,))
+    end = t0 + timedelta(hours=1)
+    post(dev, run, [obs(prof, 50000, seg, end, {"ecu.now": 3.0})])
+    monkeypatch.setattr(c, "STATEMENT_TIMEOUT_MS", 1000)   # scanning per item takes several seconds
+
+    params = {x["parameter_id"]: x for x in rm.list_parameters(p, vehicle_id=vid)["parameters"]}
+    assert params["ecu.old"]["last_captured_at"] == c.iso(t0)
+    assert params["ecu.now"]["last_captured_at"] == c.iso(end)
+    assert all(params[x]["last_captured_at"] is None for x in silent)
+
+    unknown = [f"ecu.unknown_{i}" for i in range(20)]      # not in any profile of the vehicle
+    latest = rm.get_vehicle_status(p, vehicle_id=vid,
+                                   parameter_ids=["ecu.old", *silent, *unknown])["latest"]
+    assert latest["ecu.old"]["value"] == 80.0 and latest["ecu.old"]["unit"] == "C"
+    assert latest["ecu.old"]["record_id"] == first["record_id"]
+    assert all(latest[x]["value"] is None for x in (*silent, *unknown))
+
+
+def test_latest_value_order_inside_a_batch_late_arrival_and_synthetic(client):
+    dev = make_device(client)
+    p, vid = reader(dev), dev["vehicle"]
+    t0 = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    prof = register(dev, (("P8", "rpm"),))
+    run, seg = uuid4(), uuid4()
+
+    def value(**kw):
+        cell = rm.get_vehicle_status(p, vehicle_id=vid, parameter_ids=["P8"], **kw)["latest"]["P8"]
+        last = rm.list_parameters(p, vehicle_id=vid, **kw)["parameters"][0]["last_captured_at"]
+        assert last == cell.get("captured_at")
+        return cell["value"]
+
+    # Newest capture first in the batch; another UTC offset must not matter.
+    newest = obs(prof, 1, seg, t0 + timedelta(seconds=9), {"P8": 9.0})
+    newest["captured_at"] = "2026-12-01T09:00:09+09:00"
+    post(dev, run, [newest, obs(prof, 0, seg, t0, {"P8": 1.0})])
+    assert value() == 9.0
+    post(dev, run, [obs(prof, 2, seg, t0 + timedelta(seconds=5), {"P8": 5.0})])      # late, older
+    assert value() == 9.0
+    post(dev, run, [obs(prof, 3, seg, t0 + timedelta(seconds=9), {"P8": 9.5})])      # same time: last received
+    assert value() == 9.5
+    post(dev, run, [obs(prof, 4, seg, t0 + timedelta(seconds=20), {"P8": 99.0}, source="synthetic")])
+    assert value() == 9.5 and value(include_synthetic=True) == 99.0
+    post(dev, run, [obs(prof, 5, seg, t0 + timedelta(seconds=30), {"P8": 30.0})])
+    assert value() == 30.0 and value(include_synthetic=True) == 30.0
+
+
 # ---- transaction safety ------------------------------------------------------
 def test_read_transaction_is_read_only_and_time_bounded(monkeypatch):
     with pytest.raises(ReadError) as ro:

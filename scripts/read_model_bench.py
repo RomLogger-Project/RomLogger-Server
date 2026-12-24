@@ -38,6 +38,8 @@ with store.connect() as db:
     db.execute("INSERT INTO v1_ingest_clock VALUES (%s,%s)", (vid, rows))
     db.execute("""INSERT INTO v1_values SELECT r.record_id,p,random()*1000
         FROM v1_records r, unnest(%s::text[]) p WHERE r.vehicle_id=%s""", (pids, vid))
+    db.execute("""INSERT INTO v1_latest_values SELECT vehicle_id,p,true,record_id,captured_at,ingest_seq
+        FROM v1_records, unnest(%s::text[]) p WHERE vehicle_id=%s AND ingest_seq=%s""", (pids, vid, rows))
 print(f"seed: {rows} observations x {nparams} params in {time.perf_counter()-t:.1f}s")
 pr = Principal("bench|reader", frozenset({"reader"}), frozenset({vid}))
 V = str(vid)

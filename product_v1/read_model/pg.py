@@ -53,13 +53,15 @@ _STATS = f"""SELECT v.parameter_id, r.profile_revision_id, count(*) AS n, min(v.
   GROUP BY v.parameter_id, r.profile_revision_id"""
 
 # Latest observation per parameter by capture time; ingest_seq breaks ties so a
-# late-arriving *older* capture never replaces a newer one.
-_LATEST = f"""SELECT p.pid, x.* FROM unnest(%(pids)s::text[]) AS p(pid)
-  CROSS JOIN LATERAL (
-    SELECT {_ROW_COLS}, v.value FROM v1_records r
-    JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id=p.pid
-    WHERE {_OBS}
-    ORDER BY r.captured_at DESC, r.ingest_seq DESC LIMIT 1) x"""
+# late-arriving *older* capture never replaces a newer one. ``v1_latest_values`` is kept by
+# ingest (store._update_latest). Searching the records instead reads all of them for an item
+# without a recent value, which hit the time limit at ~300k records.
+_LATEST = f"""SELECT DISTINCT ON (l.parameter_id) l.parameter_id AS pid, {_ROW_COLS}, v.value
+  FROM v1_latest_values l
+  JOIN v1_records r ON r.record_id=l.record_id
+  JOIN v1_values v ON v.record_id=l.record_id AND v.parameter_id=l.parameter_id
+  WHERE l.vehicle_id=%(v)s AND l.parameter_id = ANY(%(pids)s::text[]) AND (%(synth)s OR NOT l.synthetic)
+  ORDER BY l.parameter_id, l.captured_at DESC, l.ingest_seq DESC"""
 
 _AUTO_PIDS = f"""SELECT DISTINCT v.parameter_id FROM (
     SELECT r.record_id FROM v1_records r WHERE {_OBS}
