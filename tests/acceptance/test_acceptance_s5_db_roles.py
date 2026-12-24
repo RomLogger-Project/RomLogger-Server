@@ -344,6 +344,7 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch, api):
                  "INSERT INTO v1_command_reports SELECT * FROM v1_command_reports LIMIT 0",
                  "INSERT INTO v1_command_resolutions SELECT * FROM v1_command_resolutions LIMIT 0",
                  "INSERT INTO v1_records SELECT * FROM v1_records LIMIT 0",
+                 "INSERT INTO v1_latest_values SELECT * FROM v1_latest_values LIMIT 0",
                  "UPDATE v1_vehicles SET display_name='x'",
                  "UPDATE v1_display_requests SET preset='{}'",
                  "DELETE FROM v1_display_requests",

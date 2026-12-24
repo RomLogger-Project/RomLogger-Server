@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 
 from . import sensors
 
-SCHEMA_VERSION = "0014_latest_value_index"
+SCHEMA_VERSION = "0014_latest_values"
 
 
 class DomainError(Exception):
@@ -201,6 +201,34 @@ def _insert_records(db, vehicle_id, records, values):
         db.execute("""INSERT INTO v1_values(record_id,parameter_id,value)
               SELECT * FROM unnest(%s::uuid[],%s::text[],%s::float8[])""",
             (list(record_ids), list(parameter_ids), [float(n) for n in numbers]))
+        _update_latest(db, values)
+
+
+def _update_latest(db, values):
+    """Point v1_latest_values at the newest capture; a late, older one changes nothing.
+
+    The caller holds the vehicle lock, so batches of one vehicle never interleave here."""
+    # Order the records (at most 128), not the values (thousands): this runs on every batch.
+    order = {str(r["record_id"]): (i, r["synthetic"]) for i, r in enumerate(db.execute(
+        """SELECT record_id, source_kind='synthetic' AS synthetic FROM v1_records
+           WHERE record_id=ANY(%s::uuid[]) ORDER BY captured_at, ingest_seq""",
+        (list({v[0] for v in values}),)))}
+    newest = {}
+    for record_id, parameter_id, _ in values:
+        position, synthetic = order[record_id]
+        key = (parameter_id, synthetic)
+        if key not in newest or newest[key][0] < position:
+            newest[key] = (position, record_id)
+    db.execute("""INSERT INTO v1_latest_values AS l
+            (vehicle_id,parameter_id,synthetic,record_id,captured_at,ingest_seq)
+          SELECT r.vehicle_id, n.parameter_id, r.source_kind='synthetic', r.record_id,
+            r.captured_at, r.ingest_seq
+          FROM unnest(%s::text[],%s::uuid[]) AS n(parameter_id,record_id)
+          JOIN v1_records r ON r.record_id=n.record_id
+          ON CONFLICT (vehicle_id,parameter_id,synthetic) DO UPDATE SET
+            record_id=EXCLUDED.record_id, captured_at=EXCLUDED.captured_at, ingest_seq=EXCLUDED.ingest_seq
+          WHERE (l.captured_at,l.ingest_seq) < (EXCLUDED.captured_at,EXCLUDED.ingest_seq)""",
+        ([k[0] for k in newest], [record_id for _, record_id in newest.values()]))
 
 
 def ingest_batch(device: dict, payload: dict):

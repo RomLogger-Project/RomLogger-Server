@@ -37,7 +37,7 @@ networks:
 | --- | --- | --- |
 | `WEB_DATABASE_URL` | （必須） | `romlogger_web` ロールの接続 URL |
 | `WEB_DISPLAY_TZ` | `Asia/Tokyo` | 表示タイムゾーン（IANA 名） |
-| `WEB_SCHEMA_VERSIONS` | `0008_device_enrollment,0009_admin_audit,0010_command_resolutions,0011_display_requests,0012_logger_definitions,0013_recording_requests,0014_latest_value_index` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
+| `WEB_SCHEMA_VERSIONS` | `0008_device_enrollment,0009_admin_audit,0010_command_resolutions,0011_display_requests,0012_logger_definitions,0013_recording_requests,0014_latest_values` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
 | `WEB_ACCESS_TEAM_DOMAIN` / `WEB_ACCESS_AUD` | 空 | 任意の外側の層。両方設定すると Cloudflare Access JWT を全リクエスト（`/api/health` を含む）で再検証。アプリのログインの代わりにはならない |
 | `WEB_STATEMENT_TIMEOUT_MS` | 5000 | 1 問い合わせの上限 |
 | `WEB_DB_POOL_MAX` | 4 | 接続数上限（ロール側 CONNECTION LIMIT 5） |
@@ -135,9 +135,14 @@ networks:
 - 戻すときは [production_readiness §7.2](../../../docs/ops/production_readiness.md) で復元し、`web-role-setup` も復元先で実行する。本番の VPS では暗号化バックアップを復号できず、所有者の秘密鍵が要る。更新前に戻し方を所有者と確認する。更新後に受け取ったデータは、復元した DB には入らない。
 - 2026-12-24 に Lab で 0012→0013（約149万行）と戻しを確認した。停止は、本番の手順なら25〜30秒の計算（DB 約400 MB の場合）。
 
-### 6.5.3 0013→0014（現在値の索引）の更新
+### 6.5.3 0013→0014（項目ごとの最新値）の更新
 
-`0014_latest_value_index` は `v1_records` に索引を1つ加えるだけで、表・列・行・DB ロールの権限は変わらない。手順は §6.5.1 と同じ（0013→0014 に読み替える）。0012 からは 0013 と続けて1回で適用できる。作成中は `v1_records` への書込みが待つため、`api-v1` を止めて行う（30万件で1秒未満。Lab ではなく開発環境の実測）。`WEB_SCHEMA_VERSIONS` を明示している場合だけ `0014_latest_value_index` を加える。旧イメージは 0014 の DB では起動しない。
+`0014_latest_values` は `v1_latest_values` を1表追加し、既存の記録から埋める。既存の表は変わらない。手順は §6.5.2 と同じ（0013→0014 に読み替える）。0012 からは 0013 と続けて1回で適用できる。
+
+- `api-v1` を止めてから適用する。埋める時間は記録の量による（開発環境で30万件・183万値に約10秒）。
+- `db_roles apply` を省くと、`api-v1` が新しい表に書けず受信が失敗する。`romlogger_web` の権限は変わらない。
+- `WEB_SCHEMA_VERSIONS` を明示している場合だけ `0014_latest_values` を加える。旧イメージは 0014 の DB では起動しない。
+- `v1_records` や `v1_values` を SQL で直接変更すると、`v1_latest_values` は追従しない。
 
 ### 6.6 #139 の構成（0009 稼働中・Web は loopback の閲覧のみ）からの移行（W6、別承認）
 

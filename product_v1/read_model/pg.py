@@ -53,20 +53,15 @@ _STATS = f"""SELECT v.parameter_id, r.profile_revision_id, count(*) AS n, min(v.
   GROUP BY v.parameter_id, r.profile_revision_id"""
 
 # Latest observation per parameter by capture time; ingest_seq breaks ties so a
-# late-arriving *older* capture never replaces a newer one.
-# Ingest accepts a value only if its profile revision declares the parameter, so only
-# those revisions are searched (index v1_records_profile_time). Walking all records of
-# the vehicle instead reads every one of them for an item without a value (timeout at
-# ~300k records). EXISTS drops declared items that never had a value.
-_LATEST = f"""SELECT DISTINCT ON (p.pid) p.pid, x.*
-  FROM unnest(%(pids)s::text[], %(prids)s::uuid[]) AS p(pid, prid)
-  CROSS JOIN LATERAL (
-    SELECT {_ROW_COLS}, r.ingest_seq, v.value FROM v1_records r
-    JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id=p.pid
-    WHERE {_OBS} AND r.profile_revision_id=p.prid
-    ORDER BY r.captured_at DESC, r.ingest_seq DESC LIMIT 1) x
-  WHERE EXISTS (SELECT 1 FROM v1_values e WHERE e.parameter_id=p.pid)
-  ORDER BY p.pid, x.captured_at DESC, x.ingest_seq DESC"""
+# late-arriving *older* capture never replaces a newer one. ``v1_latest_values`` is kept by
+# ingest (store._update_latest). Searching the records instead reads all of them for an item
+# without a recent value, which hit the time limit at ~300k records.
+_LATEST = f"""SELECT DISTINCT ON (l.parameter_id) l.parameter_id AS pid, {_ROW_COLS}, v.value
+  FROM v1_latest_values l
+  JOIN v1_records r ON r.record_id=l.record_id
+  JOIN v1_values v ON v.record_id=l.record_id AND v.parameter_id=l.parameter_id
+  WHERE l.vehicle_id=%(v)s AND l.parameter_id = ANY(%(pids)s::text[]) AND (%(synth)s OR NOT l.synthetic)
+  ORDER BY l.parameter_id, l.captured_at DESC, l.ingest_seq DESC"""
 
 _AUTO_PIDS = f"""SELECT DISTINCT v.parameter_id FROM (
     SELECT r.record_id FROM v1_records r WHERE {_OBS}
@@ -164,15 +159,10 @@ def _group(row, unit) -> dict:
             "last": row["last"]}
 
 
-def _latest(db, vid, profiles, pids, synth) -> dict:
-    """Newest observation of each parameter; ``profiles`` are the vehicle's (``_profiles``)."""
-    wanted = set(pids)
-    pairs = [(pid, prid) for prid, p in profiles.items() for pid in p["params"] if pid in wanted]
-    if not pairs:
+def _latest(db, vid, pids, synth) -> dict:
+    if not pids:
         return {}
-    return {r["pid"]: r for r in db.execute(_LATEST, {
-        "pids": [pid for pid, _ in pairs], "prids": [prid for _, prid in pairs],
-        "v": vid, "synth": synth})}
+    return {r["pid"]: r for r in db.execute(_LATEST, {"pids": pids, "v": vid, "synth": synth})}
 
 
 # ---- contract §3 --------------------------------------------------------------
@@ -215,7 +205,7 @@ def get_vehicle_status(principal, **args):
                 notes.append(c.NOTE_PARAMETERS_TRUNCATED)
             pids = seen[:c.MAX_PARAMETER_IDS]
         profiles = _profiles(db, vid)
-        hits = _latest(db, vid, profiles, pids, synth)
+        hits = _latest(db, vid, pids, synth)
         groups: dict = {}
         if pids:
             for r in db.execute(_WINDOW, {**base, "pids": pids,
@@ -250,7 +240,7 @@ def list_parameters(principal, **args):
         profiles = {k: p for k, p in _profiles(db, vid).items()
                     if kind is None or p["sensor_kind"] == kind}
         pids = sorted({pid for p in profiles.values() for pid in p["params"]})
-        last = {pid: h["captured_at"] for pid, h in _latest(db, vid, profiles, pids, synth).items()}
+        last = {pid: h["captured_at"] for pid, h in _latest(db, vid, pids, synth).items()}
         caps = {r["parameter_id"]: r["availability"] for r in db.execute(
             """SELECT parameter_id, availability FROM v1_capability_parameters
                WHERE snapshot_id=%s""", (store.current_capability_snapshot(db, vid),))}

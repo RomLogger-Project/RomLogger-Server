@@ -86,7 +86,7 @@ mock = MockReadModel(); mock.query_telemetry(principal, vehicle_id=…, …)   #
 | query_telemetry limit=5000 | 168 ms |
 | get_telemetry_stats（5項目、全3.6万行） | 451 ms |
 
-既存インデックス（`v1_records_vehicle_time`、`v1_values` PK）で足り、`0005_read_indexes` は作らない（共有契約 §6 の「不要なら作らない」）。最新値は `v1_records_vehicle_time` の逆順走査＋`v1_values` PK 参照になることを `EXPLAIN ANALYZE` で確認。
+既存インデックス（`v1_records_vehicle_time`、`v1_values` PK）で足り、`0005_read_indexes` は作らない（共有契約 §6 の「不要なら作らない」）。最新値は、受信時に更新する `v1_latest_values`（migration `0014_latest_values`）から読む。記録の逆順走査は、最近の値がない項目で全記録を読み、約30万件で時間切れになったため廃止した。
 
 ## 7. 既知の制約（後続）
 

@@ -387,8 +387,52 @@ def test_migration_0004_preserves_legacy_rows_in_isolated_schema(monkeypatch):
             legacy_poc = db.execute(f"SELECT to_regclass('{schema}.samples')").fetchone()[0]
         assert before == after
         assert kinds == [(None,), (None,)]  # no existing row rewritten
-        assert version == "0014_latest_value_index"
+        assert version == "0014_latest_values"
         assert legacy_poc is None
+    finally:
+        with psycopg.connect(base, autocommit=True) as admin:
+            admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
+
+
+def test_migration_0014_fills_latest_values_from_existing_records(monkeypatch):
+    from alembic import command
+    from product_v1.migrate import config
+
+    base = os.environ["DATABASE_URL"]
+    schema = "mig14_" + uuid4().hex[:12]
+    with psycopg.connect(base, autocommit=True) as admin:
+        admin.execute(f'CREATE SCHEMA "{schema}"')
+    scoped = base + ("&" if "?" in base else "?") + "options=" + quote(f"-csearch_path={schema}")
+    try:
+        monkeypatch.setenv("DATABASE_URL", scoped)
+        command.upgrade(config(), "0013_recording_requests")
+        v, d, p, run, seg = (uuid4() for _ in range(5))
+        # (seconds, source, ingest_seq, parameters); captured order differs from received order
+        rows = [(1, "ecu", 1, "ab"), (9, "ecu", 2, "a"), (5, "ecu", 3, "a"), (9, "ecu", 4, "a"),
+                (30, "synthetic", 5, "ac")]
+        ids = [uuid4() for _ in rows]
+        with psycopg.connect(scoped) as db:
+            db.execute("INSERT INTO v1_vehicles VALUES (%s,'old')", (v,))
+            db.execute("INSERT INTO v1_devices(device_id,vehicle_id,token_sha256) "
+                       "VALUES (%s,%s,repeat('a',64))", (d, v))
+            db.execute("INSERT INTO v1_profile_revisions(profile_revision_id,device_id,vehicle_id,"
+                       "payload,content_hash) VALUES (%s,%s,%s,'{}',repeat('b',64))", (p, d, v))
+            db.execute("INSERT INTO v1_runs(run_id,device_id,vehicle_id) VALUES (%s,%s,%s)", (run, d, v))
+            db.execute("INSERT INTO v1_segments(segment_id,run_id,profile_revision_id) "
+                       "VALUES (%s,%s,%s)", (seg, run, p))
+            for rid, (sec, source, seq, pids) in zip(ids, rows):
+                db.execute("""INSERT INTO v1_records(record_id,device_id,vehicle_id,run_id,segment_id,
+                    kind,sequence,captured_at,source_kind,profile_revision_id,content_hash,payload,
+                    ingest_seq) VALUES (%s,%s,%s,%s,%s,'observation',%s,to_timestamp(%s),%s,%s,
+                    repeat('c',64),'{}',%s)""", (rid, d, v, run, seg, seq, sec, source, p, seq))
+                for pid in pids:
+                    db.execute("INSERT INTO v1_values VALUES (%s,%s,1)", (rid, pid))
+        command.upgrade(config(), "head")
+        with psycopg.connect(scoped) as db:
+            got = db.execute("SELECT parameter_id,synthetic,record_id FROM v1_latest_values "
+                             "WHERE vehicle_id=%s", (v,)).fetchall()
+        assert set(got) == {("a", False, ids[3]), ("b", False, ids[0]),
+                            ("a", True, ids[4]), ("c", True, ids[4])}
     finally:
         with psycopg.connect(base, autocommit=True) as admin:
             admin.execute(f'DROP SCHEMA "{schema}" CASCADE')
