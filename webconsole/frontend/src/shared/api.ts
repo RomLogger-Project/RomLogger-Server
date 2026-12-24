@@ -140,6 +140,9 @@ export const api = {
     if (p.include_markers === false) sp.set('include_markers', 'false')
     return `/api/vehicles/${vid}/export.zip?${sp.toString()}`
   },
+  /** RomRaider Logger compatible files (ZIP): everything, one run or a range of days. */
+  exportRomRaiderUrl: (vid: string, p: { data: DataClass; run_id?: string; from_date?: string; to_date?: string }) =>
+    `/api/vehicles/${vid}/export.zip?${new URLSearchParams({ format: 'romraider', ...p }).toString()}`,
   exportUrl: (vid: string, p: { data: DataClass; run_id?: string; from_date?: string; to_date?: string; parameter_ids?: string[]; include_position?: boolean; include_markers?: boolean }) => {
     const sp = new URLSearchParams()
     sp.set('data', p.data)

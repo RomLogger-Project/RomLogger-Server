@@ -87,6 +87,16 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   expect(zip.status()).toBe(200)
   expect((await zip.body()).subarray(0, 2).toString()).toBe('PK')
   await shot('5b-export-all')
+  // 5c. RomRaider format: items, markers and position do not apply
+  await page.getByLabel('RomRaider 形式（ECU のみ）').check()
+  await expect(link).toHaveAttribute('href', /export\.zip\?format=romraider&data=real$/)
+  await expect(page.locator('[data-test="export-position"]')).toHaveCount(0)
+  await expect(page.locator('[data-test="export-format-romraider"]')).toBeVisible()
+  await expect(est).toContainText('ZIP')
+  const rr = await page.request.get((await link.getAttribute('href'))!)
+  expect(rr.status()).toBe(200)
+  expect((await rr.body()).toString('latin1')).toContain('romraiderlog_')
+  await shot('5c-export-romraider')
 
   expect(external, 'no external requests with tiles off').toEqual([])
   expect(cspErrors).toEqual([])

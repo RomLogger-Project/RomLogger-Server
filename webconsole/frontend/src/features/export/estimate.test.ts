@@ -14,6 +14,16 @@ describe('export estimate', () => {
       .toBe('/api/vehicles/v1/export/estimate?all_runs=true&data=real')
   })
 
+  it('handles the RomRaider format: always a ZIP, any target', () => {
+    expect(estimateUrl('/api/vehicles/v1/export.zip?format=romraider&data=real'))
+      .toBe('/api/vehicles/v1/export/estimate?all_runs=true&format=romraider&data=real')
+    expect(estimateUrl('/api/vehicles/v1/export.zip?format=romraider&data=real&run_id=r1'))
+      .toBe('/api/vehicles/v1/export/estimate?format=romraider&data=real&run_id=r1')
+    const a = exportAdvice(est(1000), { target: 'run', selectedParams: 3, format: 'romraider' })
+    expect(a.summary).toContain('ZIP')
+    expect(exportAdvice(est(0), { target: 'run', selectedParams: 0, format: 'romraider' }).summary).toContain('ECU')
+  })
+
   it('formats sizes', () => {
     expect(fmtBytes(512)).toBe('512 B')
     expect(fmtBytes(261_017_859)).toBe('249 MB')

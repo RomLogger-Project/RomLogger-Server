@@ -18,7 +18,10 @@ export const SHEET_ROWS = 1_000_000
 
 /** The estimate URL for a download URL built by api.exportUrl / exportAllUrl (same parameters). */
 export function estimateUrl(downloadUrl: string): string {
-  if (downloadUrl.includes('/export.zip?')) return downloadUrl.replace('/export.zip?', '/export/estimate?all_runs=true&')
+  if (downloadUrl.includes('/export.zip?')) {
+    const all = /[?&](run_id|from_date)=/.test(downloadUrl) ? '' : 'all_runs=true&'
+    return downloadUrl.replace('/export.zip?', `/export/estimate?${all}`)
+  }
   return downloadUrl.replace('/export.csv?', '/export/estimate?')
 }
 
@@ -50,17 +53,21 @@ export function fmtBytes(n: number): string {
 }
 
 export type ExportTarget = 'all' | 'run' | 'range'
+export type ExportFormat = 'long' | 'romraider'
 export type AdviceLevel = 'empty' | 'ok' | 'large' | 'over' | 'unknown'
 export interface Advice { level: AdviceLevel; summary: string; hints: string[] }
 
 /** What to tell the user before the download. Pure (unit-tested). */
-export function exportAdvice(e: ExportEstimate, ctx: { target: ExportTarget; selectedParams: number }): Advice {
+export function exportAdvice(e: ExportEstimate, ctx: { target: ExportTarget; selectedParams: number; format?: ExportFormat }): Advice {
   if (e.rows === null || e.estimated_bytes === null || e.estimated_gzip_bytes === null) {
     return { level: 'unknown', summary: 'データが多いため、行数の確認を省略しました。このままダウンロードできます。', hints: [] }
   }
+  if (e.rows === 0 && ctx.format === 'romraider') {
+    return { level: 'empty', summary: 'この対象には ECU の記録がありません。データ区分・対象を確認してください。', hints: [] }
+  }
   if (e.rows === 0) return { level: 'empty', summary: '条件に合う行がありません。データ区分・対象・項目を確認してください。', hints: [] }
   const rows = e.rows.toLocaleString('ja-JP')
-  if (ctx.target === 'all') {
+  if (ctx.target === 'all' || ctx.format === 'romraider') {
     return { level: e.rows > LARGE_ROWS ? 'large' : 'ok', hints: [],
       summary: `最大 ${rows} 行・ZIP 約 ${fmtBytes(e.estimated_gzip_bytes)}（展開すると約 ${fmtBytes(e.estimated_bytes)}）。`
         + (e.rows > LARGE_ROWS ? '完了まで数分かかることがあります。' : '') }
