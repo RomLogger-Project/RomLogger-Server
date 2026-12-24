@@ -67,7 +67,7 @@ test('表示を要求し、保留を確認して取り消す', async ({ page }, 
   await page.locator('[data-test="display-submit"]').click()
   await expect(page.locator('[data-test="display-notice"]')).toContainText('端末が反映するまで表示は変わりません')
   await expect(page.locator('[data-test="display-row"]')).toContainText('停車を確認できない')
-  expect(posted[1].body).toEqual({ vehicle_id: vehicle, name: '過給圧', widgets: [{ parameterId: 'ecu.boost' }], after_plan_revision_id: PLAN, device_id: null, expires_in_seconds: 3600 })
+  expect(posted[1].body).toEqual({ vehicle_id: vehicle, name: '過給圧', widgets: [{ parameterId: 'ecu.boost' }], after_plan_revision_id: PLAN, device_id: null })
   if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/display-${info.project.name}.png`, fullPage: true }) }
 
   await page.locator('[data-test="display-cancel"]').click()

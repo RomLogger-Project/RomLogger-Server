@@ -2,7 +2,17 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
-## [記録開始] AI からの記録開始と、計測計画の待機（2026-12-24、PR #177、本番未反映）
+## [記録開始] Lab 検証で見つかった点の修正（2026-12-24、本番未反映）
+
+### Fixed
+- `product-mcp` が DB の版を確かめずに起動していた。版が違えば、`api-v1` と同じく起動しない
+- Web から計測変更に連動する表示を頼むと、計画が24時間待つ場合でも1時間で切れていた。期限の既定を「自動」（Server が決める）にした
+- Web の計画の画面で、次の記録を待っている計画を「記録待ち」と表示する
+
+### Compatibility
+- API・DB・環境変数の変更なし
+
+## [記録開始] AI からの記録開始と、計測計画の待機（2026-12-24、PR #177 で main に統合 `117fb00`、本番未反映）
 
 ### Added
 - 記録開始の指示：`POST /api/agent/v1/recording/claim`・`/recording/{id}/reports`、MCP `start_recording`・`get_recording_status`。契約は [recording_start_v1](../docs/interfaces/recording_start_v1.md)
