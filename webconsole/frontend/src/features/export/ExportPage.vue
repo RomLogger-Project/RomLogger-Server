@@ -154,7 +154,7 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
                 <v-btn value="real" size="small" :prepend-icon="icons.real">実測</v-btn>
                 <v-btn value="synthetic" size="small" :prepend-icon="icons.synthetic">合成</v-btn>
               </v-btn-toggle>
-              <div class="text-caption text-medium-emphasis mt-1">実測と合成は1つのファイルに混ぜません。各行の data_class 列にも区分が入ります。</div>
+              <div class="text-caption text-medium-emphasis mt-1">実測と合成は1つのファイルに混ぜません。<template v-if="!romraider">各行の data_class 列にも区分が入ります。</template></div>
             </div>
 
             <div>
