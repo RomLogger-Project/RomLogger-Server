@@ -1,4 +1,4 @@
--- Schema-only snapshot of RomLogger Server at 0021_segment_summary
+-- Schema-only snapshot of RomLogger Server at 0022_run_time_index
 -- (product_v1 migrate upgrade, pg_dump --schema-only --no-owner --no-privileges, PostgreSQL 16).
 -- Used ONLY to build isolated test databases. Never apply to a production database.
 --
@@ -660,7 +660,8 @@ CREATE TABLE public.v1_records (
     CONSTRAINT v1_records_kind_check CHECK ((kind = ANY (ARRAY['observation'::text, 'event'::text, 'gap'::text]))),
     CONSTRAINT v1_records_shape_check_v2 CHECK ((((kind = 'observation'::text) AND (sequence IS NOT NULL) AND (sequence >= 0) AND (profile_revision_id IS NOT NULL) AND (segment_id IS NOT NULL) AND (((COALESCE(sensor_kind, 'ecu'::text) = 'ecu'::text) AND (source_kind = ANY (ARRAY['ecu'::text, 'synthetic'::text]))) OR ((sensor_kind IS NOT NULL) AND (sensor_kind = ANY (ARRAY['gnss'::text, 'imu'::text])) AND (source_kind = ANY (ARRAY['device_sensor'::text, 'synthetic'::text]))))) OR ((kind = ANY (ARRAY['event'::text, 'gap'::text])) AND (sequence IS NULL) AND (profile_revision_id IS NULL) AND (sensor_kind IS NULL) AND (source_kind = ANY (ARRAY['ecu'::text, 'synthetic'::text, 'agent'::text]))))),
     CONSTRAINT v1_records_source_kind_check_v2 CHECK ((source_kind = ANY (ARRAY['ecu'::text, 'synthetic'::text, 'agent'::text, 'device_sensor'::text])))
-);
+)
+WITH (autovacuum_vacuum_insert_scale_factor='0.02');
 
 
 --
@@ -760,7 +761,8 @@ CREATE TABLE public.v1_values (
     parameter_id text NOT NULL,
     value double precision NOT NULL,
     CONSTRAINT v1_values_value_check CHECK (((value > '-Infinity'::double precision) AND (value < 'Infinity'::double precision)))
-);
+)
+WITH (autovacuum_vacuum_insert_scale_factor='0.02');
 
 
 --
@@ -1297,6 +1299,13 @@ CREATE UNIQUE INDEX v1_observation_run_seq ON public.v1_records USING btree (run
 --
 
 CREATE INDEX v1_records_marker_time ON public.v1_records USING btree (vehicle_id, captured_at, record_id) WHERE (kind = ANY (ARRAY['gap'::text, 'event'::text]));
+
+
+--
+-- Name: v1_records_run_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX v1_records_run_time ON public.v1_records USING btree (run_id, captured_at) INCLUDE (record_id, segment_id, profile_revision_id, vehicle_id, source_kind, received_at) WHERE (kind = 'observation'::text);
 
 
 --
@@ -1928,4 +1937,4 @@ ALTER TABLE ONLY public.v1_vehicle_access
 
 
 -- Data row normally written by alembic (not part of pg_dump --schema-only).
-INSERT INTO public.v1_alembic_version (version_num) VALUES ('0021_segment_summary');
+INSERT INTO public.v1_alembic_version (version_num) VALUES ('0022_run_time_index');
