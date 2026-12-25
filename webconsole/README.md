@@ -79,4 +79,4 @@ docker compose exec web python -m romlogger_web.auth.cli create-owner --username
 
 ## ライセンス・データ
 
-リポジトリには架空データだけを置きます（実ホスト名・秘密・実位置履歴・実車 ID なし）。使用ライブラリのライセンスは [docs/research/library_comparison.md](docs/research/library_comparison.md)。画面のフォントは Noto Sans JP（OFL-1.1、`frontend/public/licenses/`）を同梱しています。本プロジェクト自体のライセンスは未定（オーナー判断）です。
+リポジトリには架空データだけを置きます（実ホスト名・秘密・実位置履歴・実車 ID なし）。使用ライブラリのライセンスは [docs/research/library_comparison.md](docs/research/library_comparison.md)。画面のフォントは Noto Sans JP（OFL-1.1、`frontend/public/licenses/`）を同梱しています。本プロジェクト自体は [MIT License](../LICENSE) です。
