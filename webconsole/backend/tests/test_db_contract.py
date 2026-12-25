@@ -99,3 +99,14 @@ def test_errors_do_not_leak_db_details(pg):
         assert r.status_code == 503
         assert "no_such_role" not in r.text and pg["name"] not in r.text
     db.close()
+
+
+def test_reads_are_bounded_and_fetch_pages_ahead(pg):
+    db = Database(make_settings(pg["web_url"]))
+    try:
+        with db.read() as conn:
+            row = conn.execute("""SELECT current_setting('statement_timeout') AS t, current_setting('transaction_read_only') AS ro,
+                current_setting('effective_io_concurrency') AS io""").fetchone()
+        assert row == {"t": "5s", "ro": "on", "io": "100"}
+    finally:
+        db.close()

@@ -37,7 +37,7 @@
 
 owner や app/mcp の資格情報で起動すると、書込権限や対象外表の参照が検出されて停止します（試験 `test_owner_role_is_rejected`）。
 
-ロールには `default_transaction_read_only=on`、`statement_timeout=5s`、`idle_in_transaction_session_timeout=30s`、`CONNECTION LIMIT 5` を設定します。アプリ側でも各リクエストを READ ONLY / REPEATABLE READ のトランザクションで実行します。
+ロールには `default_transaction_read_only=on`、`statement_timeout=5s`、`idle_in_transaction_session_timeout=30s`、`CONNECTION LIMIT 5` を設定します。アプリ側でも各リクエストを READ ONLY / REPEATABLE READ のトランザクションで実行し、その中だけ `effective_io_concurrency=100` にします（メモリーにないデータを並行して読むため。DB の設定は変えません）。
 
 ## 3. Server 側との整合（要確認事項）
 
