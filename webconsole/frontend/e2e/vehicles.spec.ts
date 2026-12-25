@@ -143,6 +143,7 @@ test('車両を削除し、元に戻す', async ({ page }, info) => {
   await page.locator('[data-test="remove-submit"]').click()
   await expect(page.locator(`[data-test="removed-row-${b}"]`)).toBeVisible()
   await expect(page.locator('[data-test="state-empty"]')).toBeVisible()
+  await expect(page.locator('[data-test="remove-dialog"]')).toHaveCount(0)
   await shot(page, info.project.name, '6-removed')
 
   await page.locator(`[data-test="vehicle-restore-${a}"]`).click()

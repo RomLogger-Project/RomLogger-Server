@@ -61,7 +61,7 @@
 | キー | 内容 |
 | --- | --- |
 | `confirm_hash` | 内容ハッシュ先頭 12 桁（画面表示用。自動入力に使わない） |
-| `parameters` | 計画の項目（`parameter_id`・`name`・`unit`・`sensor_kind`・`rate_hz`） |
+| `parameters` | 計画の項目（`parameter_id`・`name`・`unit`・`sensor_kind`・`rate_hz`）と、計画の作成時に検証した能力情報での `availability`・`verified`（意味は plannable-parameters と同じ。保存した計画とハッシュには含まれない） |
 | `validation` | `{"ok", "problems": [{"severity": "error"|"warning", "code", ...}]}`。`UNVERIFIED_CAPABILITY` は warning で、承認時に `accept_unverified: true` が必要 |
 | `base` | 変更元 `{"plan_revision_id", "parameters"}`（変更前後の比較用）。無ければ null |
 | `task_revisions` | 同じタスクの改訂一覧（番号順） |

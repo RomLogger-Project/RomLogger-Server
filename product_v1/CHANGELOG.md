@@ -13,6 +13,11 @@
 ### Migration
 - `0018_vehicle_device_admin`（`v1_vehicles.removed_at` と `v1_devices.display_name` を追加）。`db_roles apply` と、本番の構成では `web-role-setup` が必要
 
+## [管理 API] 計測計画の詳細で、確認済みの項目も「不明」と表示される不具合を修正（2026-12-25）
+
+### Fixed
+- 計画の詳細（`GET /admin/v1/plans/{id}`）の `parameters[]` に `availability` と `verified` を加えた。保存した計画には無い値なので、作成時に検証した能力情報から補う。計画の内容とハッシュは変わらない
+
 ## [単独構成] `docker compose up` だけで動き、設定はブラウザーで行う（2026-12-25、#141・#122・#163）
 
 ### Added
