@@ -48,15 +48,10 @@ const fmt = (t: string | null) => fmtDateTime(t, store.displayTz, false)
 <template>
   <div>
     <div class="d-flex align-center flex-wrap ga-2 mb-2">
-      <div class="text-h6">計測計画</div>
       <v-spacer />
       <v-btn v-if="adminOk" color="primary" variant="tonal" to="/plans/new" data-test="plans-new">計測を変更する</v-btn>
     </div>
     <AdminGate>
-      <v-alert type="info" variant="tonal" density="compact" class="mb-3 text-body-2">
-        AI（MCP）や Web からの計測変更と、その結果を確認します。変更は Server の技術検証に合格すると、許可済みの端末へ配送されます。端末の適用と観測の確認は別の段階です。
-        配送できるのは、配送を許可した端末だけです。
-      </v-alert>
       <div class="d-flex flex-wrap ga-2 align-center mb-2">
         <v-chip-group v-model="state" mandatory selected-class="text-primary" data-test="plans-filter">
           <v-chip v-for="f in FILTERS" :key="String(f.value)" :value="f.value" size="small" label variant="outlined" :data-test="`plans-filter-${f.value ?? 'all'}`">{{ f.text }}</v-chip>
@@ -65,30 +60,30 @@ const fmt = (t: string | null) => fmtDateTime(t, store.displayTz, false)
         <v-select v-model="vehicleId" :items="vehicleItems" density="compact" hide-details style="max-width: 260px" :prepend-inner-icon="icons.vehicle" data-test="plans-vehicle" />
         <v-btn :icon="icons.refresh" variant="text" size="small" title="再読み込み" data-test="plans-reload" @click="load" />
       </div>
-      <StateBlock :loading="loading" :error="error" :empty="!plans.length" empty-text="該当する計測計画はありません">
+      <StateBlock :loading="loading" :error="error" :empty="!plans.length" empty-text="計測計画はありません">
         <v-alert v-if="truncated" type="warning" variant="tonal" density="compact" class="mb-2" data-test="plans-truncated">
-          件数の上限に達したため、古い計画は表示されていません。状態や車両で絞り込んでください。
+          古い計画は表示していません。状態や車両で絞り込んでください。
         </v-alert>
         <v-table density="compact" data-test="plans-table">
           <thead>
-            <tr><th>状態</th><th>目的</th><th>車両</th><th class="text-end">項目</th><th>検証</th><th>作成</th><th>期限</th></tr>
+            <tr><th>状態</th><th>目的</th><th>車両</th><th class="text-end">項目</th><th>内容の確認</th><th>作成</th><th>期限</th></tr>
           </thead>
           <tbody>
             <tr v-for="p in plans" :key="p.plan_revision_id" class="row" data-test="plans-row" :data-id="p.plan_revision_id" @click="router.push(`/plans/${p.plan_revision_id}`)">
               <td><PlanStateChip :state="p.state" /></td>
               <td class="purpose">
                 <router-link :to="`/plans/${p.plan_revision_id}`" @click.stop>{{ p.purpose }}</router-link>
-                <div class="text-caption text-medium-emphasis">改訂 {{ p.revision_number }}<span v-if="p.base_plan_revision_id">（変更案）</span></div>
+                <div class="text-caption text-medium-emphasis">第 {{ p.revision_number }} 版</div>
               </td>
               <td>{{ p.vehicle_display_name }}</td>
               <td class="text-end">{{ p.parameter_count }}</td>
               <td>
-                <v-chip size="x-small" label variant="tonal" :color="p.validation_ok ? 'success' : 'error'">{{ p.validation_ok ? 'OK' : 'エラーあり' }}</v-chip>
+                <v-chip size="x-small" label variant="tonal" :color="p.validation_ok ? 'success' : 'error'">{{ p.validation_ok ? 'OK' : '使えない項目あり' }}</v-chip>
               </td>
               <td><div>{{ fmt(p.created_at) }}</div><div class="text-caption text-medium-emphasis">{{ actorText(p.created_by) }}</div></td>
               <td class="text-caption">
                 <template v-if="p.state === 'draft'">下書き {{ fmt(p.draft_expires_at) }}</template>
-                <template v-else-if="p.approval_expires_at">配送 {{ fmt(p.approval_expires_at) }}</template>
+                <template v-else-if="p.approval_expires_at">送信 {{ fmt(p.approval_expires_at) }}</template>
                 <template v-else>—</template>
               </td>
             </tr>
@@ -101,5 +96,5 @@ const fmt = (t: string | null) => fmtDateTime(t, store.displayTz, false)
 
 <style scoped>
 .row { cursor: pointer; }
-.purpose { max-width: 360px; word-break: break-word; }
+.purpose { min-width: 160px; max-width: 360px; word-break: break-word; }
 </style>

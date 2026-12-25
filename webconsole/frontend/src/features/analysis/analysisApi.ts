@@ -96,6 +96,6 @@ export const analysisApi = {
 }
 
 export const MISSING_LABEL: Record<string, string> = {
-  not_defined: '未定義', no_values_in_range: '値なし', empty_target: '観測なし', unit_conflict: '単位が異なる',
-  no_pairs_within_tolerance: '許容差内のペアなし', no_observations: '観測なし',
+  not_defined: '計測なし', no_values_in_range: 'データなし', empty_target: 'データなし', unit_conflict: '単位が異なる',
+  no_pairs_within_tolerance: '許容差に収まる組なし', no_observations: 'データなし',
 }

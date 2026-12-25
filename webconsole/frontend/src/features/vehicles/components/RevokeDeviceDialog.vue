@@ -30,7 +30,7 @@ async function revoke() {
 
 <template>
   <v-dialog v-model="open" max-width="520" :persistent="busy">
-    <v-card v-if="device" title="端末を失効" data-test="revoke-dialog">
+    <v-card v-if="device" title="端末を無効にする" data-test="revoke-dialog">
       <v-card-text>
         <v-table density="compact" class="mb-3">
           <tbody>
@@ -40,17 +40,17 @@ async function revoke() {
           </tbody>
         </v-table>
         <v-alert type="warning" variant="tonal" density="compact" class="mb-2">
-          失効は取り消せません。失効後、この端末からの送信はすべて拒否されます。記録済みのデータは削除されません。
-          同じ端末を使い続ける場合は、新しいペアリングコードを発行して登録し直してください。
+          この端末からは送信できなくなります。元には戻せません。記録済みのデータは残ります。
+          同じ端末をまた使うには、新しいペアリングコードで登録し直してください。
         </v-alert>
-        <v-checkbox v-model="understood" density="compact" hide-details label="失効は取り消せないことを理解しました"
+        <v-checkbox v-model="understood" density="compact" hide-details label="元に戻せないことを理解しました"
                     data-test="revoke-understood" />
         <ErrorAlert :message="error" @close="error = null" />
       </v-card-text>
       <v-card-actions>
         <v-spacer />
         <v-btn variant="text" :disabled="busy" @click="open = false">キャンセル</v-btn>
-        <v-btn color="error" variant="flat" :loading="busy" :disabled="!understood" data-test="revoke-submit" @click="revoke">失効する</v-btn>
+        <v-btn color="error" variant="flat" :loading="busy" :disabled="!understood" data-test="revoke-submit" @click="revoke">無効にする</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

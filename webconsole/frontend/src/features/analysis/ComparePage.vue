@@ -3,11 +3,10 @@
 //   ?targets=run:ID,day:YYYY-MM-DD &params=P8,P25 &overlay=1
 import { computed, ref, watch } from 'vue'
 import { useTheme } from 'vuetify'
-import { api, type Series } from '@/shared/api'
+import { REAL, api, type Series } from '@/shared/api'
 import { store } from '@/shared/store'
 import { fmtNum } from '@/shared/time'
 import StateBlock from '@/shared/components/StateBlock.vue'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import TargetPicker from './TargetPicker.vue'
 import UserPresetMenu from './UserPresetMenu.vue'
 import { VChart } from './charts'
@@ -32,12 +31,12 @@ function applyBuiltin(key: string) {
   const r = resolvePreset(preset, catalog.value)
   const ids = [...new Set(r.flatMap((x) => (x.parameter ? [x.parameter.parameter_id] : [])))]
   const miss = r.filter((x) => !x.parameter).map((x) => x.label)
-  presetNote.value = miss.length ? `未取得：${miss.join('、')}` : null
+  presetNote.value = miss.length ? `ない項目：${miss.join('、')}` : null
   patch({ params: ids.slice(0, maxParams.value).join(',') || undefined })
 }
 function applyUser(p: UserPreset) {
   const r = resolveUserPreset(p, available.value)
-  presetNote.value = r.missing.length ? `未取得：${r.missing.join('、')}` : null
+  presetNote.value = r.missing.length ? `ない項目：${r.missing.join('、')}` : null
   patch({ params: r.found.slice(0, maxParams.value).join(',') || undefined })
 }
 
@@ -52,11 +51,11 @@ async function load() {
   if (!vid || !targets.value.length || !pids.value.length) { resp.value = null; error.value = null; return }
   loading.value = true; error.value = null
   try {
-    const r = await analysisApi.compare(vid, { targets: targets.value.map((t) => t.token), parameter_ids: pids.value, data: store.dataClass, tz: store.displayTz })
+    const r = await analysisApi.compare(vid, { targets: targets.value.map((t) => t.token), parameter_ids: pids.value, data: REAL, tz: store.displayTz })
     if (my === seq) resp.value = r
   } catch (e) { if (my === seq) { error.value = (e as Error).message; resp.value = null } } finally { if (my === seq) loading.value = false }
 }
-watch(() => [targets.value.map((t) => t.token).join(','), pids.value.join(','), store.dataClass, store.vehicleId], load, { immediate: true })
+watch(() => [targets.value.map((t) => t.token).join(','), pids.value.join(','), store.vehicleId], load, { immediate: true })
 
 const METRICS: { key: keyof ValueStats; label: string; digits: number; delta?: boolean }[] = [
   { key: 'count', label: '件数', digits: 0 }, { key: 'missing_count', label: '欠測', digits: 0 },
@@ -117,7 +116,7 @@ const overlayCharts = computed(() => {
     downsampled: Object.values(overlaySeries.value).some((ss) => ss.some((s) => s.parameter_id === row.parameter_id && s.downsampled)),
   }))
 })
-const emptyText = computed(() => (!targets.value.length ? '比較する run または日を追加してください' : '比較する項目を選択してください'))
+const emptyText = computed(() => (!targets.value.length ? '比較する記録または日を追加してください' : '比較する項目を選択してください'))
 </script>
 
 <template>
@@ -137,7 +136,7 @@ const emptyText = computed(() => (!targets.value.length ? '比較する run ま�
                           data-test="cmp-params" @update:model-value="setParams">
             <template #item="{ props: ip, item }"><v-list-item v-bind="ip" :subtitle="item.sub" /></template>
           </v-autocomplete>
-          <div v-if="presetNote" class="text-caption text-medium-emphasis mt-1" data-test="cmp-preset-missing">{{ presetNote }}（補完しません）</div>
+          <div v-if="presetNote" class="text-caption text-medium-emphasis mt-1" data-test="cmp-preset-missing">{{ presetNote }}</div>
         </div>
       </v-card-text>
     </v-card>
@@ -145,8 +144,6 @@ const emptyText = computed(() => (!targets.value.length ? '比較する run ま�
     <v-card>
       <v-card-text>
         <div class="d-flex flex-wrap align-center ga-2 mb-2">
-          <DataClassChip :value="resp?.data ?? store.dataClass" />
-          <span class="text-caption text-medium-emphasis">のみ集計。統計は各対象の原本の値（欠測は除外・件数は別記）。</span>
           <v-spacer />
           <v-switch :model-value="overlay" color="primary" density="compact" hide-details label="経過時間で重ねて表示" data-test="cmp-overlay"
                     @update:model-value="(v: boolean | null) => patch({ overlay: v ? '1' : undefined })" />
@@ -154,7 +151,7 @@ const emptyText = computed(() => (!targets.value.length ? '比較する run ま�
         <StateBlock :loading="loading" :error="error" :empty="!resp" :empty-text="emptyText">
           <template v-if="resp">
             <v-alert v-for="pid in conflicts" :key="pid" type="warning" variant="tonal" density="compact" class="mb-2 text-body-2" data-test="cmp-unit-conflict">
-              <span class="mono">{{ pid }}</span> は対象によって単位が異なります。単位ごとに別の行で示し、換算・比較はしていません。
+              <span class="mono">{{ pid }}</span> は対象によって単位が異なるため、行を分けて表示しています。
             </v-alert>
             <div v-for="row in resp.rows" :key="row.parameter_id + '|' + row.unit" class="mb-4" data-test="cmp-row">
               <div class="text-body-2 font-weight-medium mb-1">
@@ -185,7 +182,7 @@ const emptyText = computed(() => (!targets.value.length ? '比較する run ま�
                 </tbody>
               </v-table>
             </div>
-            <div class="text-caption text-medium-emphasis">中央値・平均・95%点の下の小さな数字は 1 番目の対象との差（同じ単位どうしのみ）。差は記録の違いを示すもので、良否や故障の判定ではありません。</div>
+            <div class="text-caption text-medium-emphasis">小さな数字は、1 番目の対象との差です。</div>
           </template>
         </StateBlock>
       </v-card-text>
@@ -194,11 +191,11 @@ const emptyText = computed(() => (!targets.value.length ? '比較する run ま�
     <v-card v-if="overlay && resp">
       <v-card-text>
         <div class="text-subtitle-2">経過時間で重ねる</div>
-        <div class="text-caption text-medium-emphasis mb-2">各対象の開始時刻を 0 にそろえて重ねます（時刻をずらすだけで補間・再標本化はしません）。先頭 {{ OVERLAY_ROWS }} 項目まで。線の切れ目は欠測です。</div>
+        <div class="text-caption text-medium-emphasis mb-2">それぞれの開始を 0 にそろえて重ねます（先頭 {{ OVERLAY_ROWS }} 項目まで）。</div>
         <StateBlock :loading="overlayLoading" :error="overlayError" :empty="!overlayCharts.length" empty-text="重ねて表示できる項目がありません">
           <div v-for="c in overlayCharts" :key="c.key" class="mb-3" data-test="cmp-overlay-chart">
             <div style="height: 260px"><VChart :option="c.option" :update-options="{ notMerge: true }" autoresize style="height: 100%; width: 100%" /></div>
-            <div v-if="c.downsampled" class="text-caption text-warning">間引き表示（原本ではありません）</div>
+            <div v-if="c.downsampled" class="text-caption text-warning">間引き表示</div>
           </div>
         </StateBlock>
       </v-card-text>

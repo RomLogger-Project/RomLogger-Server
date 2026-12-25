@@ -36,8 +36,8 @@ describe('messages', () => {
     expect(loginErrorMessage('???')).not.toContain('???')
   })
   it('callback errors map to friendly text and never echo unknown input', () => {
-    expect(callbackErrorMessage('sso_not_registered')).toContain('紐付け')
-    expect(callbackErrorMessage('sso_expired')).toContain('有効期限')
+    expect(callbackErrorMessage('sso_not_registered')).toContain('連携していません')
+    expect(callbackErrorMessage('sso_expired')).toContain('時間切れ')
     expect(callbackErrorMessage('<script>')).not.toContain('<script>')
     expect(callbackErrorMessage(undefined)).toBeNull()
     expect(callbackErrorMessage(['sso_failed'])).toContain('失敗')

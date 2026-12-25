@@ -16,9 +16,9 @@ defineEmits<{ revoke: [device: AdminDevice] }>()
         <th v-if="showVehicle">車両</th>
         <th>状態</th>
         <th>登録</th>
-        <th>最終状態受信</th>
-        <th>最終走行</th>
-        <th>計画配送</th>
+        <th>最終通信</th>
+        <th>最後の記録</th>
+        <th>遠隔変更</th>
         <th />
       </tr>
     </thead>
@@ -42,7 +42,7 @@ defineEmits<{ revoke: [device: AdminDevice] }>()
         <td>{{ d.plan_delivery === 'simulated' ? '許可' : '未許可' }}</td>
         <td class="text-right">
           <v-btn v-if="d.state === 'active'" size="small" color="error" variant="text" :data-test="'device-revoke-' + d.device_id"
-                 @click="$emit('revoke', d)">失効</v-btn>
+                 @click="$emit('revoke', d)">無効にする</v-btn>
         </td>
       </tr>
     </tbody>

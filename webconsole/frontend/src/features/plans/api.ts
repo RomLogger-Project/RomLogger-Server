@@ -41,17 +41,17 @@ export const plansApi = {
 export function errorText(e: unknown): string {
   if (e instanceof AdminError) {
     const base: Record<string, string> = {
-      timeout: '管理APIが時間内に応答しません。操作が反映されたかは一覧を再読み込みして確認してください',
-      network: '管理APIに接続できません',
-      admin_unavailable: '管理APIが停止しているか到達できません',
-      not_found: '対象が見つかりません（削除されたか、範囲外です）',
+      timeout: '管理用のサーバーが応答しません。操作が反映されたかは、一覧を再読み込みして確認してください',
+      network: '管理用のサーバーに接続できません',
+      admin_unavailable: '管理用のサーバーに接続できません',
+      not_found: '見つかりません',
       conflict: '現在の状態ではこの操作はできません',
       invalid_argument: '入力内容が受け付けられませんでした',
       limit_exceeded: '上限を超えています',
       forbidden: 'この操作の権限がありません',
-      unauthorized: '認証を確認できません。再度ログインしてください',
-      csrf_rejected: 'リクエスト元を確認できないため拒否されました',
-      unavailable: 'サーバーのDBに接続できません',
+      unauthorized: 'もう一度ログインしてください',
+      csrf_rejected: 'ページを再読み込みしてから、もう一度お試しください',
+      unavailable: 'サーバーのデータベースに接続できません',
     }
     const head = base[e.code] ?? `エラー（HTTP ${e.status || '—'}）`
     return e.message && e.message !== head ? `${head}：${e.message}` : head

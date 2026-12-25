@@ -9,8 +9,8 @@ const admin = computed(() => store.status?.admin ?? null)
   <slot v-if="admin === 'ok'" />
   <v-alert v-else-if="!store.loaded" type="info" variant="tonal" density="compact">読み込み中…</v-alert>
   <v-alert v-else type="warning" variant="tonal" data-test="plans-admin-off">
-    <template v-if="admin === 'disabled'">管理機能は無効です（このサーバーでは管理APIが設定されていません）。計測や表示の変更はできません。</template>
-    <template v-else-if="admin === 'unavailable'">管理APIに到達できません。計測や表示の変更は現在できません。閲覧機能はそのまま使えます。</template>
-    <template v-else>サーバー状態を取得できないため、管理機能を表示できません。</template>
+    <template v-if="admin === 'disabled'">計測や表示の変更は、このサーバーでは無効です。</template>
+    <template v-else-if="admin === 'unavailable'">管理用のサーバーに接続できないため、計測や表示の変更は使えません。</template>
+    <template v-else>サーバーの状態を取得できません。</template>
   </v-alert>
 </template>

@@ -50,15 +50,15 @@ function openIssue(v: AdminVehicle) { issueTarget.value = v; issueOpen.value = t
       </div>
       <v-alert v-if="notice" type="success" variant="tonal" density="compact" closable class="mb-2" data-test="admin-notice" @click:close="notice = null">{{ notice }}</v-alert>
       <v-alert v-if="me && !enrollmentEnabled" type="info" variant="tonal" density="compact" class="mb-2" data-test="enrollment-disabled">
-        Server でペアリングが無効なため、コードを発行できません（ペアリング用の秘密が未設定）。
+        サーバーでペアリングが無効になっているため、コードを発行できません。
       </v-alert>
       <ErrorAlert v-if="meError" :message="adminErrorMessage(meError)" />
       <ErrorAlert :message="opError" @close="opError = null" />
 
-      <StateBlock :loading="loading && !vehicles.length" :error="loadError" :empty="!vehicles.length" empty-text="登録された車両はありません。「車両を登録」から追加してください。">
+      <StateBlock :loading="loading && !vehicles.length" :error="loadError" :empty="!vehicles.length" empty-text="車両がありません。「車両を登録」から追加してください。">
         <v-table density="comfortable" data-test="vehicles-table">
           <thead class="text-no-wrap">
-            <tr><th>表示名</th><th>端末（有効/失効）</th><th>最終受信</th><th>未使用コード</th><th>登録</th><th /></tr>
+            <tr><th>表示名</th><th>端末（有効/無効）</th><th>最終受信</th><th>未使用コード</th><th>登録</th><th /></tr>
           </thead>
           <tbody>
             <tr v-for="v in vehicles" :key="v.vehicle_id" :data-test="'vehicle-row-' + v.vehicle_id">

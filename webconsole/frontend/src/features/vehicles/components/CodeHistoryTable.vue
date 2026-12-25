@@ -11,7 +11,7 @@ const when = (c: CodeStatus) => c.consumed_at ?? c.revoked_at ?? (c.state === 'e
 
 <template>
   <v-table density="compact" data-test="codes-table">
-    <thead class="text-no-wrap"><tr><th>発行</th><th>有効期限</th><th>状態</th><th>確定日時</th><th>登録された端末</th></tr></thead>
+    <thead class="text-no-wrap"><tr><th>発行</th><th>有効期限</th><th>状態</th><th>使用・取消の日時</th><th>登録された端末</th></tr></thead>
     <tbody>
       <tr v-for="c in codes" :key="c.enrollment_id" :data-test="'code-row-' + c.enrollment_id" :data-state="c.state">
         <td class="text-no-wrap">{{ fmtDateTime(c.created_at, store.displayTz) }}</td>

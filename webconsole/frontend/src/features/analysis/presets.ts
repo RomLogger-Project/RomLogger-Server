@@ -31,7 +31,6 @@ export const PRESETS: Preset[] = [
       { label: 'A/F補正 #1', ids: ['P3'], names: [/^A\/F Correction #1/i] },
       { label: 'A/F学習 #1', ids: ['P4'], names: [/^A\/F Learning #1/i] },
     ],
-    note: 'FBKC と FLKC は別項目として表示します（合算しません）。',
   },
   {
     key: 'driving', title: '走行', description: '車速（ECU）・GNSS速度・回転数・スロットル',
@@ -43,23 +42,22 @@ export const PRESETS: Preset[] = [
     ],
   },
   {
-    key: 'motion', title: '車両挙動（端末IMU）', description: '端末座標系の加速度・角速度（生値）',
+    key: 'motion', title: 'スマホの動き（IMU）', description: 'スマホの加速度・角速度',
     items: [
       { label: '加速度 X（端末）', ids: ['imu.accel_x'] },
       { label: '加速度 Y（端末）', ids: ['imu.accel_y'] },
       { label: '加速度 Z（端末）', ids: ['imu.accel_z'] },
       { label: '角速度 Z（端末）', ids: ['imu.gyro_z'] },
     ],
-    note: 'IMU は端末（スマホ）座標系の生値で重力を含みます。端末の取付姿勢が未確定のため、車両の前後G・横Gとしては扱いません。',
+    note: 'スマホの向きを基準にした値で、重力を含みます。車両の前後G・横Gとは一致しません。',
   },
   {
-    key: 'quality', title: 'データ品質', description: 'GNSS精度・高度など取得状態の確認',
+    key: 'quality', title: 'データ品質', description: 'GNSSの精度・高度',
     items: [
       { label: 'GNSS水平精度', ids: ['gnss.horizontal_accuracy'] },
       { label: 'GNSS速度精度', ids: ['gnss.speed_accuracy'] },
       { label: 'GNSS高度', ids: ['gnss.altitude'] },
     ],
-    note: '欠測数・取得件数は各系列の統計欄に表示します。',
   },
 ]
 

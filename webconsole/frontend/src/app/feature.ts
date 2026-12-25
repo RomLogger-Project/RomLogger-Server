@@ -9,7 +9,7 @@ import type { IconName } from '@/shared/icons'
 export interface FeatureDef {
   id: string
   /** menu entry (omit for features reached only by links) */
-  nav?: { to: string; title: string; icon: IconName; order: number; exact?: boolean }
+  nav?: { to: string; title: string; icon: IconName; order: number; exact?: boolean; group?: 'admin' | 'settings' }
   routes: RouteRecordRaw[]
   /**
    * management features: shown only to owners and only when /api/status reports

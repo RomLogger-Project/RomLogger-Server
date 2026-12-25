@@ -67,7 +67,7 @@ async function revokePending() {
 function onRenamed(v: AdminVehicle) { vehicle.value = v; notice.value = '表示名を変更しました。'; void loadDevices() }
 function openRevoke(d: AdminDevice) { revokeTarget.value = d; revokeOpen.value = true }
 function onRevoked(r: RevokeDeviceResult) {
-  notice.value = r.newly_revoked ? '端末を失効しました。以後この端末からの送信は拒否されます。' : 'この端末はすでに失効済みでした。'
+  notice.value = r.newly_revoked ? '端末を無効にしました。' : 'この端末はすでに無効でした。'
   void load()
 }
 </script>
@@ -92,7 +92,7 @@ function onRevoked(r: RevokeDeviceResult) {
           <v-alert v-if="notice" type="success" variant="tonal" density="compact" closable class="mb-2" data-test="admin-notice" @click:close="notice = null">{{ notice }}</v-alert>
           <ErrorAlert :message="opError" @close="opError = null" />
 
-          <v-card variant="outlined" class="mb-4">
+          <v-card class="mb-4">
             <v-card-title class="text-title-medium">ペアリングコード</v-card-title>
             <v-card-text>
               <div class="d-flex flex-wrap align-center ga-2 mb-2">
@@ -100,8 +100,7 @@ function onRevoked(r: RevokeDeviceResult) {
                 <v-btn variant="tonal" color="warning" :disabled="!vehicle.pending_code" :loading="busyRevokeCodes" data-test="detail-revoke-codes" @click="revokePending">未使用コードを取消</v-btn>
                 <span v-if="vehicle.pending_code" class="text-body-2" data-test="detail-pending">有効なコードあり（期限 {{ fmtDateTime(vehicle.pending_code.expires_at, store.displayTz) }}）</span>
               </div>
-              <p v-if="me && !enrollmentEnabled" class="text-body-2 text-medium-emphasis mb-2" data-test="enrollment-disabled">Server でペアリングが無効なため、コードを発行できません。</p>
-              <p class="text-caption text-medium-emphasis mb-2">コードの値は発行直後に一度だけ表示され、履歴には残りません。</p>
+              <p v-if="me && !enrollmentEnabled" class="text-body-2 text-medium-emphasis mb-2" data-test="enrollment-disabled">サーバーでペアリングが無効になっているため、コードを発行できません。</p>
               <StateBlock :error="codesError" :empty="!codes.length" empty-text="発行履歴はありません">
                 <CodeHistoryTable :codes="codes" />
               </StateBlock>
@@ -110,10 +109,10 @@ function onRevoked(r: RevokeDeviceResult) {
 
           <LoggerDefinitionCard :key="definitionKey" :vehicle-id="vehicle.vehicle_id" class="mb-4" />
 
-          <v-card variant="outlined">
+          <v-card>
             <v-card-title class="text-title-medium">端末</v-card-title>
             <v-card-text>
-              <StateBlock :error="devicesError" :empty="!devices.length" empty-text="この車両に登録された端末はありません。ペアリングコードで登録してください。">
+              <StateBlock :error="devicesError" :empty="!devices.length" empty-text="端末がありません。ペアリングコードで登録してください。">
                 <DevicesTable :devices="devices" @revoke="openRevoke" />
               </StateBlock>
             </v-card-text>

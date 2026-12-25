@@ -13,7 +13,7 @@ import RevokeDeviceDialog from '../components/RevokeDeviceDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
-const STATES = [{ value: 'all', title: 'すべて' }, { value: 'active', title: '有効' }, { value: 'revoked', title: '失効済み' }]
+const STATES = [{ value: 'all', title: 'すべて' }, { value: 'active', title: '有効' }, { value: 'revoked', title: '無効' }]
 const qState = String(route.query.state ?? 'all')
 const state = ref<DeviceState | 'all'>((['all', 'active', 'revoked'].includes(qState) ? qState : 'all') as DeviceState | 'all')
 const qVehicle = String(route.query.vehicle ?? '')
@@ -44,7 +44,7 @@ watch([state, vehicleId], () => {
 
 function openRevoke(d: AdminDevice) { revokeTarget.value = d; revokeOpen.value = true }
 function onRevoked(r: RevokeDeviceResult) {
-  notice.value = r.newly_revoked ? '端末を失効しました。以後この端末からの送信は拒否されます。' : 'この端末はすでに失効済みでした。'
+  notice.value = r.newly_revoked ? '端末を無効にしました。' : 'この端末はすでに無効でした。'
   void load()
 }
 </script>
@@ -58,9 +58,6 @@ function onRevoked(r: RevokeDeviceResult) {
         <v-select v-model="vehicleId" :items="vehicleItems" label="車両" density="compact" hide-details variant="outlined" style="max-width: 260px" data-test="device-vehicle-filter" />
         <v-btn variant="text" :prepend-icon="icons.refresh" :loading="loading" @click="load">更新</v-btn>
       </div>
-      <p class="text-caption text-medium-emphasis mb-2">
-        端末はペアリングコードの交換でだけ登録されます。端末トークンはここには表示されず、手動で発行することもできません。
-      </p>
       <v-alert v-if="notice" type="success" variant="tonal" density="compact" closable class="mb-2" data-test="admin-notice" @click:close="notice = null">{{ notice }}</v-alert>
       <StateBlock :loading="loading && !devices.length" :error="loadError" :empty="!devices.length" empty-text="該当する端末はありません">
         <DevicesTable :devices="devices" show-vehicle @revoke="openRevoke" />

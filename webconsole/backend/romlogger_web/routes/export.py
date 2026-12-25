@@ -295,7 +295,7 @@ def register(app, c: Ctx) -> None:
             vehicle_scope(conn, vid)
             if run_id is not None:
                 if q.run_vehicle(conn, run_id) != vid:
-                    raise DataError(404, "not_found", "run が見つかりません")
+                    raise DataError(404, "not_found", "記録が見つかりません")
                 span = q.run_span(conn, vid, run_id)
                 lo, hi = (span[0], span[1] + timedelta(microseconds=1)) if span else (
                     datetime(1970, 1, 1, tzinfo=timezone.utc),) * 2
@@ -385,7 +385,7 @@ def register(app, c: Ctx) -> None:
         n = _estimate_rows(scope)
         if n is not None and n > s.export_max_rows:
             raise DataError(413, "export_too_large", f"出力行数（最大 {n}）が上限 {s.export_max_rows} を"
-                            "超えます。期間や項目を絞るか、すべての run の ZIP を使ってください")
+                            "超えます。期間や項目を絞るか、すべての記録を ZIP で出力してください")
         reader = _Reader(database, vid)
         gz = _accepts_gzip(request)
 

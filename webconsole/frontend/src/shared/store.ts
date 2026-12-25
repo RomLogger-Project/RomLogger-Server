@@ -1,14 +1,18 @@
 // Small global state (no Pinia needed). Persisted keys hold UI choices only — never data.
 import { reactive, watch } from 'vue'
-import { api, type DataClass, type Status, type Vehicle } from '@/shared/api'
+import { api, type Status, type Vehicle } from '@/shared/api'
 
 const KEY = 'romlogger-web:ui:v1'
 
-interface Persisted { vehicleId: string | null; dataClass: DataClass; tilesConsent: boolean; theme: 'light' | 'dark' | 'system'; layout: string }
+interface Persisted { vehicleId: string | null; tilesConsent: boolean; theme: 'light' | 'dark' | 'system'; layout: string }
 
 function loadPersisted(): Persisted {
-  const d: Persisted = { vehicleId: null, dataClass: 'real', tilesConsent: false, theme: 'system', layout: 'stack' }
-  try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { return d }
+  const d: Persisted = { vehicleId: null, tilesConsent: false, theme: 'system', layout: 'stack' }
+  try {
+    // Named keys only: keys of older versions (e.g. the removed data switch) are dropped.
+    const p = JSON.parse(localStorage.getItem(KEY) ?? '{}')
+    return Object.fromEntries(Object.entries(d).map(([k, v]) => [k, p[k] ?? v])) as unknown as Persisted
+  } catch { return d }
 }
 
 export const store = reactive({
@@ -21,7 +25,7 @@ export const store = reactive({
   loaded: false,
 })
 
-watch(() => ({ vehicleId: store.vehicleId, dataClass: store.dataClass, tilesConsent: store.tilesConsent, theme: store.theme, layout: store.layout }),
+watch(() => ({ vehicleId: store.vehicleId, tilesConsent: store.tilesConsent, theme: store.theme, layout: store.layout }),
   (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)) } catch { /* private mode */ } }, { deep: true })
 
 let generation = 0

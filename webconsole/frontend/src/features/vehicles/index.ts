@@ -5,7 +5,7 @@ import type { FeatureDef } from '@/app/feature'
 // instead of controls when the admin API is disabled or unavailable (AdminGate).
 export default {
   id: 'vehicles',
-  nav: { to: '/vehicles', title: '車両・端末', icon: 'vehicle', order: 60 },
+  nav: { to: '/vehicles', title: '車両・端末', icon: 'vehicle', order: 60, group: 'admin' },
   requiresAdmin: true,
   routes: [
     { path: '/vehicles', component: () => import('./pages/VehiclesPage.vue'), meta: { title: '車両・端末' } },

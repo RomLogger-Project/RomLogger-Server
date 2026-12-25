@@ -14,7 +14,7 @@
 | `/api/vehicles/{vid}/overview` | `tz` | 種別×区分の最新観測（取得・受信時刻）、run 総数、直近 5 run の件数、推定行数、パラメーター一覧、直近 run |
 | `/api/vehicles/{vid}/parameters` | `run_id` | プロファイル改訂が宣言するパラメーター（名称・単位・sensor_kind・units_seen・unit_conflict・capability・is_position） |
 | `/api/vehicles/{vid}/calendar` | `month=YYYY-MM`, `tz` | 表示 TZ の日ごとの run 数、実測/合成の観測数、gap 数（`synthetic_gap_records`／`unknown_class_gap_records` は gap/event の区分規則で数える）、センサー種別、data_class |
-| `/api/vehicles/{vid}/runs` | `from_date`, `to_date`（両方、最大 92 日）, `data=all|real|synthetic`, `limit≤200`, `offset`, `tz` | 期間内に記録がある run（範囲は run 全体）。日付なしは最近作成された run |
+| `/api/vehicles/{vid}/runs` | `from_date`, `to_date`（両方、最大 92 日）, `data=all|real|synthetic`, `limit≤200`, `offset`, `tz` | 期間内に記録がある run（範囲は run 全体）。`overlaps_with` は時間帯が重なる run、`real_overlaps_with` はそのうち合成だけの run を除いたもの。日付なしは最近作成された run |
 | `/api/vehicles/{vid}/runs/{run_id}` | `tz` | run 詳細（segment、gap/event、宣言パラメーター、重複） |
 | `/api/vehicles/{vid}/series` | `parameter_ids`（最大 8）, `data=real|synthetic`, `run_id` または `from`/`to`（ISO8601・TZ 必須、最大 24 時間）, `time_basis=captured|received`, `max_points` | 時系列。`points` は `[epoch_ms, value]` または `null`（切れ目）。原本統計、欠測数、間引き有無、gap/event マーカー（`data`=real|synthetic|unknown と原値の `source_kind`） |
 | `/api/vehicles/{vid}/trips` | `date` または `run_id`, `data`, `tz` | 日別・run 別の GNSS 軌跡（区間ごと）、推定距離、速度統計。GNSS がない run は `track: null` |

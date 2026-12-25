@@ -24,30 +24,30 @@ export interface DisplayBody {
 
 type Tone = 'success' | 'warning' | 'error' | 'info' | 'grey'
 const OUTCOME: Record<string, { text: string; tone: Tone }> = {
-  waiting_for_measurement: { text: '計測変更の成功待ち', tone: 'info' },
-  waiting_for_device: { text: '端末の取得待ち', tone: 'info' },
-  fetched_by_device: { text: '端末が取得済み（結果待ち）', tone: 'info' },
+  waiting_for_measurement: { text: '計測の変更待ち', tone: 'info' },
+  waiting_for_device: { text: '端末の受信待ち', tone: 'info' },
+  fetched_by_device: { text: '端末が受信済み', tone: 'info' },
   held: { text: '保留（停車待ち）', tone: 'warning' },
-  applied: { text: '端末が反映を報告', tone: 'success' },
+  applied: { text: '反映済み', tone: 'success' },
   rejected: { text: '端末が拒否', tone: 'error' },
   failed: { text: '端末で失敗', tone: 'error' },
   expired: { text: '期限切れ', tone: 'grey' },
-  superseded: { text: '新しい要求に置き換え', tone: 'grey' },
+  superseded: { text: '新しい変更に置き換え', tone: 'grey' },
   cancelled: { text: '取消', tone: 'grey' },
 }
 export const outcomeLabel = (o: string) => OUTCOME[o] ?? { text: o, tone: 'grey' as Tone }
 
 const REASON: Record<string, string> = {
-  vehicle_moving: '走行中のため、停車を待っています（古い版のアプリの動作）',
-  stop_state_unknown: '停車を確認できないため、待っています（古い版のアプリの動作）',
+  vehicle_moving: '走行中のため、停車を待っています',
+  stop_state_unknown: '停車を確認できないため、待っています',
   already_active: 'すでに同じ表示でした',
-  measurement_not_applied: '連動する計測変更が成功しなかったため、表示も変えていません',
-  measurement_replaced: '連動する計測計画が別の計画に置き換わりました',
-  linked_plan_not_applied: '連動する計測計画が端末で有効ではありません',
-  remote_changes_not_permitted: '端末側で遠隔変更が許可されていません',
-  'local_safety_gate:remote_changes_paused_by_user': '端末側で遠隔変更が停止されています',
-  'local_safety_gate:logging_stopped_by_user': '端末で記録を止めているため、変えていません（古い版のアプリの動作）',
-  'local_safety_gate:ai_changes_suspended': '停止指示により変更が止められています',
+  measurement_not_applied: '計測の変更が成功しなかったため、表示も変えていません',
+  measurement_replaced: '合わせる計測計画が別の計画に置き換わりました',
+  linked_plan_not_applied: '合わせる計測計画が端末で有効ではありません',
+  remote_changes_not_permitted: '端末で遠隔変更が許可されていません',
+  'local_safety_gate:remote_changes_paused_by_user': '端末で遠隔変更が停止されています',
+  'local_safety_gate:logging_stopped_by_user': '端末が記録を止めているため、変えていません',
+  'local_safety_gate:ai_changes_suspended': '停止の指示により、変更が止められています',
 }
 /** Known reasons in Japanese; an unknown one is shown as the device sent it. */
 export function reasonText(r: DisplayRequestView): string {
@@ -57,11 +57,11 @@ export function reasonText(r: DisplayRequestView): string {
 
 const REFUSAL: Record<string, string> = {
   validation_failed: 'この内容では表示できません',
-  delivery_disabled: 'Server の配送機能が無効です',
-  no_permitted_device: 'この車両に、遠隔変更の配送を許可した端末がありません',
-  device_not_permitted: '選んだ端末には配送が許可されていません',
-  device_ambiguous: '配送を許可した端末が複数あります。端末を選んでください',
-  safety_command_pending: '未完了の停止指示があります',
+  delivery_disabled: 'サーバーで遠隔変更が無効になっています',
+  no_permitted_device: 'この車両に、遠隔変更を許可した端末がありません',
+  device_not_permitted: '選んだ端末は遠隔変更が許可されていません',
+  device_ambiguous: '端末を選んでください',
+  safety_command_pending: '停止の指示がまだ終わっていません',
   linked_plan_not_available: '選んだ計測計画は、この端末で有効ではありません',
 }
 export function refusalText(r: Extract<DisplayResponse, { accepted: false }>): string {
@@ -71,7 +71,7 @@ export function refusalText(r: Extract<DisplayResponse, { accepted: false }>): s
 
 /** null: the Server decides (1 hour, or as long as the linked measurement change may wait). */
 export const EXPIRY_OPTIONS: { value: number | null; title: string }[] = [
-  { value: null, title: '自動（1時間。計測変更に連動するときは、その期限まで）' },
+  { value: null, title: '自動（1時間。計測の変更に合わせるときは、その期限まで）' },
   { value: 900, title: '15分' }, { value: 3600, title: '1時間' }, { value: 6 * 3600, title: '6時間' }, { value: 86400, title: '24時間' },
 ]
 

@@ -8,6 +8,7 @@ import { ApiError } from '@/shared/api'
 import { auth, safeRedirect, setSession, type AuthConfig } from '@/shared/auth'
 import { authApi, startSso } from '@/shared/authApi'
 import { ensureSession } from '@/app/router'
+import BrandMark from '@/app/BrandMark.vue'
 import { icons } from '@/shared/icons'
 import {
   EXPIRED_MESSAGE, SETUP_COMMAND, SSO_UNAVAILABLE_NOTE, callbackErrorMessage, loginErrorMessage, loginView,
@@ -73,8 +74,8 @@ async function sso() {
   <v-main class="login-bg">
     <v-container class="d-flex justify-center align-center" style="min-height: 100dvh">
       <v-card class="login-card w-100" max-width="420" data-test="login-card">
-        <v-card-title class="pt-5">
-          <div class="text-h6 font-weight-bold">RomLogger <span class="text-body-2">Web Console</span></div>
+        <v-card-title class="pt-5 plain-title">
+          <BrandMark :size="44" class="mb-3" />
           <div class="text-body-2 text-medium-emphasis">ログイン</div>
         </v-card-title>
         <v-card-text>
@@ -98,10 +99,10 @@ async function sso() {
           <template v-else-if="view && !auth.session">
             <!-- no owner yet: CLI guidance only, no form, no setup endpoint -->
             <div v-if="view.setup" data-test="login-setup">
-              <v-alert type="info" variant="tonal" density="compact" class="mb-3">初期設定が必要です。まだ利用者が登録されていません。</v-alert>
-              <p class="text-body-2 mb-2">サーバー管理者がサーバー上で次のコマンドを実行し、最初のオーナーを作成してください（パスワードは画面に表示されない入力で設定します）。</p>
+              <v-alert type="info" variant="tonal" density="compact" class="mb-3">利用者がまだ登録されていません。</v-alert>
+              <p class="text-body-2 mb-2">サーバーで次のコマンドを実行し、最初のオーナーを作成してください。</p>
               <pre class="cmd mono" data-test="login-setup-command">{{ SETUP_COMMAND }}</pre>
-              <p class="text-body-2 mt-2 mb-0">作成後にこのページを再読み込みすると、ログインできます。Web からの初期登録や既定パスワードはありません。</p>
+              <p class="text-body-2 mt-2 mb-0">作成したら、このページを再読み込みしてログインしてください。</p>
             </div>
 
             <template v-else>
@@ -113,7 +114,7 @@ async function sso() {
                               data-test="login-username" />
                 <v-text-field v-model="password" label="パスワード" name="password" type="password" autocomplete="current-password"
                               :prepend-inner-icon="icons.key" variant="outlined" density="comfortable" data-test="login-password" />
-                <v-btn type="submit" color="primary" block size="large" :loading="busy" :disabled="!canSubmit" :prepend-icon="icons.login"
+                <v-btn type="submit" color="primary" variant="flat" block size="large" :loading="busy" :disabled="!canSubmit" :prepend-icon="icons.login"
                        data-test="login-submit">ログイン</v-btn>
               </v-form>
 
@@ -131,9 +132,6 @@ async function sso() {
               </p>
             </template>
           </template>
-        </v-card-text>
-        <v-card-text class="text-caption text-medium-emphasis pt-0">
-          パスワードやトークンはこのブラウザに保存しません。共有の端末では使用後にログアウトしてください。
         </v-card-text>
       </v-card>
     </v-container>

@@ -41,7 +41,7 @@ async function loadBase() {
     picked.clear()
     for (const p of b.parameters) picked.set(p.parameter_id, p.rate_hz === null ? '' : String(p.rate_hz))
     baseLoaded.value = true
-  } catch (e) { error.value = `改訂元を読み込めません：${errorText(e)}` }
+  } catch (e) { error.value = `元の計画を読み込めません：${errorText(e)}` }
 }
 async function loadCatalog() {
   catalog.value = []; limits.value = null
@@ -100,11 +100,10 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
   <div>
     <div class="d-flex align-center flex-wrap ga-2 mb-2">
       <v-btn :prepend-icon="icons.prev" variant="text" size="small" to="/plans">一覧</v-btn>
-      <div class="text-h6">計測を変更する</div>
     </div>
     <AdminGate>
       <v-alert type="info" variant="tonal" density="compact" class="mb-3 text-body-2">
-        選んだ項目が、いまの計測項目を<b>すべて置き換えます</b>。変わるのは読み取る項目と周期だけです。Server が検証し、許可済みの端末へ配送します。端末が受け取って適用するまでは変わりません。
+        いまの計測項目は、選んだ項目に<b>すべて置き換わります</b>。
       </v-alert>
       <v-row density="compact">
         <v-col cols="12" md="4">
@@ -118,7 +117,7 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
         </v-col>
       </v-row>
 
-      <StateBlock :loading="loading" :error="error" :empty="!!vehicleId && !catalog.length" empty-text="この車両で計画に使える項目がありません">
+      <StateBlock :loading="loading" :error="error" :empty="!!vehicleId && !catalog.length" empty-text="この車両で計測できる項目がありません">
         <div v-if="!vehicleId" class="text-medium-emphasis">車両を選んでください。</div>
         <template v-else>
           <div class="d-flex flex-wrap ga-2 align-center mb-1">
@@ -131,7 +130,7 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
             <span class="text-body-2" data-test="draft-count">選択 {{ picked.size }} 項目<span v-if="limits">（ECU 上限 {{ limits.per_sensor.ecu.max_parameters }}、全体 {{ limits.max_total_parameters }}）</span></span>
           </div>
           <div class="text-caption text-medium-emphasis mb-2">
-            能力スナップショット：{{ snapshotId ?? 'なし（ECU の読み取り確認がまだありません）' }}。「読み取り確認済み」以外の項目は、対応しているとは限りません。ECU の周期をすべて空欄にすると、端末が読める最大の速さになります（古いアプリは 5 Hz）。1つでも指定すると、ECU の全項目がその周期になります。GPS・IMU の空欄は端末の既定値です。
+            ECU の周期は全項目で共通です。空欄にすると、できるだけ速く読み取ります。
           </div>
           <v-table density="compact" data-test="draft-catalog">
             <thead><tr><th></th><th>ID</th><th>名称</th><th>単位</th><th>種別</th><th>読み取り</th><th>周期 (Hz)</th></tr></thead>
@@ -153,7 +152,7 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
             </tbody>
           </v-table>
           <v-alert v-if="unknownPicked.length" type="error" variant="tonal" density="compact" class="mt-2">
-            改訂元の項目のうち、現在の一覧に無いもの：{{ unknownPicked.join(', ') }}（選択を外してください）
+            現在は選べない項目：{{ unknownPicked.join(', ') }}
             <v-btn size="x-small" variant="text" @click="unknownPicked.forEach((id) => picked.delete(id))">外す</v-btn>
           </v-alert>
         </template>
@@ -171,7 +170,7 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
           {{ refusalText(refusal) }}
           <ul v-if="refusal.problems?.length" class="pl-4"><li v-for="(p, i) in refusal.problems" :key="i">{{ problemText(p) }}</li></ul>
         </v-alert>
-        <v-select v-if="deviceIds.length" v-model="deviceId" :items="deviceIds" label="配送先の端末" density="compact" hide-details class="mb-2 mono" style="max-width: 420px" data-test="apply-device" />
+        <v-select v-if="deviceIds.length" v-model="deviceId" :items="deviceIds" label="端末" density="compact" hide-details class="mb-2 mono" style="max-width: 420px" data-test="apply-device" />
         <div class="d-flex flex-wrap ga-2">
           <v-btn color="primary" variant="flat" :disabled="!check.ok || saving || applying || !vehicleId" :loading="applying" data-test="apply-submit" @click="apply">この内容で計測を変更する</v-btn>
           <v-btn variant="text" :disabled="!check.ok || saving || applying || !vehicleId" :loading="saving" data-test="draft-save" @click="save">下書きとして保存</v-btn>

@@ -12,6 +12,7 @@ import re
 from datetime import timedelta
 from typing import Annotated
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from fastapi import Query
 
@@ -23,6 +24,11 @@ from ..queries import pairing as qp
 from ..queries import quality as qq
 
 TARGET_RE = re.compile(r"^(run|day|range):(.{1,80})$")
+
+
+def _span_label(lo, hi, tz: str) -> str:
+    a, b = lo.astimezone(ZoneInfo(tz)), hi.astimezone(ZoneInfo(tz))
+    return f"{a:%Y-%m-%d %H:%M} – {b:%H:%M}" if a.date() == b.date() else f"{a:%Y-%m-%d %H:%M} – {b:%m-%d %H:%M}"
 
 
 def parse_targets(conn, c: Ctx, vid: UUID, raw: str, tz: str) -> list[qa.Target]:
@@ -43,19 +49,19 @@ def parse_targets(conn, c: Ctx, vid: UUID, raw: str, tz: str) -> list[qa.Target]
             try:
                 run_id = UUID(val)
             except ValueError:
-                raise bad("run の ID が不正です") from None
+                raise bad("記録の ID が不正です") from None
             if q.run_vehicle(conn, run_id) != vid:
-                raise DataError(404, "not_found", "run が見つかりません")
+                raise DataError(404, "not_found", "記録が見つかりません")
             span = q.run_span(conn, vid, run_id)
             lo, hi = (span[0], span[1] + timedelta(microseconds=1)) if span else (None, None)
             if lo is not None and hi - lo > timedelta(hours=c.s.series_max_span_hours):
-                raise bad(f"run の長さが {c.s.series_max_span_hours} 時間を超えるため比較できません。"
-                          "range: で区間を指定してください", "range_too_large")
-            out.append(qa.Target(tok, "run", lo, hi, run_id, label=f"run {val[:8]}"))
+                raise bad(f"記録の長さが {c.s.series_max_span_hours} 時間を超えるため比較できません。"
+                          "時間範囲を指定してください", "range_too_large")
+            out.append(qa.Target(tok, "run", lo, hi, run_id, label=_span_label(lo, hi, tz) if lo else "記録"))
         elif kind == "day":
             d = _parse_date(val, "day")
             lo, hi = local_day_bounds(d, d, tz)
-            out.append(qa.Target(tok, "day", lo, hi, None, label=f"{d.isoformat()}（{tz}）"))
+            out.append(qa.Target(tok, "day", lo, hi, None, label=d.isoformat()))
         else:
             parts = val.split("/")
             if len(parts) != 2:
@@ -65,7 +71,7 @@ def parse_targets(conn, c: Ctx, vid: UUID, raw: str, tz: str) -> list[qa.Target]
                 raise bad("range の終了は開始より後にしてください")
             if hi - lo > timedelta(hours=c.s.series_max_span_hours):
                 raise bad(f"時間範囲は最大 {c.s.series_max_span_hours} 時間です", "range_too_large")
-            out.append(qa.Target(tok, "range", lo, hi, None, label="範囲"))
+            out.append(qa.Target(tok, "range", lo, hi, None, label=_span_label(lo, hi, tz)))
     return out
 
 
@@ -76,7 +82,7 @@ def register(app, c: Ctx) -> None:
     def _window(conn, vid, run_id, from_, to, max_hours):
         if run_id is not None:
             if q.run_vehicle(conn, run_id) != vid:
-                raise DataError(404, "not_found", "run が見つかりません")
+                raise DataError(404, "not_found", "記録が見つかりません")
             span = q.run_span(conn, vid, run_id)
             if span is None:
                 return None

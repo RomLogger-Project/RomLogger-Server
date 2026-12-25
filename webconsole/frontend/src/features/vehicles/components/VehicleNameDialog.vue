@@ -41,8 +41,7 @@ async function save() {
   <v-dialog v-model="open" max-width="480" :persistent="busy">
     <v-card :title="isRename ? '表示名を変更' : '車両を登録'" data-test="vehicle-name-dialog">
       <v-card-text>
-        <p v-if="isRename" class="text-body-2 mb-3">表示名だけを変更します。車両 ID・作成日時・記録済みのデータは変わりません。</p>
-        <p v-else class="text-body-2 mb-3">車両 ID はサーバーが自動で採番します。端末はこのあと「ペアリングコード発行」で登録します。</p>
+        <p v-if="!isRename" class="text-body-2 mb-3">登録したあと、「コード発行」から端末を追加します。</p>
         <v-text-field v-model="name" label="表示名" :counter="DISPLAY_NAME_MAX" autofocus
                       :error-messages="touched && !check.ok ? [check.message] : []"
                       data-test="vehicle-name-input" @keyup.enter="save" @blur="touched = true" />

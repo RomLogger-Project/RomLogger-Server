@@ -38,5 +38,5 @@ def register(app, c: Ctx) -> None:
         with database.read() as conn:
             vehicle_scope(conn, vid)
             if run_id is not None and q.run_vehicle(conn, run_id) != vid:
-                raise DataError(404, "not_found", "run が見つかりません")
+                raise DataError(404, "not_found", "記録が見つかりません")
             return {"items": q.parameter_catalog(conn, vid, run_id)}

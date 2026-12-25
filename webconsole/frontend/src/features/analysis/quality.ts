@@ -23,7 +23,7 @@ export function streamFlags(s: QualityStream): Flag[] {
   const out: Flag[] = []
   if (s.gap_intervals) out.push({ level: 'warning', text: `途切れ ${s.gap_intervals} 回・計 ${fmtSeconds(s.gap_seconds)}` })
   if (s.delay_s && s.delay_s.negative) out.push({ level: 'warning', text: `受信が取得より前 ${s.delay_s.negative} 件（端末時計のずれ）` })
-  if (s.delay_s && (s.delay_s.max ?? 0) > 60) out.push({ level: 'info', text: `最大 ${fmtSeconds(s.delay_s.max)} 遅れて受信（後送り）` })
-  if (s.same_time_intervals) out.push({ level: 'info', text: `同時刻の観測 ${s.same_time_intervals} 件` })
+  if (s.delay_s && (s.delay_s.max ?? 0) > 60) out.push({ level: 'info', text: `最大 ${fmtSeconds(s.delay_s.max)} 遅れて受信` })
+  if (s.same_time_intervals) out.push({ level: 'info', text: `同時刻のデータ ${s.same_time_intervals} 件` })
   return out
 }

@@ -2,6 +2,8 @@
 from datetime import date, datetime, timedelta, timezone
 
 
+from fastapi.testclient import TestClient
+
 from romlogger_web import queries as q
 from authutil import logged_in, make_settings
 from romlogger_web.app import create_app, csv_safe, local_day_bounds
@@ -103,6 +105,18 @@ def test_security_headers():
         assert r.headers["cache-control"] == "no-store"
         assert "frame-ancestors 'none'" in r.headers["content-security-policy"]
         assert r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_only_hashed_assets_are_cached(tmp_path):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "font-abc123.woff2").write_bytes(b"x")
+    (tmp_path / "index.html").write_text("<html></html>")
+    (tmp_path / "favicon.svg").write_text("<svg/>")
+    with TestClient(create_app(make_settings(None, static_dir=str(tmp_path)))) as c:
+        assert "immutable" in c.get("/assets/font-abc123.woff2").headers["cache-control"]
+        # A missing asset falls back to index.html, which must never be cached.
+        for path in ("/", "/favicon.svg", "/assets/missing.js", "/calendar"):
+            assert c.get(path).headers["cache-control"] == "no-store", path
 
 
 def test_bucket_points_break_on_segment_and_gap():

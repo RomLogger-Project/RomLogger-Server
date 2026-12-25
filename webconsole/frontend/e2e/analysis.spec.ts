@@ -57,19 +57,19 @@ test('比較・分布・品質・プリセット保存（合成データ）', as
   await expect(page.locator('[data-test="hist-chart"] canvas').first()).toBeVisible({ timeout: 20_000 })
   await expect(page.locator('[data-test="pair-rule"]')).toContainText('250 ms')
   await expect(page.locator('[data-test="pair-chart"] canvas').first()).toBeVisible({ timeout: 20_000 })
-  await expect(page.locator('[data-test="pair-stats"]')).toContainText('未ペア')
+  await expect(page.locator('[data-test="pair-stats"]')).toContainText('組にならなかった')
   await shot('2-distribution')
   await page.locator('[data-test="pair-tol"] input').fill('50')
   await page.locator('[data-test="pair-tol"] input').press('Enter')
-  await expect(page.locator('[data-test="pair-stats"]')).toContainText('許容差内のペアなし')   // never invented
+  await expect(page.locator('[data-test="pair-stats"]')).toContainText('許容差に収まる組なし')   // never invented
 
   // 4. quality of the first day: the GNSS receiver gap of the morning run is visible
   await page.goto('/analysis/quality?targets=day:2026-12-10')
-  await expect(page.locator('[data-test="quality-rules"]')).toContainText('故障・安全性を判定するものではありません')
+  await expect(page.locator('[data-test="quality-rules"]')).toContainText('途切れ')
   await expect(page.locator('[data-test="quality-stream-gnss"] [data-test="quality-gaps"]')).toContainText('1 回')
   await expect(page.locator('[data-test="quality-stream-ecu"] [data-test="quality-gaps"]')).toContainText('0 回')
   await expect(page.locator('[data-test="quality-params"]')).toContainText('P58')
-  await expect(page.locator('[data-test="quality-marker"]').filter({ hasText: 'gnss_unavailable' })).toBeVisible()
+  await expect(page.locator('[data-test="quality-marker"]').filter({ hasText: 'GNSS の測位なし' })).toBeVisible()
   await shot('3-quality')
 
   // 5. the 解析 menu entry stays active on sub views; time series tab still works
@@ -78,9 +78,9 @@ test('比較・分布・品質・プリセット保存（合成データ）', as
   expect(external).toEqual([])
 })
 
-test('合成のみの run は実測表示で値を作らない（品質・比較）', async ({ page }) => {
+test('試験データだけの日は値を作らない（品質・比較）', async ({ page }) => {
   await page.goto('/analysis/quality?targets=day:2026-12-15')
-  await expect(page.locator('[data-test="quality-target"]')).toContainText('観測なし')
+  await expect(page.locator('[data-test="quality-target"]')).toContainText('データなし')
   await page.goto('/analysis/compare?targets=day:2026-12-15&params=P8')
-  await expect(page.locator('[data-test="cmp-row"]')).toContainText('値なし')
+  await expect(page.locator('[data-test="cmp-row"]')).toContainText('データなし')
 })

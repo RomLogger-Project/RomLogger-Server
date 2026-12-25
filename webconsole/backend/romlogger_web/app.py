@@ -156,7 +156,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                 raise DataError(404, "not_found", "API が見つかりません")
             target = (static / path).resolve()
             if path and target.is_file() and static.resolve() in target.parents:
-                return FileResponse(target)
+                # Vite puts a content hash in these names, so a changed file gets a new URL.
+                headers = {"Cache-Control": "private, max-age=31536000, immutable"} if path.startswith("assets/") else None
+                return FileResponse(target, headers=headers)
             return FileResponse(index)
 
     return app

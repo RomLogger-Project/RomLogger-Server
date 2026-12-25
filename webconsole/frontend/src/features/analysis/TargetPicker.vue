@@ -33,9 +33,9 @@ function addDay() { if (isDate(day.value)) { add(dayToken(day.value)); day.value
 function label(t: TargetToken): string {
   if (t.kind === 'run') {
     const r = runs.value.find((x) => x.run_id === t.value)
-    return r ? `run ${runTitle(r, store.displayTz)}` : `run ${t.value.slice(0, 8)}…`
+    return r ? runTitle(r, store.displayTz) : `${t.value.slice(0, 8)}…`
   }
-  if (t.kind === 'day') return `${t.value}（終日・${store.displayTz}）`
+  if (t.kind === 'day') return `${t.value}（終日）`
   const [a, b] = t.value.split('/')
   return `${fmtDateTime(a, store.displayTz)} – ${fmtTime(b, store.displayTz)}`
 }
@@ -46,7 +46,7 @@ defineExpose({ label })
   <div class="d-flex flex-column ga-2" data-test="target-picker">
     <div class="d-flex flex-wrap align-center ga-2">
       <span class="text-subtitle-2">比較する対象</span>
-      <span class="text-caption text-medium-emphasis">最大 {{ max }} 件（run または日）。各対象は別々に集計し、合算しません。</span>
+      <span class="text-caption text-medium-emphasis">最大 {{ max }} 件</span>
     </div>
     <div class="d-flex flex-wrap ga-2" data-test="target-chips">
       <v-chip v-for="(t, i) in modelValue" :key="t.token" closable label size="small" :data-test="'target-' + t.kind"
@@ -57,8 +57,8 @@ defineExpose({ label })
     </div>
     <v-row density="compact">
       <v-col cols="12" md="7">
-        <v-autocomplete v-model="pickedRun" :items="runItems" :loading="loading" :disabled="full" label="run を追加"
-                        :error-messages="error ?? undefined" no-data-text="run がありません" density="compact" variant="outlined"
+        <v-autocomplete v-model="pickedRun" :items="runItems" :loading="loading" :disabled="full" label="記録を追加"
+                        :error-messages="error ?? undefined" no-data-text="記録がありません" density="compact" variant="outlined"
                         hide-details="auto" data-test="target-run" @update:model-value="onRun" />
       </v-col>
       <v-col cols="8" md="3">

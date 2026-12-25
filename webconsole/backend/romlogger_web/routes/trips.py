@@ -26,13 +26,13 @@ def register(app, c: Ctx) -> None:
             vehicle_scope(conn, vid)
             if run_id is not None:
                 if q.run_vehicle(conn, run_id) != vid:
-                    raise DataError(404, "not_found", "run が見つかりません")
+                    raise DataError(404, "not_found", "記録が見つかりません")
                 span = q.run_span(conn, vid, run_id)
                 if span is None:
                     return {"date": None, "tz": z, "data": data, "trips": []}
                 lo, hi = span[0], span[1] + timedelta(microseconds=1)
                 if hi - lo > timedelta(hours=48):
-                    raise bad("run が長すぎるため日付を指定してください", "range_too_large")
+                    raise bad("記録が長すぎるため、日付を指定してください", "range_too_large")
             elif date_:
                 d = _parse_date(date_, "date")
                 lo, hi = local_day_bounds(d, d, z)
@@ -40,7 +40,7 @@ def register(app, c: Ctx) -> None:
                 raise bad("date または run_id を指定してください")
             pts = q.gnss_points(conn, vid, lo, hi, data, run_id, s.trip_max_points)
             if len(pts) > s.trip_max_points:
-                raise bad("GNSS点が多すぎます。run を指定してください", "too_many_points")
+                raise bad("位置情報が多すぎます。記録を 1 件指定してください", "too_many_points")
             day_runs = q.runs(conn, vid, lo, hi, data, z, 200, 0)["items"]
         by_run: dict = {}
         for p in pts:

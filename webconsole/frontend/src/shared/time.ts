@@ -22,6 +22,12 @@ export function fmtTime(t: string | number | null | undefined, tz: string, ms = 
   return ms ? `${base}.${String(d.getUTCMilliseconds()).padStart(3, '0')}` : base
 }
 
+/** "start – end": the end shows only the time when both are on the same local day. */
+export function fmtRange(from: string | number | null | undefined, to: string | number | null | undefined, tz: string): string {
+  if (from === null || from === undefined || to === null || to === undefined) return `${fmtDateTime(from, tz)} – ${fmtDateTime(to, tz)}`
+  return `${fmtDateTime(from, tz)} – ${localDate(from, tz) === localDate(to, tz) ? fmtTime(to, tz) : fmtDateTime(to, tz)}`
+}
+
 /** Local calendar date (YYYY-MM-DD) of an instant in tz. */
 export function localDate(t: string | number | Date, tz: string): string {
   const parts = fmt(tz, { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(t))

@@ -5,6 +5,8 @@
 import { noteResponse } from '@/shared/auth'
 
 export type DataClass = 'real' | 'synthetic'
+/** The screens request real data only; synthetic data exists for development and is never shown. */
+export const REAL: DataClass = 'real'
 export type MarkerClass = DataClass | 'unknown'
 export type RunDataClass = 'real_only' | 'synthetic_only' | 'mixed' | 'no_observations'
 
@@ -35,7 +37,7 @@ export interface RunItem {
   real_observations: number; synthetic_observations: number
   ecu_observations: number; gnss_observations: number; imu_observations: number
   gap_records: number; event_records: number; source_kinds: string[]
-  data_class: RunDataClass; overlaps_with: string[]
+  data_class: RunDataClass; overlaps_with: string[]; real_overlaps_with: string[]
 }
 export interface Marker {
   record_id: string; kind: 'gap' | 'event'; captured_at: string; t: number; run_id: string
@@ -60,7 +62,7 @@ export interface Overview {
 
 export interface CalendarDay {
   date: string; runs: number; real_observations: number; synthetic_observations: number
-  gap_records: number; sensor_kinds: string[]; has_gnss: boolean; data_class: RunDataClass
+  gap_records: number; synthetic_gap_records: number; sensor_kinds: string[]; has_gnss: boolean; data_class: RunDataClass
 }
 
 export interface SeriesStats { count: number; min: number | null; max: number | null; mean: number | null; first: string | null; last: string | null; missing_count: number }
