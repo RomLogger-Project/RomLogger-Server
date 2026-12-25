@@ -61,8 +61,8 @@ GRANT SELECT (segment_id, run_id, profile_revision_id, created_at)
   ON public.v1_segments TO romlogger_web;
 GRANT SELECT (segment_id, source_kind, sensor_kind, vehicle_id, run_id, n, first_at, last_at,
   first_received, last_received) ON public.v1_segment_summary TO romlogger_web;
--- v1_records: content_hash / ingest_seq are not needed. payload is needed only for
--- event_type of gap/event records (the app reads payload->>'event_type' only).
+-- v1_records: content_hash / ingest_seq are not needed. payload is needed for
+-- event_type of gap/event records and for the values of observations (graphs).
 GRANT SELECT (record_id, device_id, vehicle_id, run_id, segment_id, kind, sequence,
   captured_at, source_kind, sensor_kind, profile_revision_id, payload, received_at)
   ON public.v1_records TO romlogger_web;

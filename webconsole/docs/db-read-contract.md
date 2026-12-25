@@ -20,7 +20,7 @@
 | v1_runs | run_id, device_id, vehicle_id, created_at | run |
 | v1_segments | segment_id, run_id, profile_revision_id, created_at | run 内のプロファイル |
 | v1_segment_summary | segment_id, source_kind, sensor_kind, vehicle_id, run_id, n, first_at, last_at, first_received, last_received | 記録の一覧、開始・終了時刻、件数、gap/event の区分（観測を全件読まない） |
-| v1_records | record_id, device_id, vehicle_id, run_id, segment_id, kind, sequence, captured_at, source_kind, sensor_kind, profile_revision_id, payload, received_at | 観測・gap・event（payload は gap/event の `event_type` を読むためだけ。event の data は表示・出力しない） |
+| v1_records | record_id, device_id, vehicle_id, run_id, segment_id, kind, sequence, captured_at, source_kind, sensor_kind, profile_revision_id, payload, received_at | 観測・gap・event（payload は gap/event の `event_type` と、グラフに使う観測の値を読むため。event の data は表示・出力しない） |
 | v1_values | record_id, parameter_id, value | 値 |
 | v1_capability_snapshots | snapshot_id, device_id, vehicle_id, logger_version, observed_at, created_at | 取得可能性の最新スナップショット |
 | v1_capability_parameters | snapshot_id, parameter_id, name, unit, availability | 取得可能性 |
