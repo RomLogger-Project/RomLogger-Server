@@ -294,3 +294,12 @@ def test_series_equals_the_stored_values(client, owner, va, runs):
     r = client.get(f"/api/vehicles/{va}/series", params={"run_id": runs["gap"], "parameter_ids": ",".join(ids)}).json()
     got = {x["parameter_id"]: (x["stats"]["count"], x["stats"]["min"], x["stats"]["max"]) for x in r["series"]}
     assert got == {p: want[p] for p in ids}
+
+
+def test_screens_do_not_join_the_values_table():
+    """See RECORD_VALUES: a join to v1_values makes the first view of a drive time out."""
+    import pathlib
+
+    from romlogger_web import queries
+    for name in ("analysis", "pairing", "quality", "series", "trips"):
+        assert "JOIN v1_values" not in (pathlib.Path(queries.__file__).parent / f"{name}.py").read_text("utf-8"), name

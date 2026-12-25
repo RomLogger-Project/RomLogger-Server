@@ -19,7 +19,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from .analysis import Target, _profs_cache
-from .common import _cls, _iso
+from .common import RECORD_VALUES, _cls, _iso
 from .logs import markers
 
 GAP_FACTOR = 3.0
@@ -105,7 +105,7 @@ def _missing(conn, vid, t: Target, data: str, profs: dict) -> list[dict]:
             WHERE {where} GROUP BY 1""", p)}
     present = {(row["prid"], row["pid"]): row["n"] for row in conn.execute(
         f"""SELECT r.profile_revision_id AS prid, v.parameter_id AS pid, count(*) AS n
-            FROM v1_records r JOIN v1_values v ON v.record_id=r.record_id
+            FROM v1_records r CROSS JOIN {RECORD_VALUES}
             WHERE {where} GROUP BY 1, 2""", p)}
     agg: dict = {}
     for prid, n in per_rev.items():

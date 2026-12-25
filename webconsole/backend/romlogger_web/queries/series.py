@@ -6,8 +6,8 @@ from datetime import datetime, timedelta, timezone  # noqa: F401
 from uuid import UUID  # noqa: F401
 
 from ..config import Settings  # noqa: F401
-from .common import (MARKER_CLASS, POSITION_IDS, REAL, SYNTH, UNKNOWN, _cls, _iso, _marker_keep,  # noqa: F401
-                     _ms, _run_cls_ctes)
+from .common import (MARKER_CLASS, POSITION_IDS, REAL, RECORD_VALUES, SYNTH, UNKNOWN, _cls, _iso,  # noqa: F401
+                     _marker_keep, _ms, _run_cls_ctes)
 from .analysis import target_profiles, unit_groups
 from .logs import markers
 
@@ -23,11 +23,7 @@ def _scope(data: str) -> str:
 
 # prepare=False below: after a few calls psycopg prepares a statement and PostgreSQL may switch
 # to a plan that ignores the number of parameters and the length of the range (2-3 x slower).
-# The values come from the received record itself, not from v1_values: its rows are spread over the
-# whole table, so one drive meant reading most of it (tens of seconds when not in memory). The
-# records of a drive lie next to each other. Ingest writes both from the same list.
-_JOIN = """v1_records r CROSS JOIN LATERAL jsonb_to_recordset(r.payload->'values')
-    AS v(parameter_id text, value float8)"""
+_JOIN = f"v1_records r CROSS JOIN {RECORD_VALUES}"
 _WANTED = "v.parameter_id = ANY(%(pids)s::text[])"
 
 
