@@ -19,6 +19,8 @@ export interface AuthConfig {
   mode: AuthMode; local_enabled: boolean
   sso: { available: boolean; label: string }
   setup_required: boolean
+  /** the first user is created on the login page with a code from the server log */
+  browser_setup: boolean
 }
 
 export const auth = reactive({
@@ -40,7 +42,7 @@ export function clearAuth(): void { auth.session = null; auth.checked = true }
 /** POSTs allowed without a session; they send the fixed value "1" (contract §4.3). */
 export function isPreLoginPost(path: string, body?: unknown): boolean {
   const p = path.split('?')[0]
-  if (p === '/api/auth/login') return true
+  if (p === '/api/auth/login' || p === '/api/auth/setup') return true
   return p === '/api/auth/oidc/start' && (body as { purpose?: unknown } | null | undefined)?.purpose === 'login'
 }
 
@@ -64,7 +66,7 @@ export function postHeaders(path: string, body?: unknown): Record<string, string
 // --- 401 handling ------------------------------------------------------------------
 
 /** Endpoints whose 401 is an expected answer, not an expired session. */
-const OWN_401 = new Set(['/api/auth/login', '/api/auth/session', '/api/auth/config'])
+const OWN_401 = new Set(['/api/auth/login', '/api/auth/setup', '/api/auth/session', '/api/auth/config'])
 
 /**
  * Whether a response means "the session is gone": any 401 from /api/* except the
@@ -116,6 +118,9 @@ export function safeRedirect(raw: unknown): string {
   if (path === '/login' || path.startsWith('/login/') || path === '/api' || path.startsWith('/api/')) return '/'
   return path + u.search + u.hash
 }
+
+/** Pages of the server itself (login for an AI application), not of this app. */
+export const isServerPage = (path: string): boolean => path.startsWith('/oauth/')
 
 // --- labels ------------------------------------------------------------------------
 

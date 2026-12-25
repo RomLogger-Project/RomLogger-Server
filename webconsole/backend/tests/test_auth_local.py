@@ -48,7 +48,7 @@ def _concrete(path: str) -> str:
 def test_empty_store_requires_setup_and_blocks_data(app, c):
     cfg = c.get("/api/auth/config").json()
     assert cfg == {"mode": "local", "local_enabled": True, "sso": {"available": False, "label": "SSO"},
-                   "setup_required": True}
+                   "setup_required": True, "browser_setup": False}
     assert c.get("/api/vehicles").status_code == 401
     assert c.get("/api/health").status_code == 200
     # no setup endpoint, no default credentials

@@ -22,6 +22,6 @@ describe('navItems', () => {
   it('registers every read feature in the default menu', () => {
     expect(navItems({ adminOk: false, owner: false }).map((n) => n.to)).toEqual(['/', '/calendar', '/analysis', '/trips', '/export', '/info'])
     expect(navItems({ adminOk: true, owner: true }).map((n) => n.to))
-      .toEqual(['/', '/calendar', '/analysis', '/trips', '/export', '/vehicles', '/plans', '/display', '/info', '/settings/access'])
+      .toEqual(['/', '/calendar', '/analysis', '/trips', '/export', '/vehicles', '/plans', '/display', '/info', '/settings/server', '/settings/ai', '/settings/access'])
   })
 })

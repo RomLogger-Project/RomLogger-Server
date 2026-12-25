@@ -4,13 +4,12 @@ Transport only: no public command-creation endpoint and NO ECU side effects.
 Delivery remains disabled unless explicitly enabled. A plan (read items and rates
 only) additionally needs an explicit human approval and a permitted device.
 """
-import os
 from datetime import datetime, timezone, timedelta
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
-from . import store
+from . import server_settings, store
 from .measurement import delivery as plan_delivery
 
 
@@ -75,9 +74,9 @@ def _lapse_leases(db, device_id):
 def claim(device, body):
     """Device-initiated pull, with no autonomous replay of timed-out leases."""
     _check_scope(device, body)
-    if os.environ.get("ROMLOGGER_ENABLE_COMMAND_CLAIM") != "true":
-        return _none()
     with store.connect() as db:
+        if not server_settings.claim_enabled(db):
+            return _none()
         # A shared per-vehicle row lock serializes multiple claim workers.
         db.execute("SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id=%s FOR UPDATE",
                    (device["vehicle_id"],))

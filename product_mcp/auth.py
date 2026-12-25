@@ -4,6 +4,9 @@
   Entra lacks S256 metadata / DCR / CIMD that ChatGPT requires; the proxy
   supplies them while Entra only sees one statically registered client
   (S3-A report, docs/research/2026-12-19_mcp_auth_spike.md).
+* ``local``: the Web Console of the same installation (its accounts, and its SSO when set
+  up there). It issues opaque tokens (romlogger_web/auth/ai_login.py) that are checked with
+  it on every request, so disabling an account ends its AI connections at once.
 * ``oidc``: ``OIDCProxy`` against any standards OIDC provider; used with an
   OSS mock IdP in tests. Upstream ``id_token`` is verified via the provider's
   JWKS (signature, issuer, audience=client_id, expiry).
@@ -25,6 +28,7 @@ from .config import SCOPE_PLAN, SCOPE_READ, Settings
 from .log_redaction import install as install_log_redaction
 
 STORAGE_SALT = "romlogger-product-mcp-store-v1"
+WEB_CLIENT_ID = "romlogger-mcp"      # same constant in romlogger_web/auth/ai_login.py
 
 
 def build_storage(settings: Settings):
@@ -91,6 +95,23 @@ def build_auth(settings: Settings, *, http_client=None):
         # Advertise the optional per-tool scope too (AzureProvider has no valid_scopes argument);
         # it is prefixed with api://<client_id>/ on the way to Entra like the required one.
         auth.update_default_scopes([SCOPE_READ, SCOPE_PLAN])
+    elif settings.provider == "local":
+        from fastmcp.server.auth.oauth_proxy import OAuthProxy
+        from fastmcp.server.auth.providers.introspection import IntrospectionTokenVerifier
+
+        from .redirect_policy import strict_redirects
+
+        auth = strict_redirects(OAuthProxy)(
+            upstream_authorization_endpoint=settings.base_url + "/oauth/authorize",
+            upstream_token_endpoint=up["web_url"] + "/oauth/token",
+            upstream_client_id=WEB_CLIENT_ID, upstream_client_secret=up["client_secret"],
+            token_verifier=IntrospectionTokenVerifier(
+                introspection_url=up["web_url"] + "/oauth/introspect",
+                client_id=WEB_CLIENT_ID, client_secret=up["client_secret"],
+                required_scopes=[SCOPE_READ]),
+            valid_scopes=[SCOPE_READ, SCOPE_PLAN], forward_resource=False,
+            **common,
+        )
     else:
         from .redirect_policy import strict_redirects
 

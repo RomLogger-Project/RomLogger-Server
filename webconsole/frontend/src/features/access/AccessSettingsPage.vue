@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// /settings/access (owner): login mode, OIDC status (read-only, from server env vars),
-// SSO link for the current account, users and SSO unlink. The server enforces owner +
-// CSRF on every call; this page never shows or sends a secret.
+// /settings/access (owner): login mode, SSO provider (fixed when set with environment
+// variables), SSO link for the current account, and users. The server enforces owner +
+// CSRF on every call and never returns a secret.
 import { tx } from '@/shared/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -13,6 +13,8 @@ import { store } from '@/shared/store'
 import { fmtDateTime } from '@/shared/time'
 import { icons } from '@/shared/icons'
 import { RECOVERY_COMMAND } from '@/features/auth/login'
+import OidcDialog from './OidcDialog.vue'
+import UserDialog from './UserDialog.vue'
 import { MODES, fmtScopes, modeOptions, settingsErrorMessage, switchEffect } from './access'
 
 const route = useRoute()
@@ -25,6 +27,9 @@ const selected = ref<AuthMode | null>(null)
 const confirmMode = ref(false)
 const busy = ref(false)
 const linkBusy = ref(false)
+const oidcOpen = ref(false)
+const userOpen = ref(false)
+const userTarget = ref<AuthUserRow | null>(null)
 const unlinkTarget = ref<AuthUserRow | null>(null)
 
 const options = computed(() => settings.value ? modeOptions(settings.value) : [])
@@ -45,6 +50,9 @@ async function load() {
   } catch (e) { if (!(e instanceof ApiError && e.status === 401)) loadError.value = errText(e) }
 }
 onMounted(load)
+
+function saved(s: AuthSettings) { settings.value = s; selected.value = null; notice.value = tx('common.saved') }
+function openUser(u: AuthUserRow | null) { userTarget.value = u; userOpen.value = true }
 
 async function applyMode() {
   if (!selected.value || !effect.value) return
@@ -142,8 +150,8 @@ async function unlink() {
               <dt>Client secret</dt><dd data-test="access-oidc-secret">{{ settings.oidc.client_secret_set ? tx('access.configured') : tx('access.notSetPublicClientPkce') }}</dd>
             </dl>
             <div class="text-body-2 mt-3">
-              <p class="mb-2">{{ tx('access.setWithTheEnvironmentVariables') }} <span class="mono">WEB_OIDC_*</span> {{ tx('access.onTheServer') }}</p>
-              <p class="mb-0">{{ tx('access.inEntraIdAndSimilar') }}</p>
+              <p v-if="settings.oidc.locked" class="mb-2">{{ tx('access.setWithTheEnvironmentVariables') }} <span class="mono">WEB_OIDC_*</span> {{ tx('access.onTheServer') }}</p>
+              <v-btn v-else color="primary" variant="flat" class="mb-2" data-test="oidc-edit" @click="oidcOpen = true">{{ settings.oidc.configured ? tx('access.change') : tx('access.setUpSso') }}</v-btn>
             </div>
             <v-divider class="my-3" />
             <div class="text-subtitle-2 mb-1">{{ tx('access.ssoForYourAccount') }}</div>
@@ -162,7 +170,8 @@ async function unlink() {
       <!-- users -->
       <v-col cols="12">
         <v-card data-test="access-users">
-          <v-card-title class="text-subtitle-1">{{ tx('access.users') }}</v-card-title>
+          <v-card-title class="text-subtitle-1 d-flex align-center">{{ tx('access.users') }}<v-spacer />
+            <v-btn size="small" color="primary" variant="flat" data-test="user-add" @click="openUser(null)">{{ tx('access.addUser') }}</v-btn></v-card-title>
           <v-table density="compact">
             <thead><tr><th>{{ tx('common.username') }}</th><th>{{ tx('access.role') }}</th><th>{{ tx('common.password') }}</th><th>{{ tx('access.ssoLink') }}</th><th>{{ tx('common.status') }}</th><th>{{ tx('access.lastLogin') }}</th><th /></tr></thead>
             <tbody>
@@ -176,17 +185,18 @@ async function unlink() {
                 <td class="text-end">
                   <v-btn v-if="u.sso_linked" size="small" variant="text" color="warning" :prepend-icon="icons.unlink"
                          :data-test="'unlink-' + u.username" @click="unlinkTarget = u">{{ tx('access.unlinkSso') }}</v-btn>
+                  <v-btn v-if="u.id !== myId" size="small" variant="text" color="primary" :data-test="'user-edit-' + u.username" @click="openUser(u)">{{ tx('common.change') }}</v-btn>
                 </td>
               </tr>
               <tr v-if="!settings.users.length"><td colspan="7" class="text-medium-emphasis">{{ tx('access.noUsers') }}</td></tr>
             </tbody>
           </v-table>
-          <v-card-text class="text-caption text-medium-emphasis">
-            {{ tx('access.addUsersAndResetPasswords') }}<span class="mono">python -m romlogger_web.auth.cli</span>{{ tx('access.separator') }}
-          </v-card-text>
         </v-card>
       </v-col>
     </v-row>
+
+    <OidcDialog v-if="settings" v-model="oidcOpen" :oidc="settings.oidc" @saved="saved" />
+    <UserDialog v-model="userOpen" :user="userTarget" @saved="saved" />
 
     <!-- mode switch confirmation -->
     <v-dialog v-model="confirmMode" max-width="560" persistent>

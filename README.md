@@ -9,7 +9,21 @@
 >
 > 詳細な PASS／FAIL／NOT RUN／BLOCKED の一覧は [Server MVP 現況と引継ぎ](docs/server_mvp_status.md) を参照してください。
 
+## すぐに動かす
+
+```bash
+git clone https://github.com/zawa356/RomRaiderServer.git
+cd RomRaiderServer
+docker compose up -d --build
+docker compose logs web        # 確認コードが表示される
+```
+
+`http://localhost:8080` を開き、確認コードを入力して最初の利用者を作ります。`.env` は不要で、公開 URL、AI 接続、利用者、SSO はブラウザーで設定します。ポートもドメインも1つで足ります。スマホや AI をつなぐには HTTPS の入口が必要です。手順、更新、バックアップは [1台で動かす手順](docs/ops/standalone.md) にあります。
+
 ## 構成
+
+次の図と表は、`compose.production.yaml` による従来の構成です。
+
 
 ```mermaid
 flowchart LR
@@ -35,13 +49,14 @@ flowchart LR
 | --- | --- | --- |
 | 製品 Agent API | `product_v1.api:app`（FastAPI）。端末 Bearer 認証、原子的 ACK | [product_v1/](product_v1/README.md) |
 | 製品 MCP | `python -m product_mcp`（FastMCP の OAuth プロキシ＋Entra ID）。付与表による reader／planner と車両スコープ | [product_mcp/](product_mcp/README.md) |
-| DB | PostgreSQL 16、Alembic（`python -m product_v1.migrate`）。現行 head は `0014_latest_values` | `product_v1/migrations/` |
-| 本番 Compose | `compose.production.yaml`（`--env-file .env.production`、単体で使う。旧 `compose.yaml` と重ねない） | [本番運用の最小準備](docs/ops/production_readiness.md) |
+| DB | PostgreSQL 16、Alembic（`python -m product_v1.migrate`）。現行 head は `0016_server_settings` | `product_v1/migrations/` |
+| 単独構成 | `compose.yaml`（`.env` なし。入口の nginx が1ポートで受け、パスで振り分ける） | [1台で動かす手順](docs/ops/standalone.md) |
+| 本番 Compose | `compose.production.yaml`（`--env-file .env.production`、単体で使う。旧 `compose.poc.yaml` と重ねない） | [本番運用の最小準備](docs/ops/production_readiness.md) |
 | 入口 | nginx と Cloudflare named tunnel（`deploy/ingress/compose.ingress.yaml`、製品 Compose とは独立） | [入口 README](deploy/ingress/README.md) |
 | Web Console（任意） | `webconsole/`（閲覧 SPA＋API、読み取り専用ロール `romlogger_web`）と管理 API `product_v1/admin_api`（専用ロール `romlogger_admin`、内部 network のみ）。本番 Compose への任意 overlay `compose.webconsole.yaml`（例、適用はオーナー承認後）。既定の本番構成には含まれません。Web はアプリ自身のログインが必須（既定はユーザー名・パスワード、汎用 OIDC SSO は任意、Cloudflare Access は不要で任意の外側の層）。最初の owner は `docker compose ... exec web python -m romlogger_web.auth.cli create-owner --username <name>` で作成。管理 API へは Web が署名する owner assertion で接続 | [webconsole/README.md](webconsole/README.md)、[認証の運用](webconsole/docs/ops/operations.md)（§7）、[Web 認証契約](docs/interfaces/web_auth_v1.md) |
-| ローカル開発用 | `compose.yaml` + `compose.product-v1.yaml` + `compose.product-mcp.yaml`（loopback のみ） | [Server runbook](docs/ops/server_runbook.md) |
+| ローカル開発用 | `compose.poc.yaml` + `compose.product-v1.yaml` + `compose.product-mcp.yaml`（loopback のみ） | [Server runbook](docs/ops/server_runbook.md) |
 
-Traefik や Authentik などは使っていません。旧PoC の Caddy（`Caddyfile`）は旧 `compose.yaml` 専用です。
+Traefik や Authentik などは使っていません。旧PoC の Caddy（`Caddyfile`）は旧 `compose.poc.yaml` 専用です。
 
 ## できること（現行実装の範囲）
 
@@ -58,11 +73,12 @@ API の一覧は [Agent API v1 OpenAPI](docs/interfaces/agent_api_v1.openapi.jso
 | 立場 | 最初に読む資料 |
 | --- | --- |
 | AI から使う利用者（ChatGPT／Claude） | [Entra／ChatGPT／Claude 接続手順](docs/ops/product_mcp_entra_chatgpt_setup.md)。管理者に `get_my_access` の `subject` を伝え、reader の付与を受けます |
-| サーバー管理者（初回構築・更新・停止） | [本番運用の最小準備](docs/ops/production_readiness.md)、[入口 README](deploy/ingress/README.md)、[Server runbook](docs/ops/server_runbook.md) |
+| はじめて動かす人 | [1台で動かす手順](docs/ops/standalone.md) |
+| サーバー管理者（従来の構成） | [本番運用の最小準備](docs/ops/production_readiness.md)、[入口 README](deploy/ingress/README.md)、[Server runbook](docs/ops/server_runbook.md) |
 | 端末を登録する管理者 | [ペアリング登録 runbook](docs/ops/device_enrollment.md) |
 | 開発者 | [AGENTS.md](AGENTS.md)、[ドキュメント一覧](docs/README.md)、[総合受入の手順と受入表](docs/ops/acceptance_s4.md) |
 
-本番での初回の最小手順は次のとおりです。詳細と注意点、更新時の手順（`git` で固定 SHA に更新してから `up -d --build`。`.env.production` はコピーし直さない）は上記の資料を正本としてください。
+従来の構成での初回の最小手順は次のとおりです。詳細と注意点、更新時の手順（`git` で固定 SHA に更新してから `up -d --build`。`.env.production` はコピーし直さない）は上記の資料を正本としてください。
 
 ```bash
 # 初回だけ：既存の .env.production を上書きしない（-n）。秘密を入れる前に 0600 にする
@@ -91,7 +107,7 @@ docker compose -f compose.production.yaml --env-file .env.production --profile o
 
 ## 旧PoC について
 
-2026年10月の旧PoC（`app/`、`compose.yaml`、静的 Bearer の `/mcp`、匿名の `voice-demo`、X270 模擬エージェント）はリポジトリに残っていますが、製品の手順ではありません。説明は [旧PoC README](docs/legacy/poc_readme.md) に移しました。
+2026年10月の旧PoC（`app/`、`compose.poc.yaml`、静的 Bearer の `/mcp`、匿名の `voice-demo`、X270 模擬エージェント）はリポジトリに残っていますが、製品の手順ではありません。説明は [旧PoC README](docs/legacy/poc_readme.md) に移しました。
 
 ## ライセンス
 

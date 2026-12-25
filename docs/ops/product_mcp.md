@@ -41,7 +41,7 @@ ChatGPT/Claude ──HTTPS──> Cloudflare＋cloudflared＋nginx（deploy/ingr
 | 変数 | 必須 | 説明 |
 | --- | --- | --- |
 | `MCP_BASE_URL` | ○ | 外部から見える **https** origin（パスなし）。例 `https://mcp.example.net`。http はループバック＋`MCP_ALLOW_INSECURE_LOOPBACK=1` の試験時のみ |
-| `MCP_AUTH_PROVIDER` | | `entra`（既定・本番、compose は固定）／`oidc`（汎用OIDC。上流 access token の aud/scope を検証せず id_token で本人確認するため**試験・検証済み互換IdP専用**。`MCP_ALLOW_OIDC_TEST_PROVIDER=1` が無いと起動拒否） |
+| `MCP_AUTH_PROVIDER` | | `local`（Web Console の利用者でログイン。`MCP_WEB_URL` と、Web の `WEB_MCP_CLIENT_SECRET` と同じ `MCP_WEB_CLIENT_SECRET` が必要。[契約 §8](../interfaces/web_auth_v1.md)）／`entra`（既定・本番、compose は固定）／`oidc`（汎用OIDC。上流 access token の aud/scope を検証せず id_token で本人確認するため**試験・検証済み互換IdP専用**。`MCP_ALLOW_OIDC_TEST_PROVIDER=1` が無いと起動拒否） |
 | `MCP_ENTRA_TENANT_ID` / `MCP_ENTRA_CLIENT_ID` / `MCP_ENTRA_CLIENT_SECRET` | entra時○ | 単一テナントGUID（`common`等は起動拒否）、アプリ登録のID・秘密 |
 | `MCP_ENTRA_IDENTIFIER_URI` | | 既定 `api://<client_id>` |
 | `MCP_OIDC_CONFIG_URL` / `MCP_OIDC_CLIENT_ID` / `MCP_OIDC_CLIENT_SECRET` | oidc時○ | discovery URL（https）と静的クライアント |
@@ -50,9 +50,10 @@ ChatGPT/Claude ──HTTPS──> Cloudflare＋cloudflared＋nginx（deploy/ingr
 | `MCP_STORAGE_DIR` | ○ | 永続ストア（compose では volume `product_mcp_store` → `/data/mcp-store`） |
 | `DATABASE_URL` | ○ | 製品PG。付与表と参照層 |
 | `READ_CURSOR_SECRET` | ○ | 参照層のcursor署名（32 bytes 以上、S2）。未設定だと複数ページ応答が `unavailable` |
+| `MCP_SETTINGS` | | `db` にすると、公開 URL・オン/オフ・接続を許すアプリを Web Console の設定から読む（[単独構成](standalone.md)）。オフの間は `/healthz` 以外 503 |
 | `MCP_BACKEND` | | `product`（既定、参照層が無ければ起動拒否）／`mock`（合成データのみ） |
 | `MCP_GRANTS` | | `db`（既定）。`static` は試験専用で `MCP_ALLOW_STATIC_GRANTS=1` が必要 |
-| `MCP_ALLOWED_REDIRECTS` | | 既定は ChatGPT の2種（`https://chatgpt.com/connector_platform_oauth_redirect`、`https://chatgpt.com/connector/oauth/*`）。設定すると既定を**置き換える**ため、Claude も使う場合は ChatGPT の2種と `https://claude.ai/api/mcp/auth_callback` をカンマ区切りで並べる（[接続手順 F.3](product_mcp_entra_chatgpt_setup.md)）。`.env.production.example` には行が無いので追記する。DCR クライアントは自分が登録した URI 以外を使えない（#117） |
+| `MCP_ALLOWED_REDIRECTS` | | 既定は ChatGPT の2種（`https://chatgpt.com/connector_platform_oauth_redirect`、`https://chatgpt.com/connector/oauth/*`）。設定すると既定を**置き換える**ため、Claude も使う場合は ChatGPT の2種と `https://claude.ai/api/mcp/auth_callback` をカンマ区切りで並べる（[接続手順 F.3](product_mcp_entra_chatgpt_setup.md)）。`.env.production.example` に例がある。DCR クライアントは自分が登録した URI 以外を使えない（#117） |
 | `MCP_ACCESS_TOKEN_TTL` | | MCPトークン寿命秒（既定3600）。期限後は refresh |
 | `MCP_CLIENT_REGISTRATION_TTL` | | 動的登録（未認証の `/register`）の保持秒（既定 604800=7日）。token取得・refreshのたびに延長、放置された登録は失効 |
 | `MCP_ENABLE_CIMD` | | CIMD（URL形式 client_id をサーバーが取得）を有効化。既定 off（DCR のみ）。ChatGPT 実接続で CIMD が必須と判明した場合のみ on |
@@ -67,7 +68,7 @@ ChatGPT/Claude ──HTTPS──> Cloudflare＋cloudflared＋nginx（deploy/ingr
 
 ```bash
 python -m product_v1.migrate upgrade          # 0007_mcp_authz を含む
-docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d --build product-mcp
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d --build product-mcp
 curl -s http://127.0.0.1:18090/healthz        # {"status":"ok",...}（DB/付与表に到達できなければ 503）
 ```
 
@@ -78,9 +79,9 @@ curl -s http://127.0.0.1:18090/healthz        # {"status":"ok",...}（DB/付与�
 
 ```bash
 docker compose ... exec product-mcp python -m product_mcp.admin add-subject  --subject '<subject>' --label owner --actor <自分>
-docker compose ... exec product-mcp python -m product_mcp.admin grant-role   --subject '<subject>' --role reader
-docker compose ... exec product-mcp python -m product_mcp.admin grant-role   --subject '<subject>' --role planner   # 計画draftが必要なら
-docker compose ... exec product-mcp python -m product_mcp.admin grant-vehicle --subject '<subject>' --vehicle <vehicle_id>
+docker compose ... exec product-mcp python -m product_mcp.admin grant-role   --subject '<subject>' --role reader --actor <自分>
+docker compose ... exec product-mcp python -m product_mcp.admin grant-role   --subject '<subject>' --role planner --actor <自分>   # 計画draftが必要なら
+docker compose ... exec product-mcp python -m product_mcp.admin grant-vehicle --subject '<subject>' --vehicle <vehicle_id> --actor <自分>
 ```
 
 - 変更は次のツール呼出しから即時反映（トークン期限を待たない）。即時停止は `disable`、復帰は `enable`。

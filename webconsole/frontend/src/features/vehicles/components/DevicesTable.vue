@@ -1,15 +1,25 @@
 <script setup lang="ts">
 import { tx } from '@/shared/i18n'
-import type { AdminDevice } from '../api'
-import { DEVICE_STATE, shortId } from '../rules'
+import { ref } from 'vue'
+import { vehiclesApi, type AdminDevice } from '../api'
+import { adminErrorMessage, DEVICE_STATE, shortId } from '../rules'
 import { fmtAge, fmtDateTime } from '@/shared/time'
 import { store } from '@/shared/store'
 
 defineProps<{ devices: AdminDevice[]; showVehicle?: boolean }>()
-defineEmits<{ revoke: [device: AdminDevice] }>()
+const emit = defineEmits<{ revoke: [device: AdminDevice]; changed: [] }>()
+const busy = ref<string | null>(null)
+const error = ref<string | null>(null)
+
+async function permit(d: AdminDevice, allowed: boolean) {
+  busy.value = d.device_id; error.value = null
+  try { await vehiclesApi.setRemoteChanges(d.device_id, allowed) } catch (e) { error.value = adminErrorMessage(e) } finally { busy.value = null }
+  emit('changed')
+}
 </script>
 
 <template>
+  <v-alert v-if="error" type="error" variant="tonal" density="compact" closable class="mb-2" data-test="device-error" @click:close="error = null">{{ error }}</v-alert>
   <v-table density="comfortable" data-test="devices-table">
     <thead class="text-no-wrap">
       <tr>
@@ -40,7 +50,11 @@ defineEmits<{ revoke: [device: AdminDevice] }>()
           <template v-if="d.last_run_at">{{ fmtDateTime(d.last_run_at, store.displayTz, false) }}</template>
           <span v-else class="text-medium-emphasis">{{ tx('common.no') }}</span>
         </td>
-        <td>{{ d.plan_delivery === 'simulated' ? tx('vehicles.allowed') : tx('vehicles.notAllowed') }}</td>
+        <td>
+          <v-switch v-if="d.state === 'active'" :model-value="d.plan_delivery === 'simulated'" color="primary" density="compact" hide-details :loading="busy === d.device_id" :disabled="!!busy"
+                    :label="d.plan_delivery === 'simulated' ? tx('vehicles.allowed') : tx('vehicles.notAllowed')" :data-test="'device-remote-' + d.device_id" @update:model-value="permit(d, !!$event)" />
+          <span v-else class="text-medium-emphasis">—</span>
+        </td>
         <td class="text-right">
           <v-btn v-if="d.state === 'active'" size="small" color="error" variant="text" :data-test="'device-revoke-' + d.device_id"
                  @click="$emit('revoke', d)">{{ tx('vehicles.disable') }}</v-btn>

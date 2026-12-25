@@ -17,8 +17,8 @@ only this request and ends with it; nothing is renewed.
 Everything happens in one transaction under the vehicle row lock. A refused request
 changes nothing: the current plan, its commands and its task stay as they are.
 """
-import os
 
+from .. import server_settings
 from ..principal import Principal
 from . import capacity, delivery
 from ._activation import (ACTION, WAITING_SECONDS, activate, insert_apply_command,
@@ -130,8 +130,7 @@ def request_measurement_change(principal: Principal, vehicle_id, purpose, parame
         if any(p["severity"] == "error" for p in problems):
             return _refused("validation_failed", problems=problems,
                             suggestions=_suggestions(problems, snapshot_id))
-        if any(os.environ.get(f) != "true"
-               for f in ("ROMLOGGER_ENABLE_COMMAND_CLAIM", delivery.ENV_FLAG)):
+        if not server_settings.delivery_enabled(db):
             return _refused("delivery_disabled")
         if refusal:
             return refusal

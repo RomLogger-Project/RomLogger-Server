@@ -117,6 +117,9 @@ export const vehiclesApi = {
   revokeDevice: (deviceId: string) =>
     adminPost<RevokeDeviceResult>(`devices/${id(deviceId)}/revoke`, { confirm_device_id: id(deviceId) }),
 
+  setRemoteChanges: (deviceId: string, allowed: boolean) =>
+    adminPost<{ device_id: string; allowed: boolean }>(`devices/${id(deviceId)}/remote-changes`, { allowed }),
+
   issueCode: (vehicleId: string, ttlSeconds: number = TTL_DEFAULT) => {
     if (!Number.isInteger(ttlSeconds) || ttlSeconds < TTL_MIN || ttlSeconds > TTL_MAX) {
       throw new AdminError(0, 'invalid_request', tx('vehicles.theValidityMustBeTo', { min: TTL_MIN, max: TTL_MAX }))

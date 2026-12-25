@@ -39,7 +39,7 @@ services:
     image: romlogger-web:prod
     environment:
       WEB_DATABASE_URL: postgresql://romlogger_web:${ROMLOGGER_WEB_DB_PASSWORD:?Set ROMLOGGER_WEB_DB_PASSWORD}@db:5432/romlogger
-      WEB_DISPLAY_TZ: ${WEB_DISPLAY_TZ:-Asia/Tokyo}
+      WEB_DISPLAY_TZ: ${WEB_DISPLAY_TZ:-}                      # empty = set in the browser (default Asia/Tokyo)
       # Login (W6, docs/interfaces/web_auth_v1.md): local by default; OIDC optional.
       WEB_AUTH_DB_PATH: /data/auth.sqlite3
       WEB_PUBLIC_ORIGIN: ${WEB_PUBLIC_ORIGIN:-}
@@ -93,6 +93,9 @@ services:
       ROMLOGGER_ADMIN_INTERNAL_TOKEN: ${ROMLOGGER_ADMIN_INTERNAL_TOKEN:-}
       ROMLOGGER_ADMIN_WEB_ASSERTION_KEY: ${ROMLOGGER_ADMIN_WEB_ASSERTION_KEY:-}
       ROMLOGGER_ENROLLMENT_SECRET: ${ROMLOGGER_ENROLLMENT_SECRET:-}
+      # Display only: the settings page shows these as fixed by .env.production.
+      MCP_BASE_URL: ${MCP_BASE_URL:-}
+      ROMLOGGER_ANNOUNCE_GZIP: ${ROMLOGGER_ANNOUNCE_GZIP:-true}
     depends_on:
       db-setup:
         condition: service_completed_successfully

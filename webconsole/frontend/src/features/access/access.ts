@@ -53,6 +53,16 @@ const SETTINGS_ERRORS: Record<string, string> = {
   forbidden: tx('access.onlyTheOwnerCanDo'),
   csrf_rejected: tx('common.reloadThePageAndTry'),
   not_found: tx('access.userNotFoundReloadThe'),
+  invalid_username: tx('access.invalidUsername'),
+  username_taken: tx('access.usernameTaken'),
+  weak_password: tx('common.theNewPasswordDoesNot'),
+  own_account: tx('access.ownAccount'),
+  setting_locked: tx('server_settings.fixed'),
+  https_required: tx('access.ssoNeedsHttps'),
+  invalid_issuer: tx('access.invalidIssuer'),
+  oidc_unreachable: tx('access.issuerUnreachable'),
+  oidc_issuer_mismatch: tx('access.issuerMismatch'),
+  would_lock_out: tx('access.wouldLockOut'),
   network: tx('common.cannotConnectToTheServer'),
 }
 

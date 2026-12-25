@@ -1,5 +1,5 @@
 # Opt-in authenticated product MCP overlay (#70, S3-B). Use together with the product-v1 overlay:
-#   docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d product-mcp
+#   docker compose -f compose.poc.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d product-mcp
 # Loopback only. TLS terminates at the existing reverse proxy, which forwards
 # https://<public host>/ (incl. /.well-known/*, /authorize, /token, /register, /auth/callback, /mcp)
 # to 127.0.0.1:18090. Nothing here publishes a port to the internet or changes the PoC MCP.

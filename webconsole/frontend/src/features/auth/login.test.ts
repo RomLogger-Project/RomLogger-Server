@@ -3,7 +3,7 @@ import { callbackErrorMessage, loginErrorMessage, loginView, passwordProblems } 
 import type { AuthConfig } from '@/shared/auth'
 
 const cfg = (mode: AuthConfig['mode'], extra: Partial<AuthConfig> = {}, ssoAvailable = true): AuthConfig =>
-  ({ mode, local_enabled: mode !== 'sso_only', sso: { available: ssoAvailable, label: 'Example SSO' }, setup_required: false, ...extra })
+  ({ mode, local_enabled: mode !== 'sso_only', sso: { available: ssoAvailable, label: 'Example SSO' }, setup_required: false, browser_setup: false, ...extra })
 
 describe('loginView', () => {
   it('local: form only', () => {

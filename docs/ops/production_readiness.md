@@ -10,7 +10,7 @@
 
 ## 1. 方針
 
-- 本番は **製品専用の単体 Compose**（`compose.production.yaml`）で動かす。PoC の `compose.yaml` と重ねない。PoC の `api`／`mcp`／`proxy`／`voice-demo` はこのファイルに定義が無いため起動しようがない。
+- 本番は **製品専用の単体 Compose**（`compose.production.yaml`）で動かす。PoC の `compose.poc.yaml` と重ねない。PoC の `api`／`mcp`／`proxy`／`voice-demo` はこのファイルに定義が無いため起動しようがない。
 - 各コンテナには**変数の許可リスト**だけを渡す（`env_file` を使わない）。旧PoCトークン・MCP鍵・Entra秘密は必要なコンテナにしか届かない。
 - DB 接続は3系統に分ける：**owner**（migration・管理CLI・バックアップ）、**app**（`api-v1`）、**mcp**（`product-mcp`）。`api-v1`／`product-mcp` に owner の URL は渡さない。
 - 公開するのは TLS 入口の HTTPS だけ。DB・Docker・開発用ポートは公開しない。TLS 入口（Caddy／nginx 等）はこの Compose の外で別に運用し、特定製品に依存しない。
@@ -65,7 +65,7 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 | `product-mcp` | mcp ロールの `DATABASE_URL`、[製品MCP運用 §3](product_mcp.md) の `MCP_*`、`READ_CURSOR_SECRET`（`MCP_AUTH_PROVIDER=entra`／`MCP_BACKEND=product`／`MCP_GRANTS=db` は固定） | `POSTGRES_PASSWORD`、app/mcp ロールのパスワード変数、claim 系フラグ、旧PoCトークン |
 | `ops` / `mcp-admin` | owner の `DATABASE_URL` のみ | それ以外すべて |
 
-- 開発用 overlay `compose.product-v1.yaml` も同じ考えで `env_file` をやめ、`DATABASE_URL` と claim 系2フラグ（既定 false）だけを渡すようにした（S5-B の最小修正）。PoC の `compose.yaml`（`api`/`mcp`/`proxy`）は変更していない。
+- 開発用 overlay `compose.product-v1.yaml` も同じ考えで `env_file` をやめ、`DATABASE_URL` と claim 系2フラグ（既定 false）だけを渡すようにした（S5-B の最小修正）。PoC の `compose.poc.yaml`（`api`/`mcp`/`proxy`）は変更していない。
 - 秘密の扱い：`.env.production` は `chmod 600`、Git 管理外（`.gitignore` の `.env.*`）。`docker compose config` の出力・`docker inspect`・`env` の値をログやチャットに貼らない。CI は変数**名**だけを検査する。
 - パスワードは DB URL に埋め込むため URL-safe 文字に限る（`db_roles` は 24 文字以上の `[A-Za-z0-9_-]` 以外を拒否）。
 

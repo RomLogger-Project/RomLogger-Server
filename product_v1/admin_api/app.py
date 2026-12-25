@@ -24,9 +24,9 @@ MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 def _routers() -> list:
     # W3-A / W4-A: add one import + entry each (shared contract §1).
     from .routers import (devices, display, enrollment as enrollment_codes, logger_definition,
-                          plans, vehicles)
+                          plans, settings, vehicles)
     return [vehicles.router, devices.router, enrollment_codes.router, plans.router,
-            display.router, logger_definition.router]
+            display.router, logger_definition.router, settings.router]
 
 
 def create_app(settings: AdminSettings | None = None) -> FastAPI:

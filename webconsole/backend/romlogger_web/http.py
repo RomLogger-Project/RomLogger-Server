@@ -80,13 +80,14 @@ class Ctx:
     s: Settings
     database: Database
     checker: ContractChecker
+    display_tz: Callable[[], str]
 
     def vehicle_scope(self, conn, vid: UUID) -> None:
         if not q.vehicle_exists(conn, vid):
             raise DataError(404, "not_found", "車両が見つかりません")
 
     def tz_of(self, tz: str | None) -> str:
-        name = tz or self.s.display_tz
+        name = tz or self.display_tz()
         try:
             ZoneInfo(name)
         except Exception:  # noqa: BLE001

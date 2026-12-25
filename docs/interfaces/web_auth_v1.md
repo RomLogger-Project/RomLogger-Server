@@ -1,4 +1,4 @@
-# Web Console 認証 共有契約 v1.2（W6-0, 2026-12-21。v1.1 は独立レビュー P1/P2、v1.2 はオーナー最終レビュー P1-1 の反映）
+# Web Console 認証 共有契約 v1.3（W6-0, 2026-12-21。v1.1 は独立レビュー P1/P2、v1.2 はオーナー最終レビュー P1-1 の反映。v1.3 は 2026-12-25、ブラウザーでの初期設定・利用者と SSO の管理・AI 接続のログイン #141）
 
 指示書 [2026-12-21_WEB_W6_auth_portability.md](../instructions/2026-12-21_WEB_W6_auth_portability.md)、Issue #140。
 W6-A〜D はこの契約に合わせて実装する。契約の変更は統括（W6-0）だけが行う。
@@ -53,9 +53,11 @@ class WebPrincipal:
 | メソッド・パス | 内容 |
 | --- | --- |
 | `GET /api/health` | liveness（DB に触れない）。`WEB_ACCESS_*` 有効時は従来どおり Access JWT 必須 |
-| `GET /api/auth/config` | `{"mode","local_enabled","sso":{"available","label"},"setup_required"}`。秘密・issuer・client_id は返さない |
+| `GET /api/auth/config` | `{"mode","local_enabled","sso":{"available","label"},"setup_required","browser_setup"}`。秘密・issuer・client_id は返さない |
+| `POST /api/auth/setup` | v1.3。`{"code","username","password"}` → 200 `session`＋Cookie。最初の owner を作る。`WEB_SETUP=browser` で、利用者がいない間だけ使える（それ以外は 409 `already_set_up`）。コードは起動時に `web` のログへ出し、再起動で変わる。403 `invalid_setup_code`、422 `invalid_username`・`weak_password` |
+| `GET /oauth/authorize`、`POST /oauth/token`・`/oauth/introspect` | v1.3。AI 接続のログイン（§8）。`/api` の外。`token` と `introspect` は入口から公開しない |
 | `POST /api/auth/login` | `{"username","password"}` → 200 `session`（§4.2 と同形）＋ Cookie。401 `invalid_credentials`（存在しないユーザー・誤パスワード・無効化・パスワード未設定を区別しない）、429 `too_many_attempts`、403 `local_disabled`（sso_only） |
-| `POST /api/auth/oidc/start` | `{"purpose":"login"|"link"}` → 200 `{"authorization_url"}`（ブラウザが遷移）。`link` はセッション必須（セッションの CSRF トークン必須）。503 `sso_unavailable`、403 `sso_disabled`（local モードで login）、429 `too_many_attempts`（クライアントごと 10 回/分・全体 120 回/分、v1.1） |
+| `POST /api/auth/oidc/start` | `{"purpose":"login"|"link","return_to"?}` → 200 `{"authorization_url"}`（ブラウザが遷移）。`link` はセッション必須（セッションの CSRF トークン必須）。503 `sso_unavailable`、403 `sso_disabled`（local モードで login）、429 `too_many_attempts`（クライアントごと 10 回/分・全体 120 回/分、v1.1） |
 | `GET /api/auth/oidc/callback` | IdP からの戻り。成功 302 `/`（link 成功は `/settings/access?linked=1`）、失敗 302 `/login?error=<code>`。code：`sso_failed`、`sso_not_registered`、`sso_disabled`、`sso_expired` |
 | `/`、`/login`、SPA 静的資産 | SPA 本体（データを含まない） |
 
@@ -66,9 +68,14 @@ class WebPrincipal:
 | `GET /api/auth/session` | any | `{"user":{"id","username","role"},"method","mode","expires_at","idle_expires_at","csrf_token"}` |
 | `POST /api/auth/logout` | any | 204。セッション削除、Cookie 消去 |
 | `POST /api/auth/password` | any（local パスワードを持つ利用者） | `{"current_password","new_password"}` → 200 `session`（新セッション）。本人の全セッション失効。新パスワード 12〜256 文字 |
-| `GET /api/auth/settings` | owner | `{"mode","oidc":{"configured","issuer","client_id","redirect_uri","scopes","client_secret_set","label"},"users":[{"id","username","role","has_password","sso_linked","disabled","last_login_at"}],"me":{"sso_linked","sso_verified"}}` |
+| `GET /api/auth/settings` | owner | `{"mode","oidc":{"configured","issuer","client_id","redirect_uri","scopes","client_secret_set","label","locked"},"display_tz":{"value","locked"},"ai_login","users":[{"id","username","role","has_password","sso_linked","disabled","last_login_at"}],"me":{"sso_linked","sso_verified"}}` |
 | `POST /api/auth/settings/mode` | owner | `{"mode"}` → 200 `settings`。hybrid/sso_only は OIDC 設定済みが条件、sso_only は**操作者本人の SSO 紐付けが IdP で検証済み**（SSO ログイン成功、または link フローでのコード交換＋ID トークン検証の完了。CLI で紐付けただけの状態は未検証）であることが条件（409 `sso_not_verified`）。許可されなくなった方式のセッションを失効（操作者が local で sso_only にした場合は本人も再ログインが必要） |
 | `POST /api/auth/settings/unlink` | owner | `{"user_id"}` → 200 `settings`。SSO 紐付け解除と当該利用者の OIDC セッション失効 |
+| `POST /api/auth/settings/user-create` | owner | v1.3。`{"username","role","password"}` → 200 `settings`。409 `username_taken` |
+| `POST /api/auth/settings/user-update` | owner | v1.3。`{"user_id","role"?,"disabled"?}`。自分自身は 409 `own_account`。無効化は、その利用者のセッションと AI 接続を失効 |
+| `POST /api/auth/settings/user-password` | owner | v1.3。`{"user_id","password"}`。その利用者のセッションと AI 接続を失効。自分自身は 409 `own_account`（`/api/auth/password` を使う） |
+| `POST /api/auth/settings/oidc`・`oidc-remove` | owner | v1.3。`{"issuer","client_id","client_secret"?,"label"}`。`client_secret` を省くと保存済みの値を使う。環境変数で設定済みなら 409 `setting_locked`。保存前に discovery を確認する（§5） |
+| `POST /api/auth/settings/display-tz` | owner | v1.3。`{"display_tz"}`（IANA 名）。`WEB_DISPLAY_TZ` があれば 409 `setting_locked` |
 | `/api/status`・データ API・`/api/vehicles/**` | any | 従来どおり |
 | `/api/admin/**` | owner（viewer は 403 `forbidden`） | admin-api へ転送（§6） |
 
@@ -97,7 +104,7 @@ class WebPrincipal:
 ## 5. OIDC
 
 - issuer は設定値のまま完全一致で比較（末尾 `/` を削らない。discovery URL を作るときだけ除く）。discovery の失敗は 15 秒間キャッシュし、停止中の IdP へ毎回接続しない（v1.1）。
-- 設定は環境変数（Web UI からは issuer 等を書き換えない。理由：利用者指定の discovery URL による SSRF を避け、client secret と同じ管理下に置く）：`WEB_OIDC_ISSUER`（https 必須）、`WEB_OIDC_CLIENT_ID`、`WEB_OIDC_CLIENT_SECRET` または `WEB_OIDC_CLIENT_SECRET_FILE`（無ければ public client＋PKCE）、`WEB_OIDC_REDIRECT_URI`（https、`/api/auth/oidc/callback` で終わる）、`WEB_OIDC_SCOPES`（既定 `openid profile`、`openid` 必須）、`WEB_OIDC_LABEL`（ボタン表示名、既定 `SSO`）、`WEB_OIDC_CA_FILE`（任意）。`WEB_OIDC_ALLOW_INSECURE_LOOPBACK=true` は issuer が 127.0.0.1/localhost の http のときだけ許可（隔離試験専用）。
+- 設定は環境変数か、owner が画面で保存した値（v1.3）。`WEB_OIDC_ISSUER` があれば環境変数が優先し、画面では変えられない。画面からの issuer は https だけを許し、client secret は auth store の横に置いた鍵（`settings.key`）で暗号化して保存する。応答とログに秘密を出さない。環境変数：`WEB_OIDC_ISSUER`（https 必須）、`WEB_OIDC_CLIENT_ID`、`WEB_OIDC_CLIENT_SECRET` または `WEB_OIDC_CLIENT_SECRET_FILE`（無ければ public client＋PKCE）、`WEB_OIDC_REDIRECT_URI`（https、`/api/auth/oidc/callback` で終わる）、`WEB_OIDC_SCOPES`（既定 `openid profile`、`openid` 必須）、`WEB_OIDC_LABEL`（ボタン表示名、既定 `SSO`）、`WEB_OIDC_CA_FILE`（任意）。`WEB_OIDC_ALLOW_INSECURE_LOOPBACK=true` は issuer が 127.0.0.1/localhost の http のときだけ許可（隔離試験専用）。
 - ライブラリ：Authlib（httpx クライアント）で認可 URL 生成・PKCE S256・トークン交換、PyJWT（PyJWKClient）で ID トークン署名・`iss`・`aud`・`exp`・`iat` 検証、`nonce` 照合、`azp`（複数 aud 時）照合。discovery の `issuer` が設定値と一致しなければ拒否。
 - 識別子は `(iss, sub)`。メールでの自動紐付けなし。未登録の `(iss, sub)` は `sso_not_registered`。
 - 紐付け経路：①ログイン済み利用者が自分で「SSO を紐付け」（purpose=link、IdP で認証した本人を現在の利用者へ）、②サーバー管理者の CLI `link-oidc --username U --subject S`。
@@ -119,3 +126,18 @@ class WebPrincipal:
 | パスワードハッシュ・セッション・OIDC 紐付け・モード | auth store（volume、0600 相当、コンテナ uid 10001） |
 | OIDC client secret、assertion 鍵、内部トークン、DB パスワード | `.env.production`（Git 管理外）または `*_FILE` |
 | OIDC issuer/client_id/redirect_uri/scopes | 環境変数（UI は表示のみ） |
+| 画面で保存した OIDC 設定・タイムゾーン（v1.3） | auth store。client secret は暗号化 |
+| `WEB_SETUP=browser`（v1.3） | ブラウザーでの初期設定を許す。既定は `cli` |
+| `WEB_COOKIE_SECURE=auto`（v1.3） | https で届いた要求だけ `__Host-`＋Secure の Cookie。LAN の http でも使えるようにする単独構成用。既定は常に Secure |
+| `WEB_MCP_CLIENT_SECRET`（v1.3） | AI 接続のログイン（§8）を有効にする、`product-mcp` との共有の秘密。32文字以上。未設定なら `/oauth/*` は 404 |
+
+## 8. AI 接続のログイン（v1.3、#141）
+
+外部の IdP なしで、Web Console の利用者として AI アプリに接続するための経路。`product-mcp` は `MCP_AUTH_PROVIDER=local` で動かす。
+
+- AI アプリに対する OAuth サーバー（登録、PKCE、同意、トークン）は、従来どおり `product-mcp`（FastMCP の OAuth プロキシ）。Web Console はその上流で、クライアントは `product-mcp` の1つだけ。
+- `GET /oauth/authorize`：ログインしていなければログイン画面へ送り、ログイン後に戻す。認可コードは短時間・1回限りで、戻り先は公開 URL の `/auth/callback` に固定。
+- `POST /oauth/token`：`product-mcp` だけが呼ぶ（クライアント認証、PKCE S256）。`POST /oauth/introspect`：要求のたびに、利用者が有効かを確かめる。
+- 利用者の無効化・パスワードの変更で、AI 接続も切れる。
+- 本人の識別子は `romlogger|<user_id>`。何ができるかは、これまでどおり MCP の付与表が決める（[管理 API §9](admin_api_v1.md)）。ログインできるだけでは、何も見えない。
+

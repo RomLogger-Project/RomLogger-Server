@@ -61,7 +61,7 @@ function onRevoked(r: RevokeDeviceResult) {
       </div>
       <v-alert v-if="notice" type="success" variant="tonal" density="compact" closable class="mb-2" data-test="admin-notice" @click:close="notice = null">{{ notice }}</v-alert>
       <StateBlock :loading="loading && !devices.length" :error="loadError" :empty="!devices.length" :empty-text="tx('vehicles.noMatchingDevices')">
-        <DevicesTable :devices="devices" show-vehicle @revoke="openRevoke" />
+        <DevicesTable :devices="devices" show-vehicle @revoke="openRevoke" @changed="load" />
       </StateBlock>
       <RevokeDeviceDialog v-model="revokeOpen" :device="revokeTarget" @revoked="onRevoked" />
     </AdminGate>

@@ -30,7 +30,7 @@
 2. 既存PoCの `/mcp` 経路や既存VPSの入口とは混ぜない（S5 以降は製品専用の入口だけを使う）。
    （2026-12-20 S6 修正：旧版の「DNS を VPS に向ける」「全パスを 18090 へ転送」は S3-B 時点の案内で、現行の入口構成と合わないため置き換えた）
 3. `.env.production.example` を `.env.production`（chmod 600）にコピーし、A の3値と `MCP_BASE_URL=https://mcp-dev.<ドメイン>` ほかを設定（[本番運用の最小準備 §2・§3](production_readiness.md)）。`MCP_AUTH_PROVIDER=entra`／`MCP_BACKEND=product`／`MCP_GRANTS=db` は `compose.production.yaml` が固定する。
-4. `docker compose -f compose.production.yaml --env-file .env.production up -d --build`（db-setup が migrate→check→DBロール適用を行う。PoC の `compose.yaml` とは重ねない）。
+4. `docker compose -f compose.production.yaml --env-file .env.production up -d --build`（db-setup が migrate→check→DBロール適用を行う。PoC の `compose.poc.yaml` とは重ねない）。
 5. 外部から確認：`curl https://<host>/.well-known/oauth-authorization-server` の `issuer` が https で `S256` を含む、`POST https://<host>/mcp`（トークンなし）が 401（詳細は受入シート P1〜P5）。
 6. **合成車両と合成データ（S5-C 追加）**：`grant-vehicle` は DB に存在する車両しか受け付けない。owner 権限の `ops` プロファイルで、付与する車両A（`product_v1.admin` で登録→`scripts/acceptance/synthetic_client.py` で合成データ送信→端末トークン失効）と、付与しない車両B（車両行のみ INSERT）を用意する。コマンドは [受入シート U2-4](entra_chatgpt_acceptance_s5.md)。
 

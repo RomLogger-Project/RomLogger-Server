@@ -9,6 +9,10 @@ export interface AuthMockOptions {
   mode?: Mode
   ssoAvailable?: boolean
   setupRequired?: boolean
+  /** the first user can be created on the login page */
+  browserSetup?: boolean
+  /** SSO is set with environment variables */
+  oidcLocked?: boolean
   users?: MockUser[]
   /** start already logged in as this user (e.g. via SSO) */
   loggedInAs?: { username: string; method: 'local' | 'oidc' }
@@ -44,7 +48,8 @@ export async function installAuthMock(page: Page, opts: AuthMockOptions = {}) {
   })
   const settingsBody = () => ({
     mode: state.mode,
-    oidc: { configured: opts.ssoAvailable !== false, issuer: 'https://idp.example.test/tenant', client_id: 'web-console-client', redirect_uri: 'https://console.example.test/api/auth/oidc/callback', scopes: 'openid profile', client_secret_set: true, label: 'Example SSO' },
+    oidc: { configured: opts.ssoAvailable !== false, issuer: 'https://idp.example.test/tenant', client_id: 'web-console-client', redirect_uri: 'https://console.example.test/api/auth/oidc/callback', scopes: 'openid profile', client_secret_set: true, label: 'Example SSO', locked: opts.oidcLocked !== false },
+    display_tz: { value: 'Asia/Tokyo', locked: false },
     users: users.map((u) => ({ id: u.id, username: u.username, role: u.role, has_password: !!u.password, sso_linked: !!u.sso_linked, disabled: false, last_login_at: '2026-12-20T01:02:03Z' })),
     me: { sso_linked: !!state.session?.user.sso_linked, sso_verified: !!opts.ssoVerified },
   })
@@ -72,7 +77,7 @@ export async function installAuthMock(page: Page, opts: AuthMockOptions = {}) {
     const req = route.request()
     const p = new URL(req.url()).pathname
     if (req.method() === 'GET') {
-      if (p === '/api/auth/config') return json(route, 200, { mode: state.mode, local_enabled: state.mode !== 'sso_only', sso: { available: opts.ssoAvailable !== false && state.mode !== 'local', label: 'Example SSO' }, setup_required: !!opts.setupRequired })
+      if (p === '/api/auth/config') return json(route, 200, { mode: state.mode, local_enabled: state.mode !== 'sso_only', sso: { available: opts.ssoAvailable !== false && state.mode !== 'local', label: 'Example SSO' }, setup_required: !!opts.setupRequired, browser_setup: !!opts.browserSetup })
       if (!state.session) return err(route, 401, 'unauthenticated')
       if (p === '/api/auth/session') return json(route, 200, sessionBody())
       if (p === '/api/auth/settings') return state.session.user.role === 'owner' ? json(route, 200, settingsBody()) : err(route, 403, 'forbidden')
@@ -83,7 +88,7 @@ export async function installAuthMock(page: Page, opts: AuthMockOptions = {}) {
     const csrf = req.headers()['x-romlogger-csrf']
     const contentType = req.headers()['content-type']
     state.posts.push({ path: p, body, csrf, contentType })
-    const preLogin = p === '/api/auth/login' || (p === '/api/auth/oidc/start' && body.purpose === 'login')
+    const preLogin = p === '/api/auth/login' || p === '/api/auth/setup' || (p === '/api/auth/oidc/start' && body.purpose === 'login')
     const expected = state.session ? state.session.csrf : preLogin ? '1' : null
     if (!contentType?.startsWith('application/json')) return err(route, 415, 'unsupported_media_type')
     if (!expected || csrf !== expected) { state.csrfViolations.push(p); return err(route, expected ? 403 : 401, expected ? 'csrf_rejected' : 'unauthenticated') }
@@ -95,6 +100,23 @@ export async function installAuthMock(page: Page, opts: AuthMockOptions = {}) {
         newSession(u, 'local')
         return json(route, 200, sessionBody())
       }
+      case '/api/auth/setup': {
+        if (body.code !== 'ABCDE-FGHJK') return err(route, 403, 'invalid_setup_code')
+        const u: MockUser = { id: 'u-first', username: body.username, password: body.password, role: 'owner' }
+        users.push(u)
+        newSession(u, 'local')
+        return json(route, 200, sessionBody())
+      }
+      case '/api/auth/settings/user-create':
+        if (users.some((x) => x.username === body.username)) return err(route, 409, 'username_taken')
+        users.push({ id: 'u-' + body.username, username: body.username, password: body.password, role: body.role })
+        return json(route, 200, settingsBody())
+      case '/api/auth/settings/user-update':
+        users.find((x) => x.id === body.user_id)!.role = body.role
+        return json(route, 200, settingsBody())
+      case '/api/auth/settings/oidc':
+        if (!body.issuer.startsWith('https://')) return err(route, 422, 'invalid_issuer')
+        return json(route, 200, settingsBody())
       case '/api/auth/oidc/start':
         return json(route, 200, { authorization_url: `https://idp.example.test/authorize?purpose=${body.purpose}&state=s` })
       case '/api/auth/logout':

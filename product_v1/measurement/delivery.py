@@ -1,8 +1,10 @@
 """Minimal claim/report extension for apply_measurement_plan (#71).
 
 Safety gate (all required, fail closed):
-1. ``ROMLOGGER_ENABLE_COMMAND_CLAIM=true`` (existing global claim switch), and
-2. ``ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY=true``, and
+1. the claim switch and
+2. the plan delivery switch are on: one setting in the Web Console, or fixed by the variables
+   ``ROMLOGGER_ENABLE_COMMAND_CLAIM`` and ``ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY``
+   (product_v1/server_settings.py), and
 3. the claiming device has ``plan_delivery_mode='simulated'``, and
 4. the command links to a stored measurement plan with an explicit, unrevoked,
    unexpired human approval for that exact content hash.
@@ -14,7 +16,7 @@ affect telemetry: measured/synthetic comes only from each record's ``source_kind
 The only effect of a plan is which items are READ and how often; the device's own
 permission, safety gate and user stop always apply on top.
 """
-import os
+from .. import server_settings
 
 ACTION = "apply_measurement_plan"
 ENV_FLAG = "ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY"
@@ -59,7 +61,7 @@ def ready_for_plan(db, command, run_id) -> bool:
 
 
 def plan_delivery_enabled(db, device_id) -> bool:
-    if os.environ.get(ENV_FLAG) != "true":
+    if not server_settings.plan_flag(db):
         return False
     row = db.execute("SELECT plan_delivery_mode FROM v1_devices WHERE device_id=%s",
                      (device_id,)).fetchone()
@@ -88,7 +90,7 @@ def still_deliverable(db, command_id, device_id) -> bool:
     except the command's own expiry: the device enforces ``expires_at`` itself and
     reports ``expired``; refusing its receipt would only leave the device blocked.
     (An approval never ends before the commands issued under it.)"""
-    if (os.environ.get("ROMLOGGER_ENABLE_COMMAND_CLAIM") != "true"
+    if (not server_settings.claim_enabled(db)
             or not plan_delivery_enabled(db, device_id)):
         return False
     return db.execute("""

@@ -245,6 +245,8 @@ def test_full_batch_needs_a_bounded_number_of_statements(subject, monkeypatch):
     original = psycopg.Connection.execute
     monkeypatch.setattr(psycopg.Connection, "execute",
                         lambda self, *a, **k: (calls.append(a[0]), original(self, *a, **k))[1])
+    # The stored gzip switch is read once every few seconds, whatever the batch size: leave it out.
+    monkeypatch.setenv("ROMLOGGER_ANNOUNCE_GZIP", "true")
     run, segment = uuid4(), uuid4()
     counts = []
     for start, size in ((0, 1), (1, 128)):

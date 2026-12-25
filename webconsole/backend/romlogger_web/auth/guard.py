@@ -3,6 +3,7 @@
 Order for every request:
 1. Optional Cloudflare Access JWT re-verification (unchanged; runs first).
 2. Non-``/api`` paths (SPA shell and static assets) pass through: they carry no data.
+   ``/oauth/*`` checks its caller itself (ai_login.py).
 3. The session cookie is resolved; a valid session puts a :class:`WebPrincipal`
    into ``request.state.principal``.
 4. ``/api/*`` outside the allowlist without a session → 401 ``unauthenticated``.
@@ -28,7 +29,8 @@ PUBLIC = {("GET", "/api/health"), ("GET", "/api/auth/config"),
           ("POST", "/api/auth/login"), ("POST", "/api/auth/oidc/start"),
           ("GET", "/api/auth/oidc/callback")}
 # POSTs that may be sent before login with ``X-RomLogger-CSRF: 1``.
-PRE_LOGIN_POSTS = {"/api/auth/login", "/api/auth/oidc/start"}
+PRE_LOGIN_POSTS = {"/api/auth/login", "/api/auth/oidc/start", "/api/auth/setup"}
+SETUP = ("POST", "/api/auth/setup")        # public only until the first owner exists
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 MAX_AUTH_BODY = 16 * 1024
 
@@ -62,7 +64,7 @@ def route_path(request: Request) -> str:
 
 
 def session_token(request: Request, auth: AuthService) -> str | None:
-    return request.cookies.get(auth.sessions.cookie_name)
+    return auth.session_cookie.get(request)
 
 
 async def check(request: Request, auth: AuthService) -> JSONResponse | None:
@@ -75,7 +77,8 @@ async def check(request: Request, auth: AuthService) -> JSONResponse | None:
     sess = await run_in_threadpool(auth.sessions.lookup, token) if token else None
     if sess is not None:
         request.state.principal = sess.principal
-    if (method, path) not in PUBLIC and sess is None:
+    public = (method, path) in PUBLIC or (method, path) == SETUP and auth.accounts.setup_open
+    if not public and sess is None:
         return _json(401, "unauthenticated", "ログインが必要です")
     if owner_only(path) and (sess is None or sess.principal.role != "owner"):
         return _json(403, "forbidden", "この操作の権限がありません")

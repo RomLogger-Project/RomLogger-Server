@@ -9,6 +9,7 @@ import { vehiclesApi, TTL_DEFAULT, type IssuedCode } from '../api'
 import { adminErrorMessage, fmtCountdown, secondsLeft, TTL_CHOICES } from '../rules'
 import { fmtDateTime } from '@/shared/time'
 import { store } from '@/shared/store'
+import { serverApi } from '@/features/server/api'
 import ErrorAlert from './ErrorAlert.vue'
 
 const props = defineProps<{ vehicleId: string; vehicleName: string; hasPending?: boolean }>()
@@ -22,6 +23,7 @@ const issued = shallowRef<IssuedCode | null>(null)
 const expired = ref(false)
 const left = ref(0)
 const copied = ref(false)
+const serverUrl = ref('')
 let timer: ReturnType<typeof setInterval> | null = null
 
 function stopTimer() { if (timer) { clearInterval(timer); timer = null } }
@@ -32,6 +34,10 @@ function wipe() {
 }
 
 watch(open, (o) => {
+  if (o) serverApi.settings().then((s) => {
+    // Fixed by the environment = the address of the AI connection only, not of the device API.
+    serverUrl.value = s.locked.includes('public_url') ? '' : s.values.public_url
+  }, () => { serverUrl.value = '' })
   if (o) { ttl.value = TTL_DEFAULT; error.value = null; expired.value = false; busy.value = false }
   wipe()
 })
@@ -74,6 +80,7 @@ const expiresText = computed(() => issued.value ? fmtDateTime(issued.value.expir
           <v-alert type="warning" variant="tonal" density="compact" class="mb-3">
             {{ tx('vehicles.enterThisOnTheRegistration') }}
           </v-alert>
+          <div v-if="serverUrl" class="text-body-2">{{ tx('vehicles.serverUrl') }} <strong class="mono" style="user-select: all; word-break: break-all" data-test="pairing-server">{{ serverUrl }}</strong></div>
           <div class="text-center my-4">
             <div class="mono text-display-small font-weight-bold" style="letter-spacing: 0.15em; user-select: all" data-test="pairing-code" :aria-label="tx('vehicles.pairingCode')">
               {{ issued.pairing_code_display }}

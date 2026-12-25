@@ -114,7 +114,7 @@ function onRevoked(r: RevokeDeviceResult) {
             <v-card-title class="text-title-medium">{{ tx('common.device') }}</v-card-title>
             <v-card-text>
               <StateBlock :error="devicesError" :empty="!devices.length" :empty-text="tx('vehicles.noDevicesRegisterOneWith')">
-                <DevicesTable :devices="devices" @revoke="openRevoke" />
+                <DevicesTable :devices="devices" @revoke="openRevoke" @changed="loadDevices" />
               </StateBlock>
             </v-card-text>
           </v-card>
