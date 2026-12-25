@@ -1,7 +1,7 @@
 """API behaviour on the synthetic scenario (tools/synthdb.py)."""
 import csv
 import io
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import psycopg
 import pytest
@@ -59,6 +59,20 @@ def test_overview(client, va):
     p25 = next(p for p in o["parameters"] if p["parameter_id"] == "P25")
     assert p25["unit_conflict"] and set(p25["units_seen"]) == {"kPa", "psi"}
     assert next(p for p in o["parameters"] if p["parameter_id"] == "P8")["capability"] == "verified_readable"
+
+
+def test_overview_latest_is_the_newest_record_of_each_class(client, owner, va):
+    want = {}
+    for sensor, synthetic, at, received in owner.execute(
+            """SELECT DISTINCT ON (1, 2) COALESCE(sensor_kind,'ecu'), source_kind='synthetic', captured_at, received_at
+               FROM v1_records WHERE vehicle_id=%s AND kind='observation'
+               ORDER BY 1, 2, captured_at DESC, received_at DESC""", (va,)):
+        want[sensor, "synthetic" if synthetic else "real"] = (at, received)
+    got = {(x["sensor_kind"], x["data"]): (datetime.fromisoformat(x["last_captured_at"]),
+                                           datetime.fromisoformat(x["last_received_at"]))
+           for x in client.get(f"/api/vehicles/{va}/overview").json()["latest"]}
+    newest = {s: max(at for (k, _), (at, _) in want.items() if k == s) for s, _ in want}
+    assert got == {k: v for k, v in want.items() if v[0] >= newest[k[0]] - timedelta(days=7)}
 
 
 def test_calendar_classes_tokyo(client, va):
