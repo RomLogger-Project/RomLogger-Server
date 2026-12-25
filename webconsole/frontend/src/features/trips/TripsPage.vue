@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 走行履歴: tracks of one local day (?date=YYYY-MM-DD) or one run (?run=ID).
+import { tx } from '@/shared/i18n'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { REAL, api, type Trip, type TripsResponse } from '@/shared/api'
@@ -78,40 +79,40 @@ const tileOrigin = computed(() => store.status?.map_tiles.provider_origin ?? 'ht
   <div class="d-flex flex-column ga-3">
     <v-card>
       <v-card-text class="d-flex flex-wrap align-center ga-2">
-        <v-btn icon size="small" aria-label="前日" data-test="trip-prev" @click="shift(-1)"><v-icon :icon="icons.prev" /></v-btn>
-        <v-text-field :model-value="shownDate" type="date" label="日付" density="compact" variant="outlined" hide-details
+        <v-btn icon size="small" :aria-label="tx('trips.previousDay')" data-test="trip-prev" @click="shift(-1)"><v-icon :icon="icons.prev" /></v-btn>
+        <v-text-field :model-value="shownDate" type="date" :label="tx('trips.date')" density="compact" variant="outlined" hide-details
                       style="max-width: 200px" data-test="trip-date" @update:model-value="setDate" />
-        <v-btn icon size="small" aria-label="翌日" data-test="trip-next" @click="shift(1)"><v-icon :icon="icons.next" /></v-btn>
-        <v-btn size="small" @click="setDate(today())">今日</v-btn>
+        <v-btn icon size="small" :aria-label="tx('trips.nextDay')" data-test="trip-next" @click="shift(1)"><v-icon :icon="icons.next" /></v-btn>
+        <v-btn size="small" @click="setDate(today())">{{ tx('trips.today') }}</v-btn>
         <v-chip v-if="runId" size="small" color="info" variant="tonal" label closable @click:close="setDate(shownDate || today())">
-          1 件だけ表示中
+          {{ tx('trips.showingOneRecording') }}
         </v-chip>
         <v-spacer />
-        <v-switch :model-value="store.tilesConsent" label="背景地図" density="compact" hide-details color="primary" class="flex-grow-0 ml-2"
+        <v-switch :model-value="store.tilesConsent" :label="tx('common.backgroundMap')" density="compact" hide-details color="primary" class="flex-grow-0 ml-2"
                   data-test="tiles-toggle" @update:model-value="toggleTiles" />
       </v-card-text>
     </v-card>
 
-    <StateBlock :loading="loading" :error="error" :empty="!trips.length" empty-text="この日の記録はありません">
+    <StateBlock :loading="loading" :error="error" :empty="!trips.length" :empty-text="tx('common.noRecordingsOnThisDay')">
       <v-card>
         <v-card-text>
           <template v-if="hasTrack">
             <TripMap :trips="trips" :tiles="store.tilesConsent" :tz="store.displayTz" :cursor="cursor" />
             <div class="text-caption text-medium-emphasis mt-1">
-              緑＝開始、赤＝終了。線を押すと、その地点の時刻と速度を表示します。
-              <span v-if="resp?.rules">{{ resp.rules.break_seconds }} 秒を超えて途切れた所は線を切り、誤差が {{ resp.rules.max_accuracy_m }} m を超える点は除いています。</span>
+              {{ tx('trips.greenIsTheStartAnd') }}
+              <span v-if="resp?.rules">{{ tx('trips.linesBreakWhereDataStops', { seconds: resp.rules.break_seconds, meters: resp.rules.max_accuracy_m }) }}</span>
             </div>
             <div class="d-flex flex-wrap align-center ga-2 mt-3">
-              <span class="text-subtitle-2">速度（GNSS）</span>
+              <span class="text-subtitle-2">{{ tx('trips.speedGnss') }}</span>
               <span class="text-caption text-medium-emphasis" data-test="trip-cursor">
-                <template v-if="cursor">{{ fmtTime(cursor.t, store.displayTz) }}・{{ cursor.speed === null ? '速度なし' : fmtNum(kmh(cursor.speed), 1) + ' km/h' }}（地図上の黄色の点）</template>
-                <template v-else>グラフにカーソルを合わせると、その時刻の位置を地図に表示します。</template>
+                <template v-if="cursor">{{ tx('trips.yellowPointOnTheMap', { time: fmtTime(cursor.t, store.displayTz), speed: cursor.speed === null ? tx('trips.noSpeed') : fmtNum(kmh(cursor.speed), 1) + ' km/h' }) }}</template>
+                <template v-else>{{ tx('trips.pointAtTheChartTo') }}</template>
               </span>
             </div>
             <SpeedChart :trips="trips" :tz="store.displayTz" @hover="(t) => (hoverT = t)" />
           </template>
           <v-alert v-else type="info" variant="tonal" data-test="trip-no-gnss">
-            位置情報がありません。
+            {{ tx('trips.noPositionData') }}
           </v-alert>
         </v-card-text>
       </v-card>
@@ -125,27 +126,27 @@ const tileOrigin = computed(() => store.status?.map_tiles.provider_origin ?? 'ht
                 {{ fmtDateTime(t.first_captured_at, store.displayTz, false) }} – {{ fmtDateTime(t.last_captured_at, store.displayTz, false).slice(t.spans_midnight ? 5 : 11) }}
               </span>
               <span class="text-body-2 text-medium-emphasis">{{ fmtDuration(t.duration_s) }}</span>
-              <v-chip v-if="t.spans_midnight" size="x-small" color="info" variant="tonal" label data-test="trip-midnight">日付またぎ</v-chip>
+              <v-chip v-if="t.spans_midnight" size="x-small" color="info" variant="tonal" label data-test="trip-midnight">{{ tx('common.crossesMidnight') }}</v-chip>
               <v-spacer />
-              <v-btn v-if="!runId && trips.length > 1" size="small" variant="text" :to="{ path: '/trips', query: { run: t.run_id } }" data-test="trip-only">この記録だけ表示</v-btn>
-              <v-btn size="small" color="primary" :to="{ path: '/analysis', query: { run: t.run_id } }" :prepend-icon="icons.analysis" data-test="trip-analysis">解析</v-btn>
+              <v-btn v-if="!runId && trips.length > 1" size="small" variant="text" :to="{ path: '/trips', query: { run: t.run_id } }" data-test="trip-only">{{ tx('trips.showOnlyThisRecording') }}</v-btn>
+              <v-btn size="small" color="primary" :to="{ path: '/analysis', query: { run: t.run_id } }" :prepend-icon="icons.analysis" data-test="trip-analysis">{{ tx('common.analysis') }}</v-btn>
               <v-btn size="small" :to="{ path: '/export', query: { run: t.run_id } }" :prepend-icon="icons.export" data-test="trip-export">CSV</v-btn>
             </div>
             <div v-if="t.track" class="stat-grid">
-              <div><div class="text-caption text-medium-emphasis">推定距離</div>
+              <div><div class="text-caption text-medium-emphasis">{{ tx('trips.estimatedDistance') }}</div>
                 <div class="text-subtitle-1" data-test="trip-distance">{{ km(t.track.distance_m) }} km</div></div>
-              <div><div class="text-caption text-medium-emphasis">最高速度</div>
+              <div><div class="text-caption text-medium-emphasis">{{ tx('trips.topSpeed') }}</div>
                 <div class="text-subtitle-1">{{ t.track.speed_mps ? fmtNum(kmh(t.track.speed_mps.max), 1) + ' km/h' : '—' }}</div></div>
-              <div><div class="text-caption text-medium-emphasis">平均速度</div>
+              <div><div class="text-caption text-medium-emphasis">{{ tx('trips.averageSpeed') }}</div>
                 <div class="text-subtitle-1">{{ t.track.speed_mps ? fmtNum(kmh(t.track.speed_mps.mean), 1) + ' km/h' : '—' }}</div></div>
-              <div><div class="text-caption text-medium-emphasis">軌跡の数</div>
-                <div class="text-subtitle-1">{{ t.track.segment_count }}<span class="text-caption text-medium-emphasis">（計 {{ fmtDuration(t.track.covered_s) }}）</span></div></div>
-              <div><div class="text-caption text-medium-emphasis">測位点（使用／除外）</div>
-                <div class="text-subtitle-1">{{ fmtNum(t.track.fixes_used, 0) }} ／ {{ fmtNum(t.track.fixes_dropped, 0) }}</div></div>
+              <div><div class="text-caption text-medium-emphasis">{{ tx('trips.tracks') }}</div>
+                <div class="text-subtitle-1">{{ t.track.segment_count }}<span class="text-caption text-medium-emphasis">{{ tx('trips.inTotal', { duration: fmtDuration(t.track.covered_s) }) }}</span></div></div>
+              <div><div class="text-caption text-medium-emphasis">{{ tx('trips.positionPointsUsedLeftOut') }}</div>
+                <div class="text-subtitle-1">{{ tx('trips.joinUsedExcluded', { used: fmtNum(t.track.fixes_used, 0), excluded: fmtNum(t.track.fixes_dropped, 0) }) }}</div></div>
             </div>
-            <div v-else class="text-body-2 text-medium-emphasis" data-test="trip-no-position">位置情報なし</div>
+            <div v-else class="text-body-2 text-medium-emphasis" data-test="trip-no-position">{{ tx('trips.noPosition') }}</div>
             <div v-if="t.spans_midnight && date" class="text-caption text-medium-emphasis mt-1">
-              日付をまたぐ記録です。地図と距離は {{ date }} の分だけです。
+              {{ tx('trips.thisRecordingCrossesMidnightThe', { date }) }}
             </div>
           </v-card-text>
         </v-card>
@@ -154,15 +155,14 @@ const tileOrigin = computed(() => store.status?.map_tiles.provider_origin ?? 'ht
 
     <v-dialog v-model="confirmTiles" max-width="480">
       <v-card data-test="tiles-dialog">
-        <v-card-title class="text-subtitle-1">背景地図を有効にしますか？</v-card-title>
+        <v-card-title class="text-subtitle-1">{{ tx('trips.turnOnTheBackgroundMap') }}</v-card-title>
         <v-card-text class="text-body-2">
-          地図の画像を外部のサービス（{{ tileOrigin }}）から読み込みます。
-          そのとき、表示している地域とこのブラウザーの IP アドレスが相手に伝わります。走行データは送りません。
+          {{ tx('trips.mapImagesAreLoadedFrom', { origin: tileOrigin }) }}
         </v-card-text>
         <v-card-actions>
           <v-spacer />
-          <v-btn variant="text" data-test="tiles-cancel" @click="confirmTiles = false">キャンセル</v-btn>
-          <v-btn color="primary" variant="flat" data-test="tiles-accept" @click="acceptTiles">有効にする</v-btn>
+          <v-btn variant="text" data-test="tiles-cancel" @click="confirmTiles = false">{{ tx('common.cancel') }}</v-btn>
+          <v-btn color="primary" variant="flat" data-test="tiles-accept" @click="acceptTiles">{{ tx('trips.turnOn') }}</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>

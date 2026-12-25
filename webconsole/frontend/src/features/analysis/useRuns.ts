@@ -1,4 +1,5 @@
 // Recent runs of the selected vehicle, for target pickers.
+import { tx } from '@/shared/i18n'
 import { ref } from 'vue'
 import { REAL, api, type RunItem } from '@/shared/api'
 import { store } from '@/shared/store'
@@ -7,7 +8,7 @@ import { fmtDateTime, fmtDuration, fmtTime, localDate } from '@/shared/time'
 
 
 export function runTitle(r: RunItem, tz: string): string {
-  return `${fmtDateTime(r.first_captured_at, tz, false)} – ${fmtTime(r.last_captured_at, tz).slice(0, 5)}（${fmtDuration(r.duration_s)}${r.data_class === 'no_observations' ? '・データなし' : ''}）`
+  return tx('analysis.joinFromToDurationNote', { from: fmtDateTime(r.first_captured_at, tz, false), to: fmtTime(r.last_captured_at, tz).slice(0, 5), duration: fmtDuration(r.duration_s), note: r.data_class === 'no_observations' ? tx('analysis.noData3') : '' })
 }
 
 export function useRuns() {

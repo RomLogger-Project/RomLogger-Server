@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tx } from '@/shared/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { vehiclesApi, type AdminVehicle } from '../api'
 import { adminErrorMessage } from '../rules'
@@ -32,7 +33,7 @@ async function load() {
 onMounted(() => { if (store.status?.admin === 'ok') { void load(); void loadMe() } })
 
 function onCreated(v: AdminVehicle) {
-  notice.value = `「${v.display_name}」を登録しました。続けてペアリングコードを発行できます。`
+  notice.value = tx('vehicles.registeredYouCanNowIssue', { name: v.display_name })
   void load()
 }
 function openIssue(v: AdminVehicle) { issueTarget.value = v; issueOpen.value = true }
@@ -43,22 +44,22 @@ function openIssue(v: AdminVehicle) { issueTarget.value = v; issueOpen.value = t
     <SectionTabs />
     <AdminGate>
       <div class="d-flex flex-wrap align-center ga-2 mb-2">
-        <v-btn color="primary" variant="flat" data-test="vehicle-create" @click="createOpen = true">車両を登録</v-btn>
-        <v-btn variant="text" :prepend-icon="icons.refresh" :loading="loading" data-test="vehicles-refresh" @click="load">更新</v-btn>
+        <v-btn color="primary" variant="flat" data-test="vehicle-create" @click="createOpen = true">{{ tx('vehicles.registerAVehicle') }}</v-btn>
+        <v-btn variant="text" :prepend-icon="icons.refresh" :loading="loading" data-test="vehicles-refresh" @click="load">{{ tx('vehicles.refresh') }}</v-btn>
         <v-spacer />
-        <span v-if="me" class="text-caption text-medium-emphasis" data-test="admin-subject">管理者 {{ me.subject_hint }}</span>
+        <span v-if="me" class="text-caption text-medium-emphasis" data-test="admin-subject">{{ tx('vehicles.administrator', { name: me.subject_hint }) }}</span>
       </div>
       <v-alert v-if="notice" type="success" variant="tonal" density="compact" closable class="mb-2" data-test="admin-notice" @click:close="notice = null">{{ notice }}</v-alert>
       <v-alert v-if="me && !enrollmentEnabled" type="info" variant="tonal" density="compact" class="mb-2" data-test="enrollment-disabled">
-        サーバーでペアリングが無効になっているため、コードを発行できません。
+        {{ tx('vehicles.pairingIsDisabledOnThe') }}
       </v-alert>
       <ErrorAlert v-if="meError" :message="adminErrorMessage(meError)" />
       <ErrorAlert :message="opError" @close="opError = null" />
 
-      <StateBlock :loading="loading && !vehicles.length" :error="loadError" :empty="!vehicles.length" empty-text="車両がありません。「車両を登録」から追加してください。">
+      <StateBlock :loading="loading && !vehicles.length" :error="loadError" :empty="!vehicles.length" :empty-text="tx('vehicles.noVehiclesAddOneWith')">
         <v-table density="comfortable" data-test="vehicles-table">
           <thead class="text-no-wrap">
-            <tr><th>表示名</th><th>端末（有効/無効）</th><th>最終受信</th><th>未使用コード</th><th>登録</th><th /></tr>
+            <tr><th>{{ tx('common.displayName') }}</th><th>{{ tx('vehicles.devicesActiveDisabled') }}</th><th>{{ tx('common.lastReceived') }}</th><th>{{ tx('vehicles.unusedCode') }}</th><th>{{ tx('common.registered') }}</th><th /></tr>
           </thead>
           <tbody>
             <tr v-for="v in vehicles" :key="v.vehicle_id" :data-test="'vehicle-row-' + v.vehicle_id">
@@ -66,16 +67,16 @@ function openIssue(v: AdminVehicle) { issueTarget.value = v; issueOpen.value = t
               <td>{{ v.devices.active }} / {{ v.devices.revoked }}</td>
               <td class="text-no-wrap">
                 <template v-if="v.last_received_at">{{ fmtDateTime(v.last_received_at, store.displayTz, false) }}<div class="text-caption text-medium-emphasis">{{ fmtAge(v.last_received_at) }}</div></template>
-                <span v-else class="text-medium-emphasis">未受信</span>
+                <span v-else class="text-medium-emphasis">{{ tx('vehicles.never') }}</span>
               </td>
               <td class="text-no-wrap">
-                <template v-if="v.pending_code">期限 {{ fmtDateTime(v.pending_code.expires_at, store.displayTz) }}</template>
-                <span v-else class="text-medium-emphasis">なし</span>
+                <template v-if="v.pending_code">{{ tx('vehicles.expires3', { time: fmtDateTime(v.pending_code.expires_at, store.displayTz) }) }}</template>
+                <span v-else class="text-medium-emphasis">{{ tx('common.no') }}</span>
               </td>
               <td class="text-no-wrap">{{ fmtDateTime(v.created_at, store.displayTz, false) }}</td>
               <td class="text-right text-no-wrap">
-                <v-btn size="small" variant="tonal" :disabled="!enrollmentEnabled" :data-test="'vehicle-issue-' + v.vehicle_id" @click="openIssue(v)">コード発行</v-btn>
-                <v-btn size="small" variant="text" :to="'/vehicles/' + v.vehicle_id">詳細</v-btn>
+                <v-btn size="small" variant="tonal" :disabled="!enrollmentEnabled" :data-test="'vehicle-issue-' + v.vehicle_id" @click="openIssue(v)">{{ tx('vehicles.issueCode2') }}</v-btn>
+                <v-btn size="small" variant="text" :to="'/vehicles/' + v.vehicle_id">{{ tx('common.details') }}</v-btn>
               </td>
             </tr>
           </tbody>

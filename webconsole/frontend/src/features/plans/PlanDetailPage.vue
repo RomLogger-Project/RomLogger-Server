@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tx } from '@/shared/i18n'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { store } from '@/shared/store'
@@ -32,7 +33,7 @@ const adminOk = computed(() => store.status?.admin === 'ok')
 
 async function load() {
   if (!adminOk.value) return
-  if (!isUuid(planId.value)) { error.value = '計画IDの形式が不正です'; plan.value = null; return }
+  if (!isUuid(planId.value)) { error.value = tx('plans.thePlanIdIsInvalid'); plan.value = null; return }
   loading.value = true; error.value = null
   try { plan.value = await plansApi.detail(planId.value) } catch (e) { plan.value = null; error.value = errorText(e) } finally { loading.value = false }
 }
@@ -43,9 +44,9 @@ const diff = computed(() => plan.value ? diffParameters(plan.value.base?.paramet
 const errors = computed(() => plan.value?.validation.problems.filter((p) => p.severity === 'error') ?? [])
 const warnings = computed(() => plan.value?.validation.problems.filter((p) => p.severity === 'warning') ?? [])
 const fmt = (t: string | null | undefined) => fmtDateTime(t ?? null, store.displayTz, false)
-const DIFF_LABEL = { added: '追加', removed: '削除', rate_changed: '周期変更', same: '' } as const
+const DIFF_LABEL = { added: tx('plans.added'), removed: tx('plans.removed'), rate_changed: tx('plans.rateChanged'), same: '' } as const
 
-function audited(ok: boolean) { return ok ? '' : '（操作の履歴は保存できませんでした）' }
+function audited(ok: boolean) { return ok ? '' : tx('plans.theActionCouldNotBe') }
 
 async function onApproved(msg: string) { notice.value = { type: 'success', text: msg }; await load() }
 async function onActionError(msg: string) { notice.value = { type: 'error', text: msg }; await load() }
@@ -56,10 +57,10 @@ async function decide(reason: string | null) {
   busy.value = true
   try {
     const r = kind === 'reject' ? await plansApi.reject(plan.value.plan_revision_id, reason) : await plansApi.revoke(plan.value.plan_revision_id, reason)
-    const extra = kind === 'revoke' && r.cancelled_command_ids?.length ? `送信待ちの ${r.cancelled_command_ids.length} 件を取り消しました。端末がすでに受け取っていた場合、結果は「不明」になります。` : ''
-    notice.value = { type: 'success', text: `${kind === 'reject' ? '却下しました' : '送信を取り消しました'}。${extra}${audited(r.audit_recorded)}` }
+    const extra = kind === 'revoke' && r.cancelled_command_ids?.length ? tx('plans.withdrewWaitingChangesIfThe', { count: r.cancelled_command_ids.length }) : ''
+    notice.value = { type: 'success', text: tx('plans.joinDoneDetailNote', { done: kind === 'reject' ? tx('plans.rejected') : tx('plans.withdrawn'), detail: extra, note: audited(r.audit_recorded) }) }
   } catch (e) {
-    notice.value = { type: 'error', text: `${kind === 'reject' ? '却下' : '送信の取消'}できませんでした：${errorText(e)}` }
+    notice.value = { type: 'error', text: tx('plans.failed', { action: kind === 'reject' ? tx('plans.reject') : tx('plans.withdraw'), message: errorText(e) }) }
   } finally {
     busy.value = false; dialog.value = null
     await load()
@@ -70,9 +71,9 @@ async function decide(reason: string | null) {
 <template>
   <div>
     <div class="d-flex align-center flex-wrap ga-2 mb-2">
-      <v-btn :prepend-icon="icons.prev" variant="text" size="small" to="/plans" data-test="plan-back">一覧</v-btn>
+      <v-btn :prepend-icon="icons.prev" variant="text" size="small" to="/plans" data-test="plan-back">{{ tx('plans.list') }}</v-btn>
       <v-spacer />
-      <v-btn v-if="adminOk" :icon="icons.refresh" variant="text" size="small" title="再読み込み" data-test="plan-reload" @click="load" />
+      <v-btn v-if="adminOk" :icon="icons.refresh" variant="text" size="small" :title="tx('common.reload')" data-test="plan-reload" @click="load" />
     </div>
     <AdminGate>
       <v-alert v-if="notice" :type="notice.type" variant="tonal" density="compact" closable class="mb-3" data-test="plan-notice" @click:close="notice = null">{{ notice.text }}</v-alert>
@@ -89,15 +90,15 @@ async function decide(reason: string | null) {
                 <v-card-text>
                   <div class="text-body-2 mb-3">{{ STATE_LABEL[plan.state]?.help }}</div>
                   <dl class="kv">
-                    <dt>車両</dt><dd>{{ plan.vehicle_display_name }}</dd>
-                    <dt>版</dt><dd>第 {{ plan.revision_number }} 版</dd>
-                    <dt>作成</dt><dd>{{ fmt(plan.created_at) }} ・ {{ actorText(plan.created_by) }}</dd>
-                    <dt>下書きの期限</dt><dd>{{ fmt(plan.draft_expires_at) }}</dd>
-                    <dt>承認</dt><dd>{{ plan.approval.basis === 'direct_request' ? '不要（自動で受付）' : APPROVAL_LABEL[plan.approval.state] ?? plan.approval.state }}<span v-if="plan.approval.expires_at">（送信の期限 {{ fmt(plan.approval.expires_at) }}）</span></dd>
-                    <dt>識別値</dt>
+                    <dt>{{ tx('common.vehicle') }}</dt><dd>{{ plan.vehicle_display_name }}</dd>
+                    <dt>{{ tx('plans.version') }}</dt><dd>{{ tx('plans.version2', { number: plan.revision_number }) }}</dd>
+                    <dt>{{ tx('plans.created') }}</dt><dd>{{ tx('common.joinUnitKind', { unit: fmt(plan.created_at), kind: actorText(plan.created_by) }) }}</dd>
+                    <dt>{{ tx('plans.draftExpires') }}</dt><dd>{{ fmt(plan.draft_expires_at) }}</dd>
+                    <dt>{{ tx('plans.approval') }}</dt><dd>{{ plan.approval.basis === 'direct_request' ? tx('plans.notNeededAcceptedAutomatically') : APPROVAL_LABEL[plan.approval.state] ?? plan.approval.state }}<span v-if="plan.approval.expires_at">{{ tx('plans.sendBefore', { time: fmt(plan.approval.expires_at) }) }}</span></dd>
+                    <dt>{{ tx('plans.fingerprint') }}</dt>
                     <dd>
                       <span class="mono hash" data-test="plan-confirm-hash">{{ groupHash(plan.confirm_hash) }}</span>
-                      <div v-if="can('approve')" class="text-caption text-medium-emphasis">承認するときに先頭12桁を入力します。</div>
+                      <div v-if="can('approve')" class="text-caption text-medium-emphasis">{{ tx('plans.enterTheFirst12Digits') }}</div>
                     </dd>
                   </dl>
                 </v-card-text>
@@ -107,21 +108,21 @@ async function decide(reason: string | null) {
             <!-- actions -->
             <v-col cols="12" lg="5">
               <v-card class="h-100" data-test="plan-actions">
-                <v-card-title class="text-subtitle-1">操作</v-card-title>
+                <v-card-title class="text-subtitle-1">{{ tx('plans.actions') }}</v-card-title>
                 <v-card-text>
                   <div v-if="plan.state === 'draft' || plan.state === 'expired' || plan.state === 'superseded'" class="mb-4">
-                    <v-btn color="primary" variant="flat" :to="`/plans/new?base=${plan.plan_revision_id}`" data-test="plan-use">この内容をもとに計測を変更する</v-btn>
+                    <v-btn color="primary" variant="flat" :to="`/plans/new?base=${plan.plan_revision_id}`" data-test="plan-use">{{ tx('plans.changeMeasurementBasedOnThis') }}</v-btn>
                   </div>
                   <ApprovePanel v-if="can('approve')" :plan="plan" @done="onApproved" @failed="onActionError" />
                   <v-alert v-else-if="plan.state === 'draft' && !plan.validation.ok" type="error" variant="tonal" density="compact" class="mb-3" data-test="plan-cannot-approve">
-                    使えない項目があります。内容を直すか、却下してください。
+                    {{ tx('plans.someParametersCannotBeUsed') }}
                   </v-alert>
                   <IssuePanel v-if="can('issue')" :plan="plan" class="mb-3" @done="onApproved" @failed="onActionError" />
                   <div class="d-flex flex-wrap ga-2">
-                    <v-btn v-if="can('reject')" color="warning" variant="outlined" data-test="plan-reject" @click="dialog = 'reject'">却下…</v-btn>
-                    <v-btn v-if="can('revoke')" color="warning" variant="outlined" data-test="plan-revoke" @click="dialog = 'revoke'">送信を取り消す…</v-btn>
+                    <v-btn v-if="can('reject')" color="warning" variant="outlined" data-test="plan-reject" @click="dialog = 'reject'">{{ tx('plans.reject2') }}</v-btn>
+                    <v-btn v-if="can('revoke')" color="warning" variant="outlined" data-test="plan-revoke" @click="dialog = 'revoke'">{{ tx('plans.withdraw2') }}</v-btn>
                   </div>
-                  <div v-if="!plan.available_actions.length" class="text-body-2 text-medium-emphasis" data-test="plan-no-actions">できる操作はありません。</div>
+                  <div v-if="!plan.available_actions.length" class="text-body-2 text-medium-emphasis" data-test="plan-no-actions">{{ tx('plans.noActionsAvailable') }}</div>
                 </v-card-text>
               </v-card>
             </v-col>
@@ -129,11 +130,11 @@ async function decide(reason: string | null) {
             <!-- lifecycle -->
             <v-col cols="12">
               <v-card data-test="plan-progress">
-                <v-card-title class="text-subtitle-1 text-wrap">進行状況</v-card-title>
+                <v-card-title class="text-subtitle-1 text-wrap">{{ tx('plans.progress') }}</v-card-title>
                 <v-card-text>
                   <PlanLifecycle :plan="plan" />
                   <v-table v-if="plan.commands.length" density="compact" class="mt-3" data-test="plan-commands">
-                    <thead><tr><th>登録</th><th>端末</th><th>送信</th><th>端末の報告</th><th>計測の確認</th><th>期限</th></tr></thead>
+                    <thead><tr><th>{{ tx('common.registered') }}</th><th>{{ tx('common.device') }}</th><th>{{ tx('plans.sending') }}</th><th>{{ tx('plans.deviceReport') }}</th><th>{{ tx('plans.measurementCheck') }}</th><th>{{ tx('common.expires') }}</th></tr></thead>
                     <tbody>
                       <tr v-for="c in plan.commands" :key="c.command_id">
                         <td class="mono text-caption">{{ c.command_id.slice(0, 8) }}</td>
@@ -152,7 +153,7 @@ async function decide(reason: string | null) {
             <!-- validation -->
             <v-col v-if="plan.validation.problems.length" cols="12">
               <v-alert :type="errors.length ? 'error' : 'warning'" variant="tonal" data-test="plan-validation">
-                <div class="mb-1">{{ errors.length ? 'このままでは使えません' : '注意' }}</div>
+                <div class="mb-1">{{ errors.length ? tx('plans.cannotBeUsedAsIs') : tx('plans.note') }}</div>
                 <ul class="pl-4">
                   <li v-for="(p, i) in [...errors, ...warnings]" :key="i">{{ problemText(p) }}</li>
                 </ul>
@@ -162,9 +163,9 @@ async function decide(reason: string | null) {
             <!-- parameters / diff -->
             <v-col cols="12">
               <v-card data-test="plan-parameters">
-                <v-card-title class="text-subtitle-1">計測項目{{ plan.base ? '（変更前 → 変更後）' : '' }}</v-card-title>
+                <v-card-title class="text-subtitle-1">{{ tx('plans.parameters', { note: plan.base ? tx('plans.beforeAfter') : '' }) }}</v-card-title>
                 <v-table density="compact">
-                  <thead><tr><th>ID</th><th>名称</th><th>単位</th><th>種別</th><th>読み取り</th><th v-if="plan.base">変更前</th><th>周期</th><th v-if="plan.base">変更</th></tr></thead>
+                  <thead><tr><th>ID</th><th>{{ tx('common.name2') }}</th><th>{{ tx('common.unit') }}</th><th>{{ tx('common.type') }}</th><th>{{ tx('plans.readable') }}</th><th v-if="plan.base">{{ tx('plans.before') }}</th><th>{{ tx('plans.rate') }}</th><th v-if="plan.base">{{ tx('plans.change') }}</th></tr></thead>
                   <tbody>
                     <tr v-for="r in diff" :key="r.parameter_id" :class="`diff-${r.kind}`" :data-test="`plan-param-${r.parameter_id}`" :data-kind="r.kind">
                       <td class="mono">{{ r.parameter_id }}</td>
@@ -189,35 +190,35 @@ async function decide(reason: string | null) {
             <!-- history -->
             <v-col cols="12" lg="6">
               <v-card class="h-100" data-test="plan-history">
-                <v-card-title class="text-subtitle-1">承認の履歴</v-card-title>
+                <v-card-title class="text-subtitle-1">{{ tx('plans.approvalHistory') }}</v-card-title>
                 <v-table density="compact">
-                  <thead><tr><th>判断</th><th>時刻</th><th>判断者</th><th>理由</th></tr></thead>
+                  <thead><tr><th>{{ tx('plans.decision') }}</th><th>{{ tx('common.time') }}</th><th>{{ tx('plans.decidedBy') }}</th><th>{{ tx('plans.reason') }}</th></tr></thead>
                   <tbody>
                     <tr v-for="(h, i) in plan.history" :key="i">
-                      <td>{{ { approved: h.decided_by?.automatic ? '自動で受付' : '承認', rejected: '却下', revoked: '取消' }[h.decision] ?? h.decision }}</td>
+                      <td>{{ { approved: h.decided_by?.automatic ? tx('plans.acceptedAutomatically') : tx('plans.approval'), rejected: tx('plans.reject'), revoked: tx('common.canceled') }[h.decision] ?? h.decision }}</td>
                       <td>{{ fmt(h.decided_at) }}</td>
                       <td class="text-caption">{{ actorText(h.decided_by) }}</td>
                       <td class="text-caption">{{ h.decided_by?.automatic ? '—' : h.reason ?? '—' }}</td>
                     </tr>
-                    <tr v-if="!plan.history.length"><td colspan="4" class="text-medium-emphasis">履歴はありません</td></tr>
+                    <tr v-if="!plan.history.length"><td colspan="4" class="text-medium-emphasis">{{ tx('plans.noHistory') }}</td></tr>
                   </tbody>
                 </v-table>
               </v-card>
             </v-col>
             <v-col cols="12" lg="6">
               <v-card class="h-100" data-test="plan-revisions">
-                <v-card-title class="text-subtitle-1">ほかの版</v-card-title>
+                <v-card-title class="text-subtitle-1">{{ tx('plans.otherVersions') }}</v-card-title>
                 <v-list density="compact">
                   <v-list-item v-for="r in plan.task_revisions" :key="r.plan_revision_id" :to="`/plans/${r.plan_revision_id}`"
-                               :active="r.plan_revision_id === plan.plan_revision_id" :title="`第 ${r.revision_number} 版`" :subtitle="fmt(r.created_at)" />
+                               :active="r.plan_revision_id === plan.plan_revision_id" :title="tx('plans.version2', { number: r.revision_number })" :subtitle="fmt(r.created_at)" />
                 </v-list>
               </v-card>
             </v-col>
           </v-row>
           <ConfirmDialog :model-value="dialog !== null" :busy="busy"
-                         :title="dialog === 'reject' ? 'この計画を却下しますか？' : '端末への送信を取り消しますか？'"
-                         :text="dialog === 'reject' ? `「${plan.purpose}」を却下します。元には戻せません。` : `「${plan.purpose}」の送信を取り消します。端末がすでに受け取っていた場合は、そのまま適用されることがあります。`"
-                         :confirm-text="dialog === 'reject' ? '却下する' : '送信を取り消す'"
+                         :title="dialog === 'reject' ? tx('plans.rejectThisPlan') : tx('plans.withdrawThisChange')"
+                         :text="dialog === 'reject' ? tx('plans.rejectsThisCannotBeUndone', { purpose: plan.purpose }) : tx('plans.withdrawsIfTheDeviceHas', { purpose: plan.purpose })"
+                         :confirm-text="dialog === 'reject' ? tx('plans.reject3') : tx('plans.withdraw3')"
                          @update:model-value="(v) => { if (!v) dialog = null }" @confirm="decide" />
         </template>
       </StateBlock>

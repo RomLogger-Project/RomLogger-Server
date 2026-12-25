@@ -1,6 +1,7 @@
 // Overlay of the same parameter from several targets on an elapsed-time axis
 // (seconds from each target's start). Pure; breaks (null) are kept, nothing is
 // resampled or aligned beyond shifting each target by its own start time.
+import { tx } from '@/shared/i18n'
 import { CHART_FONT } from '@/shared/charts/font'
 import type { EChartsOption } from 'echarts'
 import type { Series } from '@/shared/api'
@@ -23,7 +24,7 @@ export function buildOverlay(title: string, unit: string | null, inputs: Overlay
     legend: { top: 0, right: 8, textStyle: { color: fg, fontSize: 11 } },
     tooltip: { trigger: 'axis', confine: true, axisPointer: { snap: false }, valueFormatter: (v) => (v === null || v === undefined ? '—' : `${fmtNum(Number(v), 3)} ${unit ?? ''}`) },
     grid: { left: 60, right: 16, top: 30, bottom: 40 },
-    xAxis: { type: 'value', min: 0, name: '経過時間', nameLocation: 'middle', nameGap: 26, axisLabel: { color: fg, fontSize: 10, formatter: (v: number) => fmtDuration(v) }, axisLine: { lineStyle: { color: line } }, splitLine: { show: false } },
+    xAxis: { type: 'value', min: 0, name: tx('analysis.elapsedTime'), nameLocation: 'middle', nameGap: 26, axisLabel: { color: fg, fontSize: 10, formatter: (v: number) => fmtDuration(v) }, axisLine: { lineStyle: { color: line } }, splitLine: { show: false } },
     yAxis: { type: 'value', scale: true, name: unit ?? '', axisLabel: { color: fg, fontSize: 10 }, splitLine: { lineStyle: { color: split } } },
     dataZoom: [{ type: 'inside', filterMode: 'none' }],
     series: inputs.filter((i) => i.series?.points.some(Boolean)).map((i, k) => ({

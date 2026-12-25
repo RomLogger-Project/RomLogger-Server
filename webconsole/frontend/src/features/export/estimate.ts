@@ -1,8 +1,11 @@
 // Export pre-check: row count / size estimate (GET .../export/estimate, same query
 // parameters as export.csv) and the advice shown before the download.
 // Kept in the feature (not shared/api.ts) because only this page uses it.
+import { tx } from '@/shared/i18n'
+import { serverMessage } from '@/shared/serverMessage'
 import { ApiError, type ApiErrorBody } from '@/shared/api'
 import { noteResponse } from '@/shared/auth'
+import { fmtNum } from '@/shared/time'
 
 export interface ExportEstimate {
   /** Upper estimate; null = not counted in time (the download still works). */
@@ -31,13 +34,13 @@ export async function fetchEstimate(downloadUrl: string, signal?: AbortSignal): 
     res = await fetch(estimateUrl(downloadUrl), { headers: { Accept: 'application/json' }, credentials: 'same-origin', signal })
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e
-    throw new ApiError(0, 'network', 'サーバーに接続できません')
+    throw new ApiError(0, 'network', tx('common.cannotConnectToTheServer2'))
   }
   const body = await res.json().catch(() => null)
   if (!res.ok) {
     const err = (body as ApiErrorBody | null)?.error
     noteResponse(res.status, estimateUrl(downloadUrl), err?.code)
-    throw new ApiError(res.status, err?.code ?? 'http_' + res.status, err?.message ?? `エラー (${res.status})`)
+    throw new ApiError(res.status, err?.code ?? 'http_' + res.status, serverMessage(err?.code, err?.message, res.status))
   }
   return body as ExportEstimate
 }
@@ -60,28 +63,28 @@ export interface Advice { level: AdviceLevel; summary: string; hints: string[] }
 /** What to tell the user before the download. Pure (unit-tested). */
 export function exportAdvice(e: ExportEstimate, ctx: { target: ExportTarget; selectedParams: number; format?: ExportFormat }): Advice {
   if (e.rows === null || e.estimated_bytes === null || e.estimated_gzip_bytes === null) {
-    return { level: 'unknown', summary: 'データが多いため、行数の確認を省略しました。このままダウンロードできます。', hints: [] }
+    return { level: 'unknown', summary: tx('export.thereIsALotOf'), hints: [] }
   }
   if (e.rows === 0 && ctx.format === 'romraider') {
-    return { level: 'empty', summary: 'この対象には ECU の記録がありません。データ区分・対象を確認してください。', hints: [] }
+    return { level: 'empty', summary: tx('export.thisTargetHasNoEcu'), hints: [] }
   }
-  if (e.rows === 0) return { level: 'empty', summary: '条件に合うデータがありません。', hints: [] }
-  const rows = e.rows.toLocaleString('ja-JP')
+  if (e.rows === 0) return { level: 'empty', summary: tx('export.noDataMatches'), hints: [] }
+  const rows = fmtNum(e.rows, 0)
   if (ctx.target === 'all' || ctx.format === 'romraider') {
     return { level: e.rows > LARGE_ROWS ? 'large' : 'ok', hints: [],
-      summary: `最大 ${rows} 行・ZIP 約 ${fmtBytes(e.estimated_gzip_bytes)}（展開すると約 ${fmtBytes(e.estimated_bytes)}）。`
-        + (e.rows > LARGE_ROWS ? '完了まで数分かかることがあります。' : '') }
+      summary: tx('export.upToRowsZipAbout', { rows, zip: fmtBytes(e.estimated_gzip_bytes), size: fmtBytes(e.estimated_bytes) })
+        + (e.rows > LARGE_ROWS ? tx('export.thisCanTakeAFew') : '') }
   }
-  const size = `約 ${fmtBytes(e.estimated_bytes)}（通信量は約 ${fmtBytes(e.estimated_gzip_bytes)}）`
+  const size = tx('export.aboutAboutTransferred', { size: fmtBytes(e.estimated_bytes), transfer: fmtBytes(e.estimated_gzip_bytes) })
   const hints: string[] = []
-  if (ctx.selectedParams === 0) hints.push('項目を絞ると行数が減ります。IMU は 1 項目でも行数が多くなります。')
+  if (ctx.selectedParams === 0) hints.push(tx('export.selectingFewerParametersReducesThe'))
   if (e.over_limit) {
-    hints.push('対象で「すべて」を選ぶと、行数の上限なしで出力できます。')
-    return { level: 'over', summary: `出力行数（最大 ${rows} 行）が上限 ${(e.max_rows ?? 0).toLocaleString('ja-JP')} 行を超えるため出力できません。`, hints }
+    hints.push(tx('export.selectAllAsTheTarget'))
+    return { level: 'over', summary: tx('export.cannotExportUpToRows', { rows, max: fmtNum(e.max_rows ?? 0, 0) }), hints }
   }
-  if (e.rows > SHEET_ROWS) hints.push('Excel は 1 ファイル約 104 万行までしか開けません。対象で「すべて」を選ぶと、100 万行ごとに分けて出力します。')
+  if (e.rows > SHEET_ROWS) hints.push(tx('export.excelOpensOnlyAbout1'))
   if (e.rows > LARGE_ROWS) {
-    return { level: 'large', summary: `最大 ${rows} 行・${size}。大きいため数十秒以上かかることがあります。`, hints }
+    return { level: 'large', summary: tx('export.upToRowsThisIs', { rows, size }), hints }
   }
-  return { level: 'ok', summary: `最大 ${rows} 行・${size}`, hints: [] }
+  return { level: 'ok', summary: tx('export.upToRows', { rows, size }), hints: [] }
 }

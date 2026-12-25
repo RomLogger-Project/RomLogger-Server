@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // 概況: latest receive times, counts, parameters and recent runs of the selected vehicle.
+import { tx } from '@/shared/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { api, type Overview } from '@/shared/api'
 import { currentVehicle, store } from '@/shared/store'
@@ -30,27 +31,27 @@ const recent = computed(() => (ov.value?.recent_runs ?? []).filter((r) => r.data
 const latest = computed(() => (ov.value?.latest ?? []).filter((l) => l.data === 'real'))
 const sum = (key: 'real_observations' | 'gap_records' | 'event_records') => recent.value.reduce((n, r) => n + r[key], 0)
 const counts = computed(() => ov.value ? [
-  { label: 'データ', value: sum('real_observations') },
-  { label: '欠測', value: sum('gap_records') },
-  { label: 'イベント', value: sum('event_records') },
+  { label: tx('common.data'), value: sum('real_observations') },
+  { label: tx('common.gapCount'), value: sum('gap_records') },
+  { label: tx('common.events'), value: sum('event_records') },
 ] : [])
 </script>
 
 <template>
   <div>
     <div class="d-flex justify-end mb-2">
-      <v-btn size="small" :prepend-icon="icons.refresh" :loading="loading" @click="load">再読込</v-btn>
+      <v-btn size="small" :prepend-icon="icons.refresh" :loading="loading" @click="load">{{ tx('dashboard.reload') }}</v-btn>
     </div>
 
-    <StateBlock :loading="loading && !ov" :error="error" :empty="!store.vehicleId" empty-text="車両が選択されていません">
+    <StateBlock :loading="loading && !ov" :error="error" :empty="!store.vehicleId" :empty-text="tx('common.noVehicleSelected')">
       <v-row v-if="ov" density="compact">
         <!-- recent runs -->
         <v-col cols="12">
           <v-card data-test="dash-runs">
             <v-card-title class="text-subtitle-1 d-flex align-center ga-2">
-              <v-icon :icon="icons.calendar" size="small" />最近の記録
+              <v-icon :icon="icons.calendar" size="small" />{{ tx('dashboard.recentRecordings') }}
               <v-spacer />
-              <v-btn size="small" variant="text" to="/calendar">カレンダーへ</v-btn>
+              <v-btn size="small" variant="text" to="/calendar">{{ tx('dashboard.calendar') }}</v-btn>
             </v-card-title>
             <RunsTable :items="recent.slice(0, 5)" />
           </v-card>
@@ -59,12 +60,12 @@ const counts = computed(() => ov.value ? [
         <!-- latest -->
         <v-col cols="12" lg="7">
           <v-card class="h-100" data-test="dash-latest">
-            <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.clock" size="small" />最終受信</v-card-title>
+            <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.clock" size="small" />{{ tx('common.lastReceived') }}</v-card-title>
             <v-card-text>
-              <div v-if="!latest.length" class="text-medium-emphasis">受信したデータはありません</div>
+              <div v-if="!latest.length" class="text-medium-emphasis">{{ tx('dashboard.noDataReceivedYet') }}</div>
               <v-table v-else density="compact">
                 <thead>
-                  <tr><th>種別</th><th>受信</th><th>取得</th></tr>
+                  <tr><th>{{ tx('common.type') }}</th><th>{{ tx('dashboard.received') }}</th><th>{{ tx('dashboard.captured') }}</th></tr>
                 </thead>
                 <tbody>
                   <tr v-for="l in latest" :key="l.sensor_kind + l.data">
@@ -83,23 +84,23 @@ const counts = computed(() => ov.value ? [
         <!-- vehicle / devices -->
         <v-col cols="12" lg="5">
           <v-card class="h-100" data-test="dash-vehicle">
-            <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.vehicle" size="small" />車両・端末</v-card-title>
+            <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.vehicle" size="small" />{{ tx('common.vehiclesDevices') }}</v-card-title>
             <v-card-text>
               <div class="text-body-1 font-weight-medium">{{ vehicle?.display_name ?? '—' }}</div>
               <div class="text-caption text-medium-emphasis mono mb-2">{{ ov.vehicle_id }}</div>
               <v-divider class="my-2" />
-              <div v-if="!vehicle?.devices.length" class="text-medium-emphasis">登録された端末はありません</div>
+              <div v-if="!vehicle?.devices.length" class="text-medium-emphasis">{{ tx('dashboard.noDevicesRegistered') }}</div>
               <div v-for="d in vehicle?.devices ?? []" :key="d.device_id" class="py-1">
                 <div class="d-flex align-center flex-wrap ga-2">
-                  <span class="mono" :title="d.device_id">端末 {{ short(d.device_id) }}</span>
-                  <v-chip v-if="d.revoked" size="x-small" color="error" variant="tonal" label>無効</v-chip>
-                  <span v-if="d.agent_version" class="text-caption text-medium-emphasis">アプリ {{ d.agent_version }}</span>
+                  <span class="mono" :title="d.device_id">{{ tx('dashboard.device', { id: short(d.device_id) }) }}</span>
+                  <v-chip v-if="d.revoked" size="x-small" color="error" variant="tonal" label>{{ tx('common.disabled') }}</v-chip>
+                  <span v-if="d.agent_version" class="text-caption text-medium-emphasis">{{ tx('dashboard.app', { version: d.agent_version }) }}</span>
                 </div>
-                <div v-if="d.revoked" class="text-caption text-medium-emphasis">無効にした日時：{{ fmtDateTime(d.revoked_at, store.displayTz) }}</div>
+                <div v-if="d.revoked" class="text-caption text-medium-emphasis">{{ tx('dashboard.disabledAt', { time: fmtDateTime(d.revoked_at, store.displayTz) }) }}</div>
                 <div v-if="d.logger_state" class="text-caption">
-                  状態：{{ loggerStateLabel(d.logger_state) }}（{{ fmtDateTime(d.status_reported_at, store.displayTz) }}・{{ fmtAge(d.status_reported_at, now) }}）
+                  {{ tx('dashboard.status', { state: loggerStateLabel(d.logger_state), time: fmtDateTime(d.status_reported_at, store.displayTz), ago: fmtAge(d.status_reported_at, now) }) }}
                 </div>
-                <div v-else-if="!d.revoked" class="text-caption text-medium-emphasis">状態の受信なし</div>
+                <div v-else-if="!d.revoked" class="text-caption text-medium-emphasis">{{ tx('dashboard.noStatusReceived') }}</div>
               </div>
             </v-card-text>
           </v-card>
@@ -108,7 +109,7 @@ const counts = computed(() => ov.value ? [
         <!-- counts -->
         <v-col cols="12">
           <v-card data-test="dash-counts">
-            <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.data" size="small" />件数<span class="text-caption text-medium-emphasis">直近 {{ recent.length }} 件の記録の合計</span></v-card-title>
+            <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.data" size="small" />{{ tx('common.count') }}<span class="text-caption text-medium-emphasis">{{ tx('dashboard.totalOfTheLatestRecordings', { count: recent.length }) }}</span></v-card-title>
             <v-card-text>
               <div class="count-grid">
                 <div v-for="(c, i) in counts" :key="i" class="count-tile">
@@ -123,7 +124,7 @@ const counts = computed(() => ov.value ? [
         <!-- parameters -->
         <v-col cols="12">
           <v-card data-test="dash-params">
-            <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.analysis" size="small" />計測項目（{{ ov.parameters.length }}）</v-card-title>
+            <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.analysis" size="small" />{{ tx('common.parameters2', { count: ov.parameters.length }) }}</v-card-title>
             <ParamsTable :items="ov.parameters" />
           </v-card>
         </v-col>

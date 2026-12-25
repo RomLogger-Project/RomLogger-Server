@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Create a vehicle or change its display name. The ID is assigned by the server and is
 // never typed by the user (W3 requirement).
+import { tx } from '@/shared/i18n'
 import { computed, ref, watch } from 'vue'
 import { vehiclesApi, type AdminVehicle } from '../api'
 import { adminErrorMessage, checkDisplayName, DISPLAY_NAME_MAX } from '../rules'
@@ -39,19 +40,19 @@ async function save() {
 
 <template>
   <v-dialog v-model="open" max-width="480" :persistent="busy">
-    <v-card :title="isRename ? '表示名を変更' : '車両を登録'" data-test="vehicle-name-dialog">
+    <v-card :title="isRename ? tx('vehicles.rename') : tx('vehicles.registerAVehicle')" data-test="vehicle-name-dialog">
       <v-card-text>
-        <p v-if="!isRename" class="text-body-2 mb-3">登録したあと、「コード発行」から端末を追加します。</p>
-        <v-text-field v-model="name" label="表示名" :counter="DISPLAY_NAME_MAX" autofocus
+        <p v-if="!isRename" class="text-body-2 mb-3">{{ tx('vehicles.afterRegisteringAddADevice') }}</p>
+        <v-text-field v-model="name" :label="tx('common.displayName')" :counter="DISPLAY_NAME_MAX" autofocus
                       :error-messages="touched && !check.ok ? [check.message] : []"
                       data-test="vehicle-name-input" @keyup.enter="save" @blur="touched = true" />
         <ErrorAlert :message="error" @close="error = null" />
       </v-card-text>
       <v-card-actions>
         <v-spacer />
-        <v-btn variant="text" :disabled="busy" @click="open = false">キャンセル</v-btn>
+        <v-btn variant="text" :disabled="busy" @click="open = false">{{ tx('common.cancel') }}</v-btn>
         <v-btn color="primary" variant="flat" :loading="busy" :disabled="unchanged" data-test="vehicle-name-save" @click="save">
-          {{ isRename ? '変更する' : '登録する' }}
+          {{ isRename ? tx('common.change') : tx('vehicles.register') }}
         </v-btn>
       </v-card-actions>
     </v-card>

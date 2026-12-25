@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // Runs as compact cards: phones, and places too narrow for the table.
+import { tx } from '@/shared/i18n'
 import type { RunItem } from '@/shared/api'
 import { store } from '@/shared/store'
 import { fmtDuration, fmtNum, fmtRange } from '@/shared/time'
@@ -18,12 +19,11 @@ defineProps<{ items: RunItem[] }>()
         <RunBadges :run="r" />
       </div>
       <div class="text-caption text-medium-emphasis mt-1">
-        ECU {{ fmtNum(r.ecu_observations, 0) }} ・ GNSS {{ fmtNum(r.gnss_observations, 0) }} ・ IMU {{ fmtNum(r.imu_observations, 0) }}
-        ・ <span :class="{ 'text-warning': r.gap_records }">欠測 {{ fmtNum(r.gap_records, 0) }}</span>
+        {{ tx('common.ecuGnssImu', { ecu: fmtNum(r.ecu_observations, 0), gnss: fmtNum(r.gnss_observations, 0), imu: fmtNum(r.imu_observations, 0) }) }} <span :class="{ 'text-warning': r.gap_records }">{{ tx('common.gaps', { count: fmtNum(r.gap_records, 0) }) }}</span>
       </div>
       <RunActions :run-id="r.run_id" size="small" class="mt-2" />
     </div>
-    <div v-if="!items.length" class="text-body-2 text-medium-emphasis py-3">記録はありません</div>
+    <div v-if="!items.length" class="text-body-2 text-medium-emphasis py-3">{{ tx('common.noRecordings2') }}</div>
   </div>
 </template>
 

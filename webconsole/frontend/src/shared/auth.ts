@@ -3,6 +3,7 @@
 // it, JS never sees it) and the CSRF token / user info are never written to localStorage,
 // sessionStorage or JS-readable cookies. A reload re-reads GET /api/auth/session.
 // Keep this module free of '@/shared/store' / router imports (api clients import it).
+import { tx } from '@/shared/i18n'
 import { computed, reactive } from 'vue'
 
 export type Role = 'owner' | 'viewer'
@@ -118,6 +119,6 @@ export function safeRedirect(raw: unknown): string {
 
 // --- labels ------------------------------------------------------------------------
 
-export const ROLE_LABEL: Record<string, string> = { owner: 'オーナー', viewer: '閲覧者' }
-export const METHOD_LABEL: Record<string, string> = { local: 'パスワード', oidc: 'SSO' }
-export const MODE_LABEL: Record<string, string> = { local: 'パスワードのみ', hybrid: 'パスワードと SSO', sso_only: 'SSO のみ' }
+export const ROLE_LABEL: Record<string, string> = { owner: tx('common.owner'), viewer: tx('common.viewer') }
+export const METHOD_LABEL: Record<string, string> = { local: tx('common.password'), oidc: 'SSO' }
+export const MODE_LABEL: Record<string, string> = { local: tx('common.passwordOnly'), hybrid: tx('common.passwordAndSso'), sso_only: tx('common.ssoOnly') }

@@ -2,6 +2,8 @@
 // Types mirror the JSON exactly; keep docs/api.md in sync when changing either side.
 // Every call is same-origin with the session cookie; a 401 means the login session is
 // gone and sends the user to /login?expired=1 (shared/auth.ts). Auth endpoints: authApi.ts.
+import { tx } from '@/shared/i18n'
+import { serverMessage } from '@/shared/serverMessage'
 import { noteResponse } from '@/shared/auth'
 
 export type DataClass = 'real' | 'synthetic'
@@ -112,13 +114,13 @@ async function get<T>(path: string, params?: Record<string, string | number | bo
   try {
     res = await fetch(url.pathname + url.search, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
   } catch {
-    throw new ApiError(0, 'network', 'サーバーに接続できません')
+    throw new ApiError(0, 'network', tx('common.cannotConnectToTheServer2'))
   }
   const body = await res.json().catch(() => null)
   if (!res.ok) {
     const e = (body as ApiErrorBody | null)?.error
     noteResponse(res.status, url.pathname, e?.code)
-    throw new ApiError(res.status, e?.code ?? 'http_' + res.status, e?.message ?? `エラー (${res.status})`)
+    throw new ApiError(res.status, e?.code ?? 'http_' + res.status, serverMessage(e?.code, e?.message, res.status))
   }
   return body as T
 }

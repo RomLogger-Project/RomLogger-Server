@@ -1,10 +1,11 @@
 import 'vuetify/styles'
 import { createVuetify } from 'vuetify'
 import { aliases, mdi } from 'vuetify/iconsets/mdi-svg'
-import { ja } from 'vuetify/locale'
+import { en, ja } from 'vuetify/locale'
+import { language } from '@/shared/i18n'
 
 export const vuetify = createVuetify({
-  locale: { locale: 'ja', messages: { ja } },
+  locale: { locale: language(), messages: { ja, en } },
   icons: { defaultSet: 'mdi', aliases, sets: { mdi } },
   theme: {
     defaultTheme: 'system',

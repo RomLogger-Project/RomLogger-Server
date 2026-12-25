@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // Picks up to MAX_TARGETS comparison targets: runs (recent list) and calendar days.
+import { tx } from '@/shared/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { store } from '@/shared/store'
 import { isDate } from '@/shared/datetime'
@@ -35,7 +36,7 @@ function label(t: TargetToken): string {
     const r = runs.value.find((x) => x.run_id === t.value)
     return r ? runTitle(r, store.displayTz) : `${t.value.slice(0, 8)}…`
   }
-  if (t.kind === 'day') return `${t.value}（終日）`
+  if (t.kind === 'day') return tx('analysis.wholeDay', { date: t.value })
   const [a, b] = t.value.split('/')
   return `${fmtDateTime(a, store.displayTz)} – ${fmtTime(b, store.displayTz)}`
 }
@@ -45,27 +46,27 @@ defineExpose({ label })
 <template>
   <div class="d-flex flex-column ga-2" data-test="target-picker">
     <div class="d-flex flex-wrap align-center ga-2">
-      <span class="text-subtitle-2">比較する対象</span>
-      <span class="text-caption text-medium-emphasis">最大 {{ max }} 件</span>
+      <span class="text-subtitle-2">{{ tx('analysis.targetsToCompare') }}</span>
+      <span class="text-caption text-medium-emphasis">{{ tx('analysis.upTo', { max }) }}</span>
     </div>
     <div class="d-flex flex-wrap ga-2" data-test="target-chips">
       <v-chip v-for="(t, i) in modelValue" :key="t.token" closable label size="small" :data-test="'target-' + t.kind"
               :style="{ borderLeft: `4px solid ${TARGET_COLORS[i % TARGET_COLORS.length]}` }" @click:close="remove(t.token)">
         {{ i + 1 }}. {{ label(t) }}
       </v-chip>
-      <span v-if="!modelValue.length" class="text-body-2 text-medium-emphasis">対象が選ばれていません</span>
+      <span v-if="!modelValue.length" class="text-body-2 text-medium-emphasis">{{ tx('analysis.noTargetsSelected') }}</span>
     </div>
     <v-row density="compact">
       <v-col cols="12" md="7">
-        <v-autocomplete v-model="pickedRun" :items="runItems" :loading="loading" :disabled="full" label="記録を追加"
-                        :error-messages="error ?? undefined" no-data-text="記録がありません" density="compact" variant="outlined"
+        <v-autocomplete v-model="pickedRun" :items="runItems" :loading="loading" :disabled="full" :label="tx('analysis.addARecording')"
+                        :error-messages="error ?? undefined" :no-data-text="tx('common.noRecordings')" density="compact" variant="outlined"
                         hide-details="auto" data-test="target-run" @update:model-value="onRun" />
       </v-col>
       <v-col cols="8" md="3">
-        <v-text-field v-model="day" type="date" label="日を追加" density="compact" variant="outlined" hide-details :disabled="full" data-test="target-day" />
+        <v-text-field v-model="day" type="date" :label="tx('analysis.addADay')" density="compact" variant="outlined" hide-details :disabled="full" data-test="target-day" />
       </v-col>
       <v-col cols="4" md="2">
-        <v-btn block :disabled="full || !day" data-test="target-day-add" @click="addDay">日を追加</v-btn>
+        <v-btn block :disabled="full || !day" data-test="target-day-add" @click="addDay">{{ tx('analysis.addADay') }}</v-btn>
       </v-col>
     </v-row>
   </div>

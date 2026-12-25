@@ -11,5 +11,5 @@ export default defineConfig({
     proxy: { '/api': 'http://127.0.0.1:8090' },
   },
   build: { outDir: 'dist', sourcemap: false, chunkSizeWarningLimit: 1500 },
-  test: { environment: 'node', include: ['src/**/*.test.ts'] },
+  test: { environment: 'node', include: ['src/**/*.test.ts'], setupFiles: ['src/test-setup.ts'] },
 })

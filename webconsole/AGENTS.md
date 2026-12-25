@@ -27,6 +27,7 @@ AI エージェント（Claude / Codex など）が最初に読む作業ルー�
 ## 変更したら
 
 - `backend`：`python -m pytest -q backend/tests`（DB を使う既存の試験は `WEB_TEST_PG_ADMIN_URL` 必須。未設定の skip を PASS と報告しない。認証の試験 `test_auth_*` は DB なしで動く）
+- 画面の文言は `frontend/src/locales/<言語>.ts` に置き、`tx('機能.キー')` で読む。`ja.ts` のキーが基準で、ほかの言語に抜けがあると型検査で失敗する。直書きは単体試験で失敗する。
 - `frontend`：`npm run typecheck && npm test`、画面を変えたら E2E（`npx playwright test --trace off`）。E2E はログインが要るので、CLI で作った owner の `E2E_USERNAME`／`E2E_PASSWORD` を渡す。平文 HTTP の loopback で試すときだけ Web に `WEB_COOKIE_SECURE=false`（本番・外部到達できる環境では使わない）。実バックエンド E2E の一部（flow・analysis・plans の管理API無効ケース）は `tools/synthdb.py create` の合成データと管理API未設定を前提にする（W5 Lab の seed-existing スタックでは 4 spec がデータ差で失敗する）
 - API を変えたら `frontend/src/lib/api.ts` と `docs/api.md` を同時に更新
 - PR は Draft、本文に基準 SHA・試験 HEAD・PASS/FAIL/NOT RUN を書く

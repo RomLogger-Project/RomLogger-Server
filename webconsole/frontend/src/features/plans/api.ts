@@ -1,5 +1,6 @@
 // Typed calls to the plans endpoints through the shared admin client (shared contract §4).
 // Identifiers are validated as UUIDs before they are put in a path.
+import { tx } from '@/shared/i18n'
 import { AdminError, adminGet, adminPost } from '@/shared/adminClient'
 import type {
   ApplyRequest, ApplyResponse, ApproveRequest, ApproveResponse, DecisionResponse, DraftRequest, DraftResponse, IssueRequest,
@@ -11,7 +12,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function isUuid(v: unknown): v is string { return typeof v === 'string' && UUID_RE.test(v) }
 
 function id(v: string): string {
-  if (!isUuid(v)) throw new AdminError(0, 'invalid_argument', 'ID の形式が不正です')
+  if (!isUuid(v)) throw new AdminError(0, 'invalid_argument', tx('plans.theIdIsInvalid'))
   return v.toLowerCase()
 }
 
@@ -41,20 +42,20 @@ export const plansApi = {
 export function errorText(e: unknown): string {
   if (e instanceof AdminError) {
     const base: Record<string, string> = {
-      timeout: '管理用のサーバーが応答しません。操作が反映されたかは、一覧を再読み込みして確認してください',
-      network: '管理用のサーバーに接続できません',
-      admin_unavailable: '管理用のサーバーに接続できません',
-      not_found: '見つかりません',
-      conflict: '現在の状態ではこの操作はできません',
-      invalid_argument: '入力内容が受け付けられませんでした',
-      limit_exceeded: '上限を超えています',
-      forbidden: 'この操作の権限がありません',
-      unauthorized: 'もう一度ログインしてください',
-      csrf_rejected: 'ページを再読み込みしてから、もう一度お試しください',
-      unavailable: 'サーバーのデータベースに接続できません',
+      timeout: tx('plans.theManagementServerIsNot'),
+      network: tx('common.cannotConnectToTheManagement'),
+      admin_unavailable: tx('common.cannotConnectToTheManagement'),
+      not_found: tx('plans.notFound'),
+      conflict: tx('plans.thisCannotBeDoneIn'),
+      invalid_argument: tx('plans.theInputWasNotAccepted'),
+      limit_exceeded: tx('plans.overTheLimit'),
+      forbidden: tx('plans.youDoNotHavePermission'),
+      unauthorized: tx('common.pleaseLogInAgain'),
+      csrf_rejected: tx('plans.reloadThePageAndTry'),
+      unavailable: tx('plans.theServerCannotConnectTo'),
     }
-    const head = base[e.code] ?? `エラー（HTTP ${e.status || '—'}）`
-    return e.message && e.message !== head ? `${head}：${e.message}` : head
+    const head = base[e.code] ?? tx('common.errorHttp', { status: e.status || '—' })
+    return e.message && e.message !== head ? tx('common.joinTitleDescription', { title: head, description: e.message }) : head
   }
   return (e as Error)?.message ?? String(e)
 }
