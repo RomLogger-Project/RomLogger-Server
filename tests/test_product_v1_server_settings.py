@@ -136,3 +136,31 @@ def test_roles_given_on_the_server_are_kept(admin):
                    json={"subject": subject, "roles": ["reader"], "vehicle_ids": []})
     assert r.status_code == 200
     assert rows(subject)["roles"] == ["approver", "reader"] and rows(subject)["disabled"] is False
+
+
+def test_owner_permits_a_device_for_remote_changes(admin, monkeypatch):
+    with store.connect() as db:
+        vid, did = uuid4(), uuid4()
+        db.execute("INSERT INTO v1_vehicles(vehicle_id, display_name) VALUES (%s,'x')", (vid,))
+        db.execute("INSERT INTO v1_devices(device_id, vehicle_id, token_sha256) VALUES (%s,%s,%s)",
+                   (did, vid, uuid4().hex * 2))
+
+    def put(device, allowed):
+        return admin.post(f"/admin/v1/devices/{device}/remote-changes", headers=signed(), json={"allowed": allowed})
+
+    def mode():
+        with store.connect() as db:
+            return db.execute("SELECT plan_delivery_mode FROM v1_devices WHERE device_id=%s", (did,)).fetchone()
+
+    assert put(did, True).status_code == 200 and mode()["plan_delivery_mode"] == "simulated"
+    assert put(did, False).status_code == 200 and mode()["plan_delivery_mode"] is None
+    assert put(uuid4(), True).status_code == 404
+    assert put(did, "yes").status_code == 422
+
+
+def test_ai_settings_are_fixed_when_mcp_is_configured_by_environment(admin, monkeypatch):
+    monkeypatch.setenv("MCP_BASE_URL", "https://mcp.example.test")
+    r = admin.get("/admin/v1/settings", headers=signed())
+    assert {"ai_enabled", "ai_clients"} <= set(r.json()["locked"])
+    r = admin.post("/admin/v1/settings", headers=signed(), json={"ai_enabled": True})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "setting_locked"

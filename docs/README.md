@@ -10,7 +10,8 @@
 
 | 文書 | 用途 |
 | --- | --- |
-| [本番運用の最小準備](ops/production_readiness.md) | **本番の正本**。`compose.production.yaml` の起動、環境変数の許可リスト、DB ロール分離、公開前チェックリスト、暗号化バックアップと復元、ログ、監視 |
+| [1台で動かす手順](ops/standalone.md) | **はじめて動かすときの正本**。`compose.yaml` の起動、画面での初期設定、HTTPS と1ドメイン、更新、バックアップと復元 |
+| [本番運用の最小準備](ops/production_readiness.md) | **従来の構成の正本**。`compose.production.yaml` の起動、環境変数の許可リスト、DB ロール分離、公開前チェックリスト、暗号化バックアップと復元、ログ、監視 |
 | [入口（nginx と Cloudflare Tunnel）](../deploy/ingress/README.md) | ホスト・パス限定の入口、`/register` のレート制限、path-only ログ、実経路ゲートの判定 |
 | [計測計画の常設配送](ops/plan_delivery.md) | 本番の日常運用：有効化、端末許可、承認・発行、停止、取消しの境界（#151） |
 | [Server runbook](ops/server_runbook.md) | ローカル・使い捨て環境での起動・停止、migration、障害の切り分け、計測計画の承認と模擬配送 |

@@ -442,6 +442,7 @@ const ja = {
     containsParametersThatCannotBe: '保存できない項目が含まれています',
   },
   auth: {
+    setup: '初期設定',
     createTheFirstUser: '最初の利用者（オーナー）を作成します。確認コードは、サーバーで次のコマンドを実行すると表示されます。',
     setupCode: '確認コード',
     passwordAgain: 'パスワード（確認）',

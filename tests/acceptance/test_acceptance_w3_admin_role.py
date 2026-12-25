@@ -168,10 +168,9 @@ def test_admin_role_runs_plan_approval_path(roles3, monkeypatch):
     with TestClient(agent_app) as client:
         agent = SyntheticAgent(client, a["device_id"], a["vehicle_id"], a["token"])
         assert run_scenario(agent, batches=1, per_batch=2)["ok"]
-    # Mock-device flag stays an owner CLI operation (no admin UPDATE on plan_delivery_mode).
-    monkeypatch.setenv("DATABASE_URL", roles3["owner"])
     owner = Principal(subject="web:acceptance", roles=frozenset({"reader", "planner", "approver", "admin"}),
                       vehicle_ids=frozenset({UUID(a["vehicle_id"])}))
+    monkeypatch.setenv("DATABASE_URL", roles3["admin_url"])  # the owner permits a device in the Web Console
     approval.set_device_delivery_mode(owner, a["device_id"], True)
     # S12 #94: request, supersede, list and cancel a display as the admin role.
     from product_v1 import display
@@ -201,8 +200,10 @@ def test_admin_role_runs_plan_approval_path(roles3, monkeypatch):
                                  expires_in_seconds=3600)
     assert approval.reject_plan(owner, other["plan_revision_id"])["state"] == "rejected"
     assert ms.get_plan_status(owner, a["vehicle_id"], pid)["state"] == "revoked"
+    approval.set_device_delivery_mode(owner, a["device_id"], False)
+    monkeypatch.setenv("DATABASE_URL", roles3["app_url"])  # the public API can never permit a device
     with pytest.raises(errors.InsufficientPrivilege):
-        approval.set_device_delivery_mode(owner, a["device_id"], False)
+        approval.set_device_delivery_mode(owner, a["device_id"], True)
 
 
 def test_logger_definition_with_restricted_roles(roles3, monkeypatch):
@@ -242,9 +243,12 @@ def test_admin_role_forbidden_operations(roles3):
                  "DELETE FROM v1_admin_audit",
                  "TRUNCATE v1_admin_audit",
                  "SELECT * FROM samples",
-                 "SELECT * FROM v1_mcp_subjects",
                  "SELECT * FROM v1_mcp_grant_audit",
-                 "INSERT INTO v1_mcp_role_grants SELECT * FROM v1_mcp_role_grants LIMIT 0",
+                 "DELETE FROM v1_mcp_grant_audit",
+                 "DELETE FROM v1_mcp_subjects",
+                 "UPDATE v1_mcp_subjects SET subject=subject",
+                 "UPDATE v1_mcp_role_grants SET role=role",
+                 "DELETE FROM v1_server_settings",
                  "SELECT * FROM v1_reconciliations",
                  "SELECT * FROM v1_ingest_clock",
                  "CREATE TABLE v1_evil (id int)",
@@ -257,7 +261,6 @@ def test_admin_role_forbidden_operations(roles3):
                  "UPDATE v1_vehicles SET vehicle_id=vehicle_id",
                  "UPDATE v1_devices SET token_sha256=token_sha256",
                  "UPDATE v1_devices SET vehicle_id=vehicle_id",
-                 "UPDATE v1_devices SET plan_delivery_mode='simulated'",
                  "INSERT INTO v1_devices SELECT * FROM v1_devices LIMIT 0",
                  "UPDATE v1_enrollment_codes SET consumed_at=now()",
                  "UPDATE v1_enrollment_codes SET vehicle_id=vehicle_id",

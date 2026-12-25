@@ -34,7 +34,10 @@ function wipe() {
 }
 
 watch(open, (o) => {
-  if (o) serverApi.settings().then((s) => { serverUrl.value = s.values.public_url }, () => { serverUrl.value = '' })
+  if (o) serverApi.settings().then((s) => {
+    // Fixed by the environment = the address of the AI connection only, not of the device API.
+    serverUrl.value = s.locked.includes('public_url') ? '' : s.values.public_url
+  }, () => { serverUrl.value = '' })
   if (o) { ttl.value = TTL_DEFAULT; error.value = null; expired.value = false; busy.value = false }
   wipe()
 })

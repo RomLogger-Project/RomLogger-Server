@@ -1,4 +1,4 @@
-"""Settings the owner edits in the browser: SSO provider and display time zone (contract §5.1).
+"""Settings the owner edits in the browser: SSO provider and display time zone (web_auth_v1.md §5).
 
 They live in the auth store. A value set in the environment wins and is shown as fixed. The
 OIDC client secret is encrypted with a key kept in a separate file next to the store, so a

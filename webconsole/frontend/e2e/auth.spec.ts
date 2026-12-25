@@ -155,7 +155,7 @@ test('オーナー：アクセス設定、モード切替の確認、sso_only �
   await expect(page.locator('[data-test="access-current-mode"]')).toHaveAttribute('data-mode', 'local')
   await expect(page.locator('[data-test="access-oidc-secret"]')).toHaveText('設定済み')
   await expect(page.locator('[data-test="access-page"]')).toContainText('WEB_OIDC_')
-  await expect(page.locator('[data-test="access-page"]')).toContainText('MCP 用とは別に')
+  await expect(page.locator('[data-test="oidc-edit"]')).toHaveCount(0)
   await expect(page.locator('[data-test="access-recovery"]')).toContainText('set-mode local')
   await expect(page.locator('[data-test="mode-sso_only"] input')).toBeDisabled()
   await expect(page.locator('[data-test="mode-reason-sso_only"]')).toContainText('SSO で一度ログインすると')

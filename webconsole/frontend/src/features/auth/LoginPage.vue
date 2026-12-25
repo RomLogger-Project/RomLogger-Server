@@ -86,7 +86,7 @@ async function sso() {
       <v-card class="login-card w-100" max-width="420" data-test="login-card">
         <v-card-title class="pt-5 plain-title">
           <BrandMark :size="44" class="mb-3" />
-          <div class="text-body-2 text-medium-emphasis">{{ tx('auth.logIn') }}</div>
+          <div class="text-body-2 text-medium-emphasis">{{ view?.setup ? tx('auth.setup') : tx('auth.logIn') }}</div>
         </v-card-title>
         <v-card-text>
           <v-alert v-if="expired && !auth.session" type="warning" variant="tonal" density="compact" class="mb-3" data-test="login-expired">

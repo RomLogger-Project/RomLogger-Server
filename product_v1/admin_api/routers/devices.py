@@ -10,6 +10,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
+from pydantic import StrictBool
 
 from ... import credentials, vehicles
 from ...measurement import approval
@@ -27,7 +28,7 @@ class RevokeBody(Body):
 
 
 class RemoteChangesBody(Body):
-    allowed: bool
+    allowed: StrictBool
 
 
 @router.get("/devices")

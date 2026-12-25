@@ -444,6 +444,7 @@ const en: Messages = {
     containsParametersThatCannotBe: 'Contains parameters that cannot be saved',
   },
   auth: {
+    setup: 'Setup',
     createTheFirstUser: 'Create the first user (owner). Run this command on the server to see the setup code.',
     setupCode: 'Setup code',
     passwordAgain: 'Password (again)',

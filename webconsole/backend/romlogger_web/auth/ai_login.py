@@ -1,4 +1,4 @@
-"""Login for AI applications with the accounts of this Web Console (contract §7).
+"""Login for AI applications with the accounts of this Web Console (web_auth_v1.md §8).
 
 The product MCP server is the OAuth server that ChatGPT and Claude see. When it needs to know
 who the user is, it sends the browser to ``GET /oauth/authorize`` here; an existing or new Web

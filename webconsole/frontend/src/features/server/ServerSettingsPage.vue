@@ -56,7 +56,7 @@ const saveZone = () => run('tz', async () => {
           <v-card class="h-100">
             <v-card-title class="text-subtitle-1">{{ tx('server_settings.publicUrl') }}</v-card-title>
             <v-card-text>
-              <p class="text-body-2 mb-3">{{ tx('server_settings.publicUrlText') }}</p>
+              <p v-if="!locked('public_url')" class="text-body-2 mb-3">{{ tx('server_settings.publicUrlText') }}</p>
               <v-form @submit.prevent="save('public_url', url.trim())">
                 <v-text-field v-model="url" :label="tx('server_settings.publicUrl')" placeholder="https://romlogger.example.com" type="url" inputmode="url" variant="outlined"
                               density="comfortable" :disabled="locked('public_url')" :hint="locked('public_url') ? tx('server_settings.fixed') : ''" persistent-hint data-test="public-url" />
