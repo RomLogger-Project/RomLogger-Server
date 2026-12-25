@@ -15,7 +15,10 @@ from .db import Database, DataError
 REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
     "v1_alembic_version": ("version_num",),
     "v1_vehicles": ("vehicle_id", "display_name", "created_at", "removed_at"),
-    "v1_devices": ("device_id", "vehicle_id", "revoked_at", "created_at", "display_name"),
+    "v1_vehicle_access": ("user_id", "vehicle_id", "role", "show_position", "allow_ai",
+                          "expires_at", "created_at"),
+    "v1_devices": ("device_id", "vehicle_id", "revoked_at", "created_at", "display_name",
+                   "registered_by"),
     "v1_device_status": ("device_id", "vehicle_id", "reported_at", "received_at", "state"),
     "v1_profile_revisions": ("profile_revision_id", "device_id", "vehicle_id", "payload",
                              "created_at"),

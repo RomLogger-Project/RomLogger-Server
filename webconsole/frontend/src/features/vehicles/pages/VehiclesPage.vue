@@ -7,6 +7,7 @@ import { adminErrorMessage } from '../rules'
 import { useAdminMe } from '../useAdminMe'
 import { fmtAge, fmtDateTime } from '@/shared/time'
 import { loadVehicles, store } from '@/shared/store'
+import { isOwner } from '@/shared/auth'
 import { icons } from '@/shared/icons'
 import StateBlock from '@/shared/components/StateBlock.vue'
 import AdminGate from '../components/AdminGate.vue'
@@ -40,13 +41,14 @@ const restoring = ref<string | null>(null)
 
 async function load() {
   loading.value = true; loadError.value = null
-  try { [vehicles.value, removed.value] = await Promise.all([vehiclesApi.listVehicles(), vehiclesApi.listRemovedVehicles()]) } catch (e) { loadError.value = adminErrorMessage(e) } finally { loading.value = false }
+  try { [vehicles.value, removed.value] = await Promise.all([vehiclesApi.listVehicles(), isOwner.value ? vehiclesApi.listRemovedVehicles() : []]) } catch (e) { loadError.value = adminErrorMessage(e) } finally { loading.value = false }
 }
 onMounted(() => { if (store.status?.admin === 'ok') { void load(); void loadMe() } })
 
 function onCreated(v: AdminVehicle) {
   notice.value = tx('vehicles.registeredYouCanNowIssue', { name: v.display_name })
   void load()
+  if (!isOwner.value) void loadVehicles() // the new vehicle's own permission
 }
 function openRename(v: AdminVehicle) { renameTarget.value = v; renameOpen.value = true }
 function onRenamed() { notice.value = tx('vehicles.theNameWasChanged'); void load(); void loadVehicles() }
@@ -110,7 +112,7 @@ async function restore(v: RemovedVehicle) {
                 <v-btn size="small" variant="tonal" :disabled="!enrollmentEnabled" :data-test="'vehicle-issue-' + v.vehicle_id" @click="openIssue(v)">{{ tx('vehicles.issueCode2') }}</v-btn>
                 <v-btn size="small" variant="text" :to="'/vehicles/' + v.vehicle_id">{{ tx('common.details') }}</v-btn>
                 <v-btn size="small" variant="text" :data-test="'vehicle-rename-' + v.vehicle_id" @click="openRename(v)">{{ tx('vehicles.changeName') }}</v-btn>
-                <v-btn size="small" variant="text" color="error" :data-test="'vehicle-remove-' + v.vehicle_id" @click="openRemove(v)">{{ tx('vehicles.remove') }}</v-btn>
+                <v-btn v-if="isOwner" size="small" variant="text" color="error" :data-test="'vehicle-remove-' + v.vehicle_id" @click="openRemove(v)">{{ tx('vehicles.remove') }}</v-btn>
               </td>
             </tr>
           </tbody>

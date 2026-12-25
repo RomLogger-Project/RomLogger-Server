@@ -11,9 +11,9 @@ import os
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-# Alembic heads whose read contract was verified. 0018 added v1_vehicles.removed_at, which this
-# version reads, so older databases are not listed.
-KNOWN_SCHEMA_VERSIONS = ("0018_vehicle_device_admin",)
+# Alembic heads of the Server whose read contract was verified. Older schemas do not have the
+# columns of 0019 (vehicle access), so they cannot be listed here.
+KNOWN_SCHEMA_VERSIONS = ("0019_vehicle_access",)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:

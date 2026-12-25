@@ -10,8 +10,7 @@ Usage
       --db rlweb_dev --web-password-env WEB_DB_PASSWORD [--bulk-hours 0]
   python tools/synthdb.py drop   --admin-url ... --db rlweb_dev
 
-``create`` = CREATE DATABASE, load contract/server_schema.sql (Server
-main d20e085 + 0009_admin_audit, edited for 0018), apply contract/romlogger_web_role.sql, set the web role's
+``create`` = CREATE DATABASE, load contract/server_schema.sql, apply contract/romlogger_web_role.sql, set the web role's
 password from the named environment variable, then insert the synthetic scenario.
 """
 from __future__ import annotations

@@ -5,7 +5,7 @@ from datetime import date, timedelta  # noqa: F401
 from typing import Annotated  # noqa: F401
 from uuid import UUID  # noqa: F401
 
-from fastapi import Query  # noqa: F401
+from fastapi import Query, Request  # noqa: F401
 
 from .. import queries as q  # noqa: F401
 from ..db import DataError  # noqa: F401
@@ -18,18 +18,18 @@ def register(app, c: Ctx) -> None:
     vehicle_scope, tz_of = c.vehicle_scope, c.tz_of
 
     @app.get("/api/vehicles/{vid}/trips")
-    def trips(vid: UUID, date_: Annotated[str | None, Query(alias="date")] = None,
+    def trips(request: Request, vid: UUID, date_: Annotated[str | None, Query(alias="date")] = None,
               run_id: UUID | None = None, data: DataQ = "real", tz: str | None = None):
         checker.require()
         z = tz_of(tz)
         with database.read() as conn:
-            vehicle_scope(conn, vid)
+            access = vehicle_scope(conn, vid, request)
             if run_id is not None:
                 if q.run_vehicle(conn, run_id) != vid:
                     raise DataError(404, "not_found", "記録が見つかりません")
                 span = q.run_span(conn, vid, run_id)
                 if span is None:
-                    return {"date": None, "tz": z, "data": data, "trips": []}
+                    return {"date": None, "tz": z, "data": data, "trips": [], "show_position": access.position}
                 lo, hi = span[0], span[1] + timedelta(microseconds=1)
                 if hi - lo > timedelta(hours=48):
                     raise bad("記録が長すぎるため、日付を指定してください", "range_too_large")
@@ -49,9 +49,11 @@ def register(app, c: Ctx) -> None:
         for r in day_runs:
             if run_id is not None and r["run_id"] != str(run_id):
                 continue
-            out.append({**r, "track": q.build_track(by_run.get(r["run_id"], []), s)
-                        if by_run.get(r["run_id"]) else None})
-        return {"date": date_, "tz": z, "data": data, "trips": out,
+            track = q.build_track(by_run[r["run_id"]], s) if by_run.get(r["run_id"]) else None
+            if track and not access.position:         # distance and speed only
+                track.update(segments=[], start=None, end=None)
+            out.append({**r, "track": track})
+        return {"date": date_, "tz": z, "data": data, "trips": out, "show_position": access.position,
                 "rules": {"break_seconds": s.gnss_break_seconds,
                           "max_accuracy_m": s.gnss_max_accuracy_m,
                           "max_speed_mps": s.gnss_max_speed_mps,

@@ -13,11 +13,11 @@ from pydantic import Field
 
 from ... import enrollment
 from ...principal import Principal
-from ..auth import require_owner
+from ..auth import AdminPrincipal, require_manager
 from ..errors import AdminHTTPError, bad_request, enrollment_unavailable, not_found
 from .common import Body, audited, deny, visible_vehicle
 
-router = APIRouter(prefix="/admin/v1", dependencies=[Depends(require_owner)])
+router = APIRouter(prefix="/admin/v1", dependencies=[Depends(require_manager)])
 
 
 class IssueBody(Body):
@@ -32,14 +32,14 @@ class EmptyBody(Body):
 
 
 @router.post("/enrollment-codes", status_code=201)
-def issue_code(body: IssueBody, p: Principal = Depends(require_owner)):
+def issue_code(body: IssueBody, p: AdminPrincipal = Depends(require_manager)):
     vid = body.vehicle_id
     try:
         visible_vehicle(p, vid)
         if not enrollment.enabled():
             raise enrollment_unavailable()
         try:
-            issued = enrollment.issue_code(vid, body.ttl_seconds)
+            issued = enrollment.issue_code(vid, body.ttl_seconds, issued_by=p.user_id)
         except enrollment.AdminError:
             # Unknown vehicle (raced) or allocation failure; message never carries values.
             raise bad_request("ペアリングコードを発行できませんでした", code="invalid_request") from None
@@ -51,7 +51,7 @@ def issue_code(body: IssueBody, p: Principal = Depends(require_owner)):
 
 @router.get("/vehicles/{vehicle_id}/enrollment-codes")
 def code_status(vehicle_id: UUID, limit: int = Query(default=10, ge=1, le=100),
-                p: Principal = Depends(require_owner)):
+                p: Principal = Depends(require_manager)):
     visible_vehicle(p, vehicle_id)
     try:
         return enrollment.vehicle_status(vehicle_id, limit)
@@ -60,7 +60,7 @@ def code_status(vehicle_id: UUID, limit: int = Query(default=10, ge=1, le=100),
 
 
 @router.post("/vehicles/{vehicle_id}/enrollment-codes/revoke")
-def revoke_codes(vehicle_id: UUID, _body: EmptyBody, p: Principal = Depends(require_owner)):
+def revoke_codes(vehicle_id: UUID, _body: EmptyBody, p: Principal = Depends(require_manager)):
     try:
         visible_vehicle(p, vehicle_id)
     except AdminHTTPError as exc:

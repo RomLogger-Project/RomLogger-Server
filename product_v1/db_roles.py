@@ -98,6 +98,7 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "v1_measurement_plans":     (R,   RI,  RI),
     "v1_plan_revisions":        (R,   RI,  RI),
     "v1_plan_decisions":        (R,   RI,  RI),
+    "v1_vehicle_access":        ((),  R,   RID),  # 0019: who may use which vehicle; admin edits
     "v1_mcp_subjects":          ((),  R,   RI),   # admin: AI access screen (ai_access.py)
     "v1_mcp_role_grants":       ((),  R,   RID),
     "v1_mcp_vehicle_grants":    ((),  R,   RID),
@@ -123,7 +124,7 @@ COLUMN_SELECT: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "admin": {
         "v1_devices": ("device_id", "vehicle_id", "revoked_at", "created_at",
-                       "plan_delivery_mode", "display_name"),                       # not token_sha256
+                       "plan_delivery_mode", "display_name", "registered_by"),                       # not token_sha256
         "v1_enrollment_codes": ("enrollment_id", "vehicle_id", "created_at", "expires_at",
                                 "consumed_at", "device_id", "revoked_at"),  # not code_hmac
         "v1_logger_definitions": ("definition_id", "vehicle_id", "sha256", "size_bytes",
@@ -164,6 +165,7 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
         "v1_command_requests": ("status", "updated_at"),
         "v1_display_requests": ("status", "status_reason", "updated_at"),   # S12 supersede/cancel
         "v1_logger_definitions": ("ended_at", "content"),   # 0012: end + erase (trigger-enforced)
+        "v1_vehicle_access": ("role", "show_position", "allow_ai", "expires_at", "updated_at"),
         "v1_mcp_subjects": ("label", "disabled_at"),
         "v1_server_settings": ("value", "updated_at"),
     },

@@ -3,7 +3,7 @@
 Authentication is the app's own (docs/interfaces/web_auth_v1.md): local
 username/password sessions and optional generic OIDC SSO in ``auth/``. The guard
 middleware (auth/guard.py) requires a session for every ``/api/*`` route outside
-the small allowlist, owner role for management, and Origin/CSRF on every POST.
+the small allowlist, owner role for the access settings, and Origin/CSRF on every POST.
 Cloudflare Access JWT re-verification (access.py) stays an optional outer check.
 Every data endpoint first checks the DB read contract (contract.py) and fails
 closed with 503 when it is not met.
@@ -32,10 +32,10 @@ from .contract import ContractChecker
 from .db import Database, DataError
 from .http import Ctx, csv_safe, local_day_bounds  # noqa: F401  (re-exported for tests)
 from .queries import analysis as q_analysis, pairing as q_pairing
-from .routes import analysis, catalog, export, logs, trips
+from .routes import access, analysis, catalog, export, logs, trips
 
 # Read feature routes, registered in this order.
-ROUTES = (catalog, logs, analysis, trips, export)
+ROUTES = (catalog, logs, analysis, trips, export, access)
 
 SECURITY_HEADERS = {
     "Cache-Control": "no-store",
@@ -145,7 +145,8 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     # ------------------------------------------------------------- management (W3/W4)
     @app.api_route("/api/admin/{path:path}", methods=["GET", "POST"], include_in_schema=False)
     async def admin_forward(path: str, request: Request):
-        # The guard already required role owner, same-origin Origin and the session CSRF token.
+        # The guard already required a session, same-origin Origin and the session CSRF token.
+        # Which vehicles the user may manage is decided by the management API.
         body = await request.body() if request.method == "POST" else b""
         return await run_in_threadpool(admin.forward, request, path, body, request.state.principal)
 

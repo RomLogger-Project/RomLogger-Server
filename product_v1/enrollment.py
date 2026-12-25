@@ -237,7 +237,7 @@ def exchange(code: str, source: str) -> dict:
     device_id = uuid4()
     with store.connect() as db:
         row = db.execute("""
-            SELECT c.enrollment_id, c.vehicle_id, v.display_name
+            SELECT c.enrollment_id, c.vehicle_id, c.issued_by, v.display_name
             FROM v1_enrollment_codes c JOIN v1_vehicles v USING (vehicle_id)
             WHERE c.code_hmac=%s AND c.consumed_at IS NULL AND c.revoked_at IS NULL
               AND c.expires_at > now() AND v.removed_at IS NULL
@@ -245,8 +245,8 @@ def exchange(code: str, source: str) -> dict:
         """, (code_hmac(key, code),)).fetchone()
         if not row:
             raise rejected()
-        db.execute("""INSERT INTO v1_devices(device_id,vehicle_id,token_sha256)
-                      VALUES (%s,%s,%s)""", (device_id, row["vehicle_id"], fingerprint))
+        db.execute("""INSERT INTO v1_devices(device_id,vehicle_id,token_sha256,registered_by)
+                      VALUES (%s,%s,%s,%s)""", (device_id, row["vehicle_id"], fingerprint, row["issued_by"]))
         done = db.execute("""
             UPDATE v1_enrollment_codes SET consumed_at=now(), device_id=%s
             WHERE enrollment_id=%s AND consumed_at IS NULL AND revoked_at IS NULL
@@ -269,7 +269,8 @@ class AdminError(ValueError):
     pass
 
 
-def issue_code(vehicle_id: UUID, ttl_seconds: int = DEFAULT_TTL_SECONDS) -> dict:
+def issue_code(vehicle_id: UUID, ttl_seconds: int = DEFAULT_TTL_SECONDS,
+               issued_by: str | None = None) -> dict:
     key = secret_key()
     if key is None:
         raise AdminError(f"{SECRET_ENV} is not set (>= {MIN_SECRET_BYTES} bytes); "
@@ -293,10 +294,10 @@ def issue_code(vehicle_id: UUID, ttl_seconds: int = DEFAULT_TTL_SECONDS) -> dict
                               WHERE vehicle_id=%s AND consumed_at IS NULL
                                 AND revoked_at IS NULL""", (vehicle_id,))
                 row = db.execute("""
-                    INSERT INTO v1_enrollment_codes(enrollment_id,vehicle_id,code_hmac,expires_at)
-                    VALUES (%s,%s,%s, now() + make_interval(secs => %s))
+                    INSERT INTO v1_enrollment_codes(enrollment_id,vehicle_id,code_hmac,expires_at,issued_by)
+                    VALUES (%s,%s,%s, now() + make_interval(secs => %s), %s)
                     RETURNING expires_at
-                """, (enrollment_id, vehicle_id, code_hmac(key, code), ttl_seconds)).fetchone()
+                """, (enrollment_id, vehicle_id, code_hmac(key, code), ttl_seconds, issued_by)).fetchone()
         except psycopg.errors.UniqueViolation:
             continue  # same code value issued before; draw again
         return {

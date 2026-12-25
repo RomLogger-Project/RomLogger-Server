@@ -442,7 +442,7 @@ def test_link_conflicts_and_unlink(idp):
         assert r.headers["location"] == "/login?error=sso_failed"
         assert sso(v, "sub-viewer").headers["location"] == "/"
         assert v.get("/api/auth/session").json()["user"]["role"] == "viewer"   # SSO never promotes
-        assert v.get("/api/admin/vehicles").status_code == 403
+        assert v.get("/api/auth/settings").status_code == 403
         r = a.post("/api/auth/settings/unlink", json={"user_id": vid}, headers={"X-RomLogger-CSRF": sa["csrf_token"]})
         assert r.status_code == 200
         assert [u for u in r.json()["users"] if u["id"] == vid][0]["sso_linked"] is False

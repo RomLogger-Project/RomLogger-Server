@@ -24,13 +24,13 @@ from fastapi.responses import JSONResponse
 from ...measurement import approval, direct, review, service
 from ...measurement.errors import PlanError
 from ...principal import Principal
-from ..auth import require_owner
+from ..auth import require_manager
 
 from .. import audit as _audit_mod
 from ..audit import TARGET_RE as _TARGET_RE
 
 log = logging.getLogger(__name__)
-router = APIRouter(prefix="/admin/v1", dependencies=[Depends(require_owner)])
+router = APIRouter(prefix="/admin/v1", dependencies=[Depends(require_manager)])
 
 STATUS = {"not_found": 404, "forbidden": 403, "invalid_argument": 422, "limit_exceeded": 422,
           "invalid_cursor": 422, "conflict": 409, "unsupported": 501, "timeout": 504,
@@ -115,27 +115,27 @@ async def _read(fn, *args, **kwargs):
 
 @router.get("/vehicles/{vehicle_id}/plannable-parameters")
 async def plannable_parameters(vehicle_id: str, sensor_kind: str | None = None,
-                               p: Principal = Depends(require_owner)):
+                               p: Principal = Depends(require_manager)):
     return await _read(service.list_plannable_parameters, p, vehicle_id, sensor_kind)
 
 
 @router.get("/plans")
 async def list_plans(vehicle_id: str | None = None, state: str | None = None,
-                     limit: str = "50", p: Principal = Depends(require_owner)):
+                     limit: str = "50", p: Principal = Depends(require_manager)):
     if not (limit.isdecimal() and limit.isascii() and len(limit) <= 3):
         return _bad("limit must be an integer", "limit")
     return await _read(review.list_plans, p, vehicle_id, state, int(limit))
 
 
 @router.get("/plans/{plan_revision_id}")
-async def plan_detail(plan_revision_id: str, p: Principal = Depends(require_owner)):
+async def plan_detail(plan_revision_id: str, p: Principal = Depends(require_manager)):
     return await _read(review.plan_detail, p, plan_revision_id)
 
 
 # ------------------------------------------------------------------ writes (POST + JSON only)
 
 @router.post("/plans")
-async def create_draft(request: Request, p: Principal = Depends(require_owner)):
+async def create_draft(request: Request, p: Principal = Depends(require_manager)):
     b = await _body(request, {"vehicle_id", "purpose", "parameters", "base_plan_revision_id",
                               "expires_in_seconds"})
     if isinstance(b, JSONResponse):
@@ -157,7 +157,7 @@ async def create_draft(request: Request, p: Principal = Depends(require_owner)):
 
 
 @router.post("/plans/apply")
-async def apply_change(request: Request, p: Principal = Depends(require_owner)):
+async def apply_change(request: Request, p: Principal = Depends(require_manager)):
     """M3.1 #154: validate and queue in one step. A refusal is a 200 with accepted=false."""
     b = await _body(request, {"vehicle_id", "purpose", "parameters", "device_id",
                               "expires_in_seconds"})
@@ -178,7 +178,7 @@ async def apply_change(request: Request, p: Principal = Depends(require_owner)):
 
 
 @router.post("/plans/{plan_revision_id}/approve")
-async def approve(plan_revision_id: str, request: Request, p: Principal = Depends(require_owner)):
+async def approve(plan_revision_id: str, request: Request, p: Principal = Depends(require_manager)):
     b = await _body(request, {"confirm_hash", "approval_seconds", "accept_unverified", "reason"})
     if isinstance(b, JSONResponse):
         return b
@@ -192,7 +192,7 @@ async def approve(plan_revision_id: str, request: Request, p: Principal = Depend
 
 
 @router.post("/plans/{plan_revision_id}/reject")
-async def reject(plan_revision_id: str, request: Request, p: Principal = Depends(require_owner)):
+async def reject(plan_revision_id: str, request: Request, p: Principal = Depends(require_manager)):
     b = await _body(request, {"reason"})
     if isinstance(b, JSONResponse):
         return b
@@ -201,7 +201,7 @@ async def reject(plan_revision_id: str, request: Request, p: Principal = Depends
 
 
 @router.post("/plans/{plan_revision_id}/revoke")
-async def revoke(plan_revision_id: str, request: Request, p: Principal = Depends(require_owner)):
+async def revoke(plan_revision_id: str, request: Request, p: Principal = Depends(require_manager)):
     b = await _body(request, {"reason"})
     if isinstance(b, JSONResponse):
         return b
@@ -210,7 +210,7 @@ async def revoke(plan_revision_id: str, request: Request, p: Principal = Depends
 
 
 @router.post("/plans/{plan_revision_id}/issue")
-async def issue(plan_revision_id: str, request: Request, p: Principal = Depends(require_owner)):
+async def issue(plan_revision_id: str, request: Request, p: Principal = Depends(require_manager)):
     b = await _body(request, {"device_id", "expires_in_seconds", "expected_profile_revision_id"})
     if isinstance(b, JSONResponse):
         return b
