@@ -46,7 +46,11 @@ def test_resend_after_storage_outage_keeps_record_ids(two, monkeypatch):
     """503 (no ACK) → Agent resends the SAME records → exactly-once storage."""
     url, _, agent, _ = two
     agent.register_profiles()
-    from product_v1 import store
+    from product_v1 import server_settings, store
+
+    # Every answer may also refresh this hint (kept for 10 s). That connection would use up one of
+    # the simulated outages, so whether the test passed depended on the clock.
+    monkeypatch.setattr(server_settings, "_gzip", (float("inf"), False))
 
     real, calls = store.connect, {"n": 0}
 
