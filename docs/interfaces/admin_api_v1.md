@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 契約版 | **0.3**（2026-12-22、#164：§3.5 を追加。0.2 は W6-C：認証を §1.2 へ置換。0.1 は W3-A。W3-B が mock で使えるよう先行確定。実装で変わる場合は版を上げて差分を §9 に書く） |
-| 対象 | [Server #129](https://github.com/zawa356/RomRaiderServer/issues/129)（W3）。計測計画は別文書 `admin_api_v1_plans.md`（W4-A） |
+| 対象 | [Server #129](https://github.com/RomLogger-Project/RomLogger-Server/issues/129)（W3）。計測計画は別文書 `admin_api_v1_plans.md`（W4-A） |
 | 共通規則 | [Web Console W1〜W4 共有契約](web_w1_w4_shared_contracts.md) §3（エラー形式・監査）。**認証は 0.2 から [Web 認証 共有契約 v1](web_auth_v1.md) §6（Web 署名の内部 assertion、本書 §1.2）**。この文書はその上に W3 のエンドポイントを定める |
 | 実装 | `product_v1/admin_api/routers/{vehicles,devices,enrollment,logger_definition}.py`、監査 `product_v1/admin_api/audit.py`、migration `0009_admin_audit` |
 | 業務ルール | 既存 `product_v1.enrollment`（#101、[device_enrollment_v1](device_enrollment_v1.md)）と `product_v1.credentials` をそのまま呼ぶ。HTTP 層で有効期限・単回使用・失効の規則を再実装しない |

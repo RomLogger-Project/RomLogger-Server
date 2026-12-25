@@ -19,4 +19,4 @@ The PoC is not a final design of command authorization or delivery reliability. 
 - REQ-CONTROL-006: The client must distinguish queued/leased/completed/expired and never present queue acceptance alone as a successful vehicle action.
 
 Implementation/protocol draft: [control_protocol_poc.md](control_protocol_poc.md).
-Upstream C2/C3/C4/C14 source of truth: [RomRaider_agent interface contract](https://github.com/zawa356/RomRaider_agent/blob/main/docs/10_interfaces.md). This server-side draft has NOT been merged into the upstream Agent contract yet.
+Upstream C2/C3/C4/C14 source of truth: [RomLogger-Windows interface contract](https://github.com/RomLogger-Project/RomLogger-Windows/blob/main/docs/10_interfaces.md). This server-side draft has NOT been merged into the upstream Agent contract yet.

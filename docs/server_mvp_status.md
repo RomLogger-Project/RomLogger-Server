@@ -4,7 +4,7 @@
 | --- | --- |
 | 作成 | 2026-12-20、Sprint 6（[指示書](instructions/2026-12-20_S6_documentation_refresh.md)、#119） |
 | 基準 | main `eeae034`（#114・#115・#117 統合後）。本書の作成ブランチは `sprint/server-s6-documentation`（#120） |
-| 位置付け | Server MVP の**現況の正本**。進行管理の正本は引き続き [#74](https://github.com/zawa356/RomRaiderServer/issues/74) と各 Issue／PR。過去の台帳（[実装進捗](implementation_progress.md)、[S2〜S4 台帳](progress/server-s2-s4.md)、[S5 台帳](progress/server-s5.md)）は当時の記録として残し、書き換えない |
+| 位置付け | Server MVP の**現況の正本**。進行管理の正本は引き続き [#74](https://github.com/RomLogger-Project/RomLogger-Server/issues/74) と各 Issue／PR。過去の台帳（[実装進捗](implementation_progress.md)、[S2〜S4 台帳](progress/server-s2-s4.md)、[S5 台帳](progress/server-s5.md)）は当時の記録として残し、書き換えない |
 | 状態の語 | **PASS**：対象 SHA で実行して成功。**FAIL**：実行して失敗。**NOT RUN**：未実行。**BLOCKED**：外部要因（人の操作・承認待ち）で実行できない。**PASS（オーナー確認）**：オーナーが実環境で確認して PASS と判定。リポジトリ内の証跡文書への転記は未了。**確認待ち**：未確認で、確認予定 |
 
 ## 1. 一行まとめ
@@ -83,7 +83,7 @@ S6 最終化時点（2026-12-20）の #118 の HEAD は `b5f1255` で、未マ�
 | 実 GNSS を MCP で扱う方針 | #91 | 自動選択で生座標が返る。実位置データを付与する前に決定・実装 |
 | 未来時刻の観測の扱い | #109（P2） | 短期統計の window に未来時刻が残る。運転中の音声利用より前に対処 |
 | ペアリングの本番有効化と入口対策 | #111（P2）、#101 | runbook 追従、発行の直列化、公開前の入口対策。Android 実機結合（LAN／HTTPS） |
-| Android の wire 差分 | [Android #36](https://github.com/zawa356/RomLogger_AndroidApp/issues/36)（P2） | 恒久 409 の無限再試行、claim 停止スイッチ |
+| Android の wire 差分 | [Android #36](https://github.com/RomLogger-Project/RomLogger-Android/issues/36)（P2） | 恒久 409 の無限再試行、claim 停止スイッチ |
 | 実データ移行の判断 | — | 認証・保全の受入後にオーナーが別途承認（VPS 証跡 O-16） |
 | Live／音声での利用 | — | 未検証。運転中の画面操作を要求しない設計方針は維持 |
 
@@ -97,7 +97,7 @@ S6 最終化時点（2026-12-20）の #118 の HEAD は `b5f1255` で、未マ�
 | #95 | 帰宅後解析の補助（区間、時間ビン集計、分位点） | 実データ蓄積後 |
 | #108（P3） | `test_oauth_flow` がトークン寿命4秒に依存 | 遅い環境で CI を回すとき |
 | #6 の P2 残件 | `/health` が DB 到達を見ない、アプリ内 429・メトリクス未実装など（[受入表 §4](ops/acceptance_s4.md)） | 運用監視を強化するとき |
-| 文書と設定例の差（P2、非ブロッカー） | `.env.production.example` に `MCP_ALLOWED_REDIRECTS` の行がない（Claude を使う場合は設定が必要。[接続手順 F](ops/product_mcp_entra_chatgpt_setup.md)） | [#122](https://github.com/zawa356/RomRaiderServer/issues/122) に切り出し済み。S6 では機械可読な設定を変更しない |
+| 文書と設定例の差（P2、非ブロッカー） | `.env.production.example` に `MCP_ALLOWED_REDIRECTS` の行がない（Claude を使う場合は設定が必要。[接続手順 F](ops/product_mcp_entra_chatgpt_setup.md)） | [#122](https://github.com/RomLogger-Project/RomLogger-Server/issues/122) に切り出し済み。S6 では機械可読な設定を変更しない |
 
 ## 7. Issue の更新・Close 候補（オーナー判断用）
 

@@ -1,9 +1,9 @@
 # RomLogger ドキュメント一覧
 
-このフォルダは RomLogger 製品全体の文書の正本です。車載側の [RomRaider_agent](https://github.com/zawa356/RomRaider_agent) と [RomLogger_AndroidApp](https://github.com/zawa356/RomLogger_AndroidApp) からはリンクで参照し、別の製品設計正本は作りません。
+このフォルダは RomLogger 製品全体の文書の正本です。車載側の [RomLogger-Windows](https://github.com/RomLogger-Project/RomLogger-Windows) と [RomLogger-Android](https://github.com/RomLogger-Project/RomLogger-Android) からはリンクで参照し、別の製品設計正本は作りません。
 
 - **はじめての方**：[ルート README](../README.md) → [Server MVP 現況と引継ぎ](server_mvp_status.md)
-- **現在の状態**：[Server MVP 現況と引継ぎ](server_mvp_status.md)（PASS／FAIL／NOT RUN／BLOCKED、残課題、Issue の Close 候補）。進行管理の正本は [#74](https://github.com/zawa356/RomRaiderServer/issues/74)
+- **現在の状態**：[Server MVP 現況と引継ぎ](server_mvp_status.md)（PASS／FAIL／NOT RUN／BLOCKED、残課題、Issue の Close 候補）。進行管理の正本は [#74](https://github.com/RomLogger-Project/RomLogger-Server/issues/74)
 - 文書中の値（ホスト名、UUID、コード、トークン）はすべて例示用です
 
 ## 1. 利用・運用
@@ -90,7 +90,7 @@
 | [データ活用設計メモ](research/2026-12-20_S5D_data_utilization_design.md)、[Issue 案](research/2026-12-20_S5D_issue_drafts.md) | S5-D（#91〜#95 の元） |
 | [旧PoC README](legacy/poc_readme.md) | 2026-10 の旧PoC（Caddy、静的 Bearer `/mcp`、匿名 voice-demo、X270）。製品の手順ではない |
 | [旧PoC 要件](requirements.md)、[旧PoC 制御規約](control_protocol_poc.md) | 旧PoC の検証資料 |
-| [2026-10-14 Codex 日中引継ぎ](handoff/2026-10-14_codex_day_autonomy.md)、[2026-10-13 Codex 夜間引継ぎ](handoff/2026-10-13_codex_overnight.md)、[2026-10-13 チャット移行引継ぎ](handoff/2026-10-13_chat_handoff.md) | 2026-10 の引継ぎ（歴史）。Agent 側の報告：[日中](https://github.com/zawa356/RomRaider_agent/blob/main/docs/handoff/codex_daytime_report.md)、[夜間](https://github.com/zawa356/RomRaider_agent/blob/main/docs/handoff/codex_overnight_report.md) |
+| [2026-10-14 Codex 日中引継ぎ](handoff/2026-10-14_codex_day_autonomy.md)、[2026-10-13 Codex 夜間引継ぎ](handoff/2026-10-13_codex_overnight.md)、[2026-10-13 チャット移行引継ぎ](handoff/2026-10-13_chat_handoff.md) | 2026-10 の引継ぎ（歴史）。Agent 側の報告：[日中](https://github.com/RomLogger-Project/RomLogger-Windows/blob/main/docs/handoff/codex_daytime_report.md)、[夜間](https://github.com/RomLogger-Project/RomLogger-Windows/blob/main/docs/handoff/codex_overnight_report.md) |
 
 ## 7. 設計ベースライン v1.0 の運用規則（2026-10 から継承）
 
@@ -109,7 +109,7 @@
 
 ### 7.2 PoCと製品版の関係
 
-- [RomRaider_agent/docs/10_interfaces.md](https://github.com/zawa356/RomRaider_agent/blob/main/docs/10_interfaces.md)は**動作中のPoCの接続規約**。製品向けServer–Agent v1とは別世代で自動互換はない。
+- [RomLogger-Windows/docs/10_interfaces.md](https://github.com/RomLogger-Project/RomLogger-Windows/blob/main/docs/10_interfaces.md)は**動作中のPoCの接続規約**。製品向けServer–Agent v1とは別世代で自動互換はない。
 - [Server側PoC制御規約](control_protocol_poc.md)と[旧PoC要件](requirements.md)も現行PoCの検証資料。製品SRSには優先しない。
 - 既存RRBridge Java Agentは**再利用第一候補**。コード・API・PoCの暫定閾値を盲目的に製品へ取り込まない。
 - 製品版コードの実装開始時には**設計契約v1で動く新Server**と、旧PoCが混在しないよう版・接続先・配布物を区別する。

@@ -4,10 +4,10 @@
 - 版: 1.0.0（要件定義確定版）
 - 作成日: 2026-10-12
 - 対象: RomLogger Server／車載クライアント（RomRaider・RRBridge連携）／MCP経由のAI利用
-- 正本: `zawa356/RomRaiderServer/docs/system_requirements.md`
+- 正本: `RomLogger-Project/RomLogger-Server/docs/system_requirements.md`
 - ステータス: **承認済み・要件定義確定**（2026-10-12、ユーザー承認）。これは実装済み・実機検証済みを意味しない。
 
-> この文書は、2026-10-12までのユーザーとの要件検討で合意した**製品全体の要求**をまとめる。既存PoCの制約・実装上の便宜・過去の検討メモと食い違う場合、**今後実装する製品の要求としては本書を優先**する。ただし、実装や実機の安全機構を本書だけで解除してはならない。接続規約の現行実装上の正本は [RomRaider_agent/docs/10_interfaces.md](https://github.com/zawa356/RomRaider_agent/blob/main/docs/10_interfaces.md) とし、変更時には実装と同時に更新する。
+> この文書は、2026-10-12までのユーザーとの要件検討で合意した**製品全体の要求**をまとめる。既存PoCの制約・実装上の便宜・過去の検討メモと食い違う場合、**今後実装する製品の要求としては本書を優先**する。ただし、実装や実機の安全機構を本書だけで解除してはならない。接続規約の現行実装上の正本は [RomLogger-Windows/docs/10_interfaces.md](https://github.com/RomLogger-Project/RomLogger-Windows/blob/main/docs/10_interfaces.md) とし、変更時には実装と同時に更新する。
 
 ## 1. 目的・背景
 
@@ -308,8 +308,8 @@ RomRaider Loggerの計測項目・プロファイルの手動変更は煩雑で�
 | --- | --- | --- |
 | **本書** | `RomRaiderServer/docs/system_requirements.md` | 製品全体の要件定義の正本。サーバー・車載側双方に適用。 |
 | PoC要件 | [RomRaiderServer/docs/requirements.md](requirements.md) | 既存PoCの前提・制限。製品全体の要件と混同しない。 |
-| 現行接続規約 | [RomRaider_agent/docs/10_interfaces.md](https://github.com/zawa356/RomRaider_agent/blob/main/docs/10_interfaces.md) | 実装上のインターフェース契約の正本。接続口変更時に同時更新。 |
-| クライアント側の履歴・検証 | [RomRaider_agent/docs/00_index.md](https://github.com/zawa356/RomRaider_agent/blob/main/docs/00_index.md) | RRBridge固有の設計、実機検証、ADR、技術的負債。 |
+| 現行接続規約 | [RomLogger-Windows/docs/10_interfaces.md](https://github.com/RomLogger-Project/RomLogger-Windows/blob/main/docs/10_interfaces.md) | 実装上のインターフェース契約の正本。接続口変更時に同時更新。 |
+| クライアント側の履歴・検証 | [RomLogger-Windows/docs/00_index.md](https://github.com/RomLogger-Project/RomLogger-Windows/blob/main/docs/00_index.md) | RRBridge固有の設計、実機検証、ADR、技術的負債。 |
 
 - 本書の改訂はGitのコミット履歴で追跡し、判断変更時には関連要件・旧仕様との差分・未確定事項を更新する。
 - サーバー／クライアントに同一要件の複製正本は作らない。相手側リポジトリには本書へのリンクを設ける。

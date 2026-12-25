@@ -1,6 +1,6 @@
 # RomLogger Server — 開発エージェント向け
 
-作業前に [Server先行MVPロードマップ](docs/server_mvp_roadmap.md) と [Issue #74](https://github.com/zawa356/RomRaiderServer/issues/74)、対象Issueの受入条件を読む。既存の要件・基本設計・通信契約・試験計画は docs/README.md から参照する。Server MVP の現況・残課題は [docs/server_mvp_status.md](docs/server_mvp_status.md)（2026-12-20 以降の正本）、2026-10 までの実装履歴は docs/implementation_progress.md で確認する。
+作業前に [Server先行MVPロードマップ](docs/server_mvp_roadmap.md) と [Issue #74](https://github.com/RomLogger-Project/RomLogger-Server/issues/74)、対象Issueの受入条件を読む。既存の要件・基本設計・通信契約・試験計画は docs/README.md から参照する。Server MVP の現況・残課題は [docs/server_mvp_status.md](docs/server_mvp_status.md)（2026-12-20 以降の正本）、2026-10 までの実装履歴は docs/implementation_progress.md で確認する。
 
 - Server MVP優先。Windows Agent、Androidアプリ、実車制御の実装を自動で開始しない。
 - P0/P1の阻害問題を優先。P2/P3は別Issueへ記録し、現行PRに混ぜない。新たな基盤一般化を受入条件に追加しない。
