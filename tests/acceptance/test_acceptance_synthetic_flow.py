@@ -46,8 +46,11 @@ def test_resend_after_storage_outage_keeps_record_ids(two, monkeypatch):
     """503 (no ACK) → Agent resends the SAME records → exactly-once storage."""
     url, _, agent, _ = two
     agent.register_profiles()
-    from product_v1 import store
+    from product_v1 import server_settings, store
 
+    # Every answer reads a cached server setting. If its ten seconds end during the outage below,
+    # that read would take one of the two simulated failures away from the resend.
+    monkeypatch.setattr(server_settings, "announce_gzip", lambda: False)
     real, calls = store.connect, {"n": 0}
 
     def flaky():
