@@ -35,16 +35,16 @@
 
 ```bash
 # 起動（db → 製品migration 1回 → api-v1 の順。migration 失敗時は api-v1 は起動しない）
-docker compose -f compose.yaml -f compose.product-v1.yaml up -d --build db api-v1
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml up -d --build db api-v1
 
 # 稼働確認（生データ・秘密は返さない）
 curl -fsS http://127.0.0.1:18083/health
-docker compose -f compose.yaml -f compose.product-v1.yaml exec -T api-v1 python -m product_v1.migrate check
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml exec -T api-v1 python -m product_v1.migrate check
 
 # 停止（データは volume pgdata に残る）
-docker compose -f compose.yaml -f compose.product-v1.yaml stop api-v1
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml stop api-v1
 # 使い捨て環境の完全破棄（volume も消す。本番では実行しない）
-docker compose -p <使い捨てproject名> -f compose.yaml -f compose.product-v1.yaml down -v
+docker compose -p <使い捨てproject名> -f compose.poc.yaml -f compose.product-v1.yaml down -v
 ```
 
 `api-v1` は `127.0.0.1:18083` にのみ公開される。外部公開はTLS・認証付きのリバースプロキシを別途用意したときだけ行う（§0）。
@@ -55,10 +55,10 @@ docker compose -p <使い捨てproject名> -f compose.yaml -f compose.product-v1
 
 ```bash
 # 起動（product-v1-migrate 完了後に起動。127.0.0.1:18090 のみ公開）
-docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d --build product-mcp
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d --build product-mcp
 curl -fsS http://127.0.0.1:18090/healthz      # DB/付与表に到達できなければ 503
 # 停止（付与表はDB、OAuthクライアント/セッションは volume product_mcp_store に残る）
-docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml stop product-mcp
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml stop product-mcp
 # 利用者の即時停止（トークン期限を待たない）
 docker compose ... exec product-mcp python -m product_mcp.admin disable --subject '<subject>' --actor <自分>
 ```
@@ -72,9 +72,9 @@ docker compose ... exec product-mcp python -m product_mcp.admin disable --subjec
 1. **移行前に必ずバックアップ**（§4）を取り、復元できることを使い捨てDBで確認する。
 2. 実行:
    ```bash
-   docker compose -f compose.yaml -f compose.product-v1.yaml run --rm product-v1-migrate
-   docker compose -f compose.yaml -f compose.product-v1.yaml exec -T api-v1 python -m product_v1.migrate check
-   docker compose -f compose.yaml -f compose.product-v1.yaml up -d api-v1
+   docker compose -f compose.poc.yaml -f compose.product-v1.yaml run --rm product-v1-migrate
+   docker compose -f compose.poc.yaml -f compose.product-v1.yaml exec -T api-v1 python -m product_v1.migrate check
+   docker compose -f compose.poc.yaml -f compose.product-v1.yaml up -d api-v1
    ```
 3. 再実行は no-op（同じ head なら何も変えない）。受入試験で schema 指紋の不変を確認済み。
 4. 失敗した場合: Alembic は1 revision を1トランザクションで実行するため、失敗した revision は**丸ごと取り消され、版は直前のまま**残る。API は版不一致で起動しないので、エラー内容を確認し、§6 の切り分けへ。
@@ -86,7 +86,7 @@ docker compose ... exec product-mcp python -m product_mcp.admin disable --subjec
 論理バックアップ（`pg_dump` custom 形式）。PoC 表も含めた DB 全体を取る。
 
 ```bash
-docker compose -f compose.yaml -f compose.product-v1.yaml exec -T db \
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml exec -T db \
   pg_dump -U romlogger -d romlogger --format=custom --no-owner > romlogger_$(date -u +%Y%m%dT%H%M%SZ).dump
 ```
 
@@ -137,7 +137,7 @@ docker compose ... exec -T -e DATABASE_URL=postgresql://romlogger:<pw>@db:5432/r
 管理CLIはDBに接続できる管理者だけが実行する（`--operator` は監査用の自己申告名）。MCP・HTTPには承認・配送発行を公開しない。
 
 ```bash
-CLI="docker compose -f compose.yaml -f compose.product-v1.yaml exec -T api-v1 python -m product_v1.measurement.cli --operator <氏名>"
+CLI="docker compose -f compose.poc.yaml -f compose.product-v1.yaml exec -T api-v1 python -m product_v1.measurement.cli --operator <氏名>"
 $CLI show    --plan-revision-id <P>                       # confirm_hash（内容ハッシュ先頭12桁）を確認
 $CLI approve --plan-revision-id <P> --confirm-hash <12桁>   # 未検証項目があれば --accept-unverified を明示
 $CLI simulated-device --device-id <模擬端末ID> --on         # 模擬端末だけに付ける

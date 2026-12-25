@@ -1,6 +1,8 @@
 // Pure ECharts option builders for the distribution view (histogram, scatter).
 // Rules: bins are shared by all targets of one unit (server decides the edges), counts
 // are raw values only, scatter points are real sample pairs (never interpolated).
+import { tx } from '@/shared/i18n'
+import { CHART_FONT } from '@/shared/charts/font'
 import type { EChartsOption } from 'echarts'
 import type { HistogramGroup, PairCell, Axis, TargetInfo } from './analysisApi'
 import { TARGET_COLORS } from './targets'
@@ -8,7 +10,7 @@ import { fmtNum } from '@/shared/time'
 
 export type HistMode = 'count' | 'ratio'
 
-const colors = (dark: boolean) => ({ fg: dark ? '#c9d1d9' : '#3b4252', line: dark ? '#484f58' : '#c5cbd3', split: dark ? '#30363d' : '#e6e9ed' })
+const colors = (dark: boolean) => ({ fg: dark ? '#c9d1d9' : '#3b4252', line: dark ? '#57575f' : '#c5cbd3', split: dark ? '#323238' : '#e6e9ed' })
 
 /** Bin centres and labels for edges. */
 export function binCentres(edges: number[]): number[] {
@@ -30,12 +32,12 @@ export function buildHistogram(g: HistogramGroup, targets: TargetInfo[], mode: H
   const cats = centres.map((_, i) => `${fmtNum(g.edges[i], digits)}–${fmtNum(g.edges[i + 1], digits)}`)
   const label = (key: string) => targets.find((t) => t.key === key)?.label ?? key
   return {
-    backgroundColor: 'transparent', animation: false, textStyle: { color: c.fg },
+    backgroundColor: 'transparent', animation: false, textStyle: { color: c.fg, fontFamily: CHART_FONT },
     legend: { top: 0, textStyle: { color: c.fg, fontSize: 11 } },
     tooltip: { trigger: 'axis', confine: true, axisPointer: { type: 'shadow' }, valueFormatter: (v) => (mode === 'ratio' ? `${fmtNum(Number(v) * 100, 1)}%` : fmtNum(Number(v), 0)) },
     grid: { left: 56, right: 16, top: 36, bottom: 56 },
     xAxis: { type: 'category', data: cats, name: g.unit ?? '', nameLocation: 'middle', nameGap: 40, axisLabel: { color: c.fg, fontSize: 10, hideOverlap: true }, axisLine: { lineStyle: { color: c.line } } },
-    yAxis: { type: 'value', name: mode === 'ratio' ? '割合' : '件数', axisLabel: { color: c.fg, fontSize: 10, formatter: (v: number) => (mode === 'ratio' ? `${fmtNum(v * 100, 0)}%` : fmtNum(v, 0)) }, splitLine: { lineStyle: { color: c.split } } },
+    yAxis: { type: 'value', name: mode === 'ratio' ? tx('analysis.share') : tx('common.count'), axisLabel: { color: c.fg, fontSize: 10, formatter: (v: number) => (mode === 'ratio' ? `${fmtNum(v * 100, 0)}%` : fmtNum(v, 0)) }, splitLine: { lineStyle: { color: c.split } } },
     series: g.by_target.map((t, i) => ({
       type: 'bar' as const, name: label(t.target), data: t.counts.length ? normalise(t.counts, mode) : [],
       itemStyle: { color: TARGET_COLORS[targets.findIndex((x) => x.key === t.target) % TARGET_COLORS.length] },
@@ -51,13 +53,13 @@ export function buildScatter(x: Axis, y: Axis, cells: PairCell[], targets: Targe
   const c = colors(dark)
   const label = (key: string) => targets.find((t) => t.key === key)?.label ?? key
   return {
-    backgroundColor: 'transparent', animation: false, textStyle: { color: c.fg },
+    backgroundColor: 'transparent', animation: false, textStyle: { color: c.fg, fontFamily: CHART_FONT },
     legend: { top: 0, textStyle: { color: c.fg, fontSize: 11 } },
     tooltip: {
       trigger: 'item', confine: true,
       formatter: (p: unknown) => {
         const d = (p as { value: [number, number, number]; seriesName: string })
-        return `${esc(d.seriesName)}<br>${esc(x.name ?? x.parameter_id)}: <b>${fmtNum(d.value[0], 3)}</b> ${esc(x.unit ?? '')}<br>${esc(y.name ?? y.parameter_id)}: <b>${fmtNum(d.value[1], 3)}</b> ${esc(y.unit ?? '')}<br><span style="opacity:.7">時刻差 ${fmtNum(d.value[2], 0)} ms</span>`
+        return tx('analysis.timeDifferenceMs', { target: esc(d.seriesName), xName: esc(x.name ?? x.parameter_id), xValue: fmtNum(d.value[0], 3), xUnit: esc(x.unit ?? ''), yName: esc(y.name ?? y.parameter_id), yValue: fmtNum(d.value[1], 3), yUnit: esc(y.unit ?? ''), ms: fmtNum(d.value[2], 0) })
       },
     },
     grid: { left: 64, right: 24, top: 36, bottom: 52 },

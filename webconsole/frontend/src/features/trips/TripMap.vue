@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Leaflet map of the day's tracks. Every GNSS segment is its own polyline: segments and
 // runs are never connected. Background tiles are loaded only when `tiles` is true (opt-in).
+import { tx } from '@/shared/i18n'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -20,7 +21,7 @@ const tracks = L.layerGroup()
 function pointInfo(p: [number, number, number, number | null]): HTMLElement {
   const d = document.createElement('div')
   const t = document.createElement('div'); t.textContent = fmtDateTime(p[2], props.tz)
-  const s = document.createElement('div'); s.textContent = p[3] === null ? '速度: 未取得' : `速度: ${fmtNum(kmh(p[3]), 1)} km/h`
+  const s = document.createElement('div'); s.textContent = p[3] === null ? tx('trips.speedNone') : tx('trips.speedKmH', { kmh: fmtNum(kmh(p[3]), 1) })
   d.append(t, s)
   return d
 }
@@ -47,8 +48,8 @@ function draw() {
       L.circleMarker([p.lat, p.lon], { radius: 7, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1 })
         .bindTooltip(`${label} ${fmtDateTime(p.t, props.tz)}`).addTo(tracks)
     }
-    mark(tr.start, '#2e7d32', '開始')
-    mark(tr.end, '#d32f2f', '終了')
+    mark(tr.start, '#2e7d32', tx('common.start'))
+    mark(tr.end, '#d32f2f', tx('common.end'))
   })
   if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24], maxZoom: 17 })
 }
@@ -94,10 +95,11 @@ watch(() => props.cursor, applyCursor)
 </script>
 
 <template>
-  <div class="trip-map-wrap">
-    <div ref="el" class="trip-map" :class="{ 'trip-map--plain': !tiles }" data-test="trip-map" />
+  <div class="trip-map-wrap" :class="{ 'trip-map-wrap--plain': !tiles }">
+    <!-- No :class here: Vue would overwrite the classes Leaflet adds, and the map would no longer be clipped. -->
+    <div ref="el" class="trip-map" data-test="trip-map" />
     <div v-if="!tiles" class="trip-map-notice text-caption" data-test="trip-map-notice">
-      背景地図は無効（外部タイル未取得）— 情報・設定で有効化できます
+      {{ tx('trips.turnOnBackgroundMapAbove') }}
     </div>
   </div>
 </template>
@@ -105,7 +107,7 @@ watch(() => props.cursor, applyCursor)
 <style scoped>
 .trip-map-wrap { position: relative; }
 .trip-map { height: 420px; width: 100%; border-radius: 4px; z-index: 0; }
-.trip-map--plain { background: rgba(var(--v-theme-on-surface), 0.06); }
+.trip-map-wrap--plain .trip-map { background: rgba(var(--v-theme-on-surface), 0.06); }
 .trip-map-notice { margin-top: 4px; color: rgba(var(--v-theme-on-surface), 0.7); }
 @media (max-width: 600px) { .trip-map { height: 300px; } }
 </style>

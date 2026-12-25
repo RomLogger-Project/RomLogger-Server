@@ -4,8 +4,8 @@
 
 Runs on the server (e.g. ``docker compose exec web python -m romlogger_web.auth.cli``)
 with the same ``WEB_AUTH_DB_PATH`` / ``WEB_OIDC_*`` environment as the app. This is the
-only way to create the first owner and the explicit recovery path when SSO breaks
-(``set-mode local``). Passwords are read with a hidden prompt (twice) or from a file
+recovery path when SSO breaks (``set-mode local``) and, unless ``WEB_SETUP=browser`` is
+set, the only way to create the first owner. Passwords are read with a hidden prompt (twice) or from a file
 that is not group/world readable. Passwords, hashes and tokens are never printed.
 """
 from __future__ import annotations
@@ -88,7 +88,7 @@ def cmd_set_password(svc, a):
     h = passwords.hash_password(_read_password(a.password_file))
     with svc.store.tx() as c:
         c.execute("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", (h, svc.store.now(), row["id"]))
-        n = c.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],)).rowcount
+        n = svc.store.end_logins(c, row["id"])
         svc.limiter.clear_user(c, row["username_norm"])
         svc.store.audit("cli_set_password", "ok", row["id"], conn=c)
     print(f"password set; {n} session(s) revoked; lockout cleared")
@@ -134,7 +134,7 @@ def cmd_link_oidc(svc, a):
                           (issuer, a.subject)).fetchone()
         if other is not None and other["user_id"] != row["id"]:
             raise CliError("this identity is linked to another user")
-        revoked = replace_identity(c, issuer, row["id"], a.subject, svc.store.now(), None)
+        revoked = replace_identity(svc.store, c, issuer, row["id"], a.subject, svc.store.now(), None)
         svc.store.audit("cli_link", "ok", row["id"],
                         detail=f"relinked;oidc_sessions_revoked={revoked}" if revoked else None, conn=c)
     print("linked (not verified until the first SSO login)")
@@ -155,7 +155,7 @@ def _set_disabled(svc, a, disabled: int):
     row = _user(svc, a.username)
     with svc.store.tx() as c:
         c.execute("UPDATE users SET disabled = ?, updated_at = ? WHERE id = ?", (disabled, svc.store.now(), row["id"]))
-        n = c.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],)).rowcount if disabled else 0
+        n = svc.store.end_logins(c, row["id"]) if disabled else 0
         svc.store.audit("cli_disable_user" if disabled else "cli_enable_user", "ok", row["id"], conn=c)
     print(("disabled; %d session(s) revoked" % n) if disabled else "enabled")
 
@@ -163,11 +163,11 @@ def _set_disabled(svc, a, disabled: int):
 def cmd_revoke_sessions(svc, a):
     with svc.store.tx() as c:
         if a.all:
-            n = c.execute("DELETE FROM sessions").rowcount
+            n = svc.store.end_logins(c)
             svc.store.audit("cli_revoke_sessions", "ok", detail=f"all={n}", conn=c)
         else:
             row = _user(svc, a.username)
-            n = c.execute("DELETE FROM sessions WHERE user_id = ?", (row["id"],)).rowcount
+            n = svc.store.end_logins(c, row["id"])
             svc.store.audit("cli_revoke_sessions", "ok", row["id"], detail=f"n={n}", conn=c)
     print(f"{n} session(s) revoked")
 

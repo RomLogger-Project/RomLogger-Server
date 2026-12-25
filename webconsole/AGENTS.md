@@ -14,7 +14,7 @@ AI エージェント（Claude / Codex など）が最初に読む作業ルー�
 
 - **読み取り専用**。製品 DB に書き込まない。DB ロールは `romlogger_web`（列単位 SELECT）だけ。owner / app / mcp の資格情報を使わない。
 - 契約外の列を読む変更をするときは、`contract.py`、`contract/romlogger_web_role.sql`、`docs/db-read-contract.md` を同じコミットで更新する。fail closed の検査を弱めない。
-- 実測と合成を混ぜない。欠測を 0 や直前値で埋めない。間引きを原本として見せない。IMU を車両の G として扱わない。
+- 実測と合成を混ぜない。合成データは画面に出さない（取得は `shared/api.ts` の `REAL` だけを使う）。欠測を 0 や直前値で埋めない。間引きを原本として見せない。IMU を車両の G として扱わない。
 - 緯度経度は CSV で明示選択したときだけ出力。外部 CDN・解析サービス・逆ジオコーディングを使わない。地図タイルは同意したときだけ。
 - **アプリのログインは常に必須**（W6、契約 [web_auth_v1.md](../docs/interfaces/web_auth_v1.md)）。既定は `local`（ユーザー名・パスワードのフォームとサーバー側セッション）、汎用 OIDC SSO は任意（`hybrid`／`sso_only`）。Cloudflare Access 等は任意の外側の層で、アプリの認証の代わりにしない。
 - 認証データ（利用者・セッション・SSO 紐付け・モード）は Web 専用の SQLite auth store（volume）だけに置く。製品 DB に認証用の表・権限・migration を足さない。
@@ -27,6 +27,7 @@ AI エージェント（Claude / Codex など）が最初に読む作業ルー�
 ## 変更したら
 
 - `backend`：`python -m pytest -q backend/tests`（DB を使う既存の試験は `WEB_TEST_PG_ADMIN_URL` 必須。未設定の skip を PASS と報告しない。認証の試験 `test_auth_*` は DB なしで動く）
+- 画面の文言は `frontend/src/locales/<言語>.ts` に置き、`tx('機能.キー')` で読む。`ja.ts` のキーが基準で、ほかの言語に抜けがあると型検査で失敗する。直書きは単体試験で失敗する。
 - `frontend`：`npm run typecheck && npm test`、画面を変えたら E2E（`npx playwright test --trace off`）。E2E はログインが要るので、CLI で作った owner の `E2E_USERNAME`／`E2E_PASSWORD` を渡す。平文 HTTP の loopback で試すときだけ Web に `WEB_COOKIE_SECURE=false`（本番・外部到達できる環境では使わない）。実バックエンド E2E の一部（flow・analysis・plans の管理API無効ケース）は `tools/synthdb.py create` の合成データと管理API未設定を前提にする（W5 Lab の seed-existing スタックでは 4 spec がデータ差で失敗する）
 - API を変えたら `frontend/src/lib/api.ts` と `docs/api.md` を同時に更新
 - PR は Draft、本文に基準 SHA・試験 HEAD・PASS/FAIL/NOT RUN を書く

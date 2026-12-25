@@ -1,5 +1,5 @@
 # Product-only production Compose example (S5-B). Standalone: do NOT combine with
-# compose.yaml — the PoC services (api / mcp / proxy / voice-demo) are not defined here
+# compose.poc.yaml — the PoC services (api / mcp / proxy / voice-demo) are not defined here
 # and therefore can never start from this file.
 #
 #   cp .env.production.example .env.production   # fill every CHANGE_ME, never commit it

@@ -15,7 +15,7 @@ Server MVP のコードは完成候補で、合成データによる自動受入
 
 | 区別 | 現況 |
 | --- | --- |
-| 製品 v1 と旧PoC | 製品は `product_v1/`、`product_mcp/`、`compose.production.yaml`、`deploy/ingress/`。旧PoC は `app/`、`compose.yaml`、`compose.voice-demo.yaml`、`Caddyfile` で、[旧PoC README](legacy/poc_readme.md) に分離済み。旧PoC は削除も有効化もしていない |
+| 製品 v1 と旧PoC | 製品は `product_v1/`、`product_mcp/`、`compose.production.yaml`、`deploy/ingress/`。旧PoC は `app/`、`compose.poc.yaml`、`compose.voice-demo.yaml`、`Caddyfile` で、[旧PoC README](legacy/poc_readme.md) に分離済み。旧PoC は削除も有効化もしていない |
 | 本番、Lab、CI | 本番：オーナー選定の専用VPS（[非公開構築の証跡](handoff/prod_vps_deployment_evidence.md)、実経路は #118）。Lab：S5-A の隔離 smoke（[証跡](handoff/s5a_lab_smoke_evidence.md)）。CI：GitHub Actions の使い捨て PostgreSQL と Compose |
 | 合成と実測 | 受入はすべて合成データ。実車 ECU・Android 実機センサー・実 GNSS の受入はない。本番DBにも合成データだけを入れている（#118 で非合成観測 0 件を確認） |
 | 実装と設計目標 | 承認済みの要件（[RLG-SRS](system_requirements.md)）と設計ベースライン v1.0 は長期目標。MVP の実装範囲は §3 のとおり。where／anchor 検索、監視 DSL、安全 Supervisor、走行中切替は未実装 |

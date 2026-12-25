@@ -1,11 +1,12 @@
 // Pure logic of the Web Access settings page (unit-tested).
+import { tx } from '@/shared/i18n'
 import type { AuthMethod, AuthMode } from '@/shared/auth'
 import type { AuthSettings } from '@/shared/authApi'
 
 export const MODES: { mode: AuthMode; title: string; text: string }[] = [
-  { mode: 'local', title: 'ローカルのみ（local）', text: 'このサーバーに登録したユーザー名とパスワードでログインします。SSO の設定は不要です。既定のモードです。' },
-  { mode: 'hybrid', title: 'ローカル＋SSO（hybrid）', text: 'パスワードと SSO のどちらでもログインできます。ログイン画面に両方が表示されます。SSO の設定（サーバーの環境変数）が必要です。' },
-  { mode: 'sso_only', title: 'SSO のみ（sso_only）', text: 'SSO だけでログインします。ログイン画面にパスワード入力は表示されず、サーバー側でもパスワードでのログインを拒否します。' },
+  { mode: 'local', title: tx('common.passwordOnly'), text: tx('access.logInWithAUsername') },
+  { mode: 'hybrid', title: tx('common.passwordAndSso'), text: tx('access.eitherOneCanBeUsed') },
+  { mode: 'sso_only', title: tx('common.ssoOnly'), text: tx('access.passwordLoginWillNoLonger') },
 ]
 
 export interface ModeOption { mode: AuthMode; disabled: boolean; reason: string | null }
@@ -13,15 +14,15 @@ export interface ModeOption { mode: AuthMode; disabled: boolean; reason: string 
 /** Which modes can be selected now, and why not. The server re-checks every condition. */
 export function modeOptions(s: Pick<AuthSettings, 'mode' | 'oidc' | 'me'>): ModeOption[] {
   return MODES.map(({ mode }) => {
-    if (mode === s.mode) return { mode, disabled: true, reason: '現在のモードです。' }
+    if (mode === s.mode) return { mode, disabled: true, reason: tx('access.thisIsTheCurrentMethod') }
     if (mode === 'local') return { mode, disabled: false, reason: null }
-    if (!s.oidc.configured) return { mode, disabled: true, reason: 'SSO（OIDC）がサーバーで設定されていないため選べません。' }
+    if (!s.oidc.configured) return { mode, disabled: true, reason: tx('access.unavailableBecauseSsoIsNot') }
     if (mode === 'sso_only' && !s.me.sso_verified) {
       return {
         mode, disabled: true,
         reason: s.me.sso_linked
-          ? 'あなたのアカウントに紐付けた SSO でまだ一度もログインしていません。SSO でログインできることを確認してから選べます（締め出し防止）。'
-          : 'あなたのアカウントに SSO が紐付いていません。「このアカウントに SSO を紐付け」を行い、SSO でログインできることを確認してから選べます（締め出し防止）。',
+          ? tx('access.availableAfterYouLogIn')
+          : tx('access.linkYourAccountToSso'),
       }
     }
     return { mode, disabled: false, reason: null }
@@ -35,28 +36,38 @@ export function switchEffect(from: AuthMode, to: AuthMode, myMethod: AuthMethod)
   const lines: string[] = []
   const localAllowed = to !== 'sso_only'
   const ssoAllowed = to !== 'local'
-  if (to === 'local') lines.push('ログイン画面には ユーザー名・パスワード だけが表示されます。')
-  if (to === 'hybrid') lines.push('ログイン画面に ユーザー名・パスワード と SSO ボタンの両方が表示されます。')
-  if (to === 'sso_only') lines.push('ログイン画面にパスワード入力は表示されず、サーバーもパスワードでのログインを拒否します。SSO が紐付いていない利用者はログインできなくなります。')
-  if (!localAllowed && from !== 'sso_only') lines.push('パスワードでログインしている全員のセッションが失効し、ログアウトされます。')
-  if (!ssoAllowed && from !== 'local') lines.push('SSO でログインしている全員のセッションが失効し、ログアウトされます。')
+  if (to === 'local') lines.push(tx('access.theLoginPageShowsOnly'))
+  if (to === 'hybrid') lines.push(tx('access.theLoginPageShowsBoth'))
+  if (to === 'sso_only') lines.push(tx('access.passwordLoginWillNoLonger2'))
+  if (!localAllowed && from !== 'sso_only') lines.push(tx('access.everyoneLoggedInWithA'))
+  if (!ssoAllowed && from !== 'local') lines.push(tx('access.everyoneLoggedInWithSso'))
   const selfLogout = (myMethod === 'local' && !localAllowed) || (myMethod === 'oidc' && !ssoAllowed)
-  if (selfLogout) lines.push(`あなた自身も${myMethod === 'local' ? 'パスワード' : 'SSO'}でログインしているため、切替後にログアウトされます。${myMethod === 'local' ? 'SSO で' : 'パスワードで'}ログインし直してください。`)
+  if (selfLogout) lines.push(tx('access.youWillBeLoggedOut2', { method: myMethod === 'local' ? tx('access.withSso') : tx('access.withYourPassword') }))
   return { lines, selfLogout }
 }
 
 const SETTINGS_ERRORS: Record<string, string> = {
-  sso_not_verified: 'SSO のみにするには、あなたのアカウントに紐付けた SSO で一度ログインに成功している必要があります。SSO を紐付けてから SSO でログインし直し、再度お試しください。',
-  oidc_not_configured: 'SSO（OIDC）がサーバーで設定されていません。サーバーの環境変数 WEB_OIDC_* を設定してください。',
-  sso_unavailable: 'SSO（OIDC）が利用できません。サーバーの設定または IdP の状態を確認してください。',
-  forbidden: 'この操作はオーナーだけが行えます。',
-  csrf_rejected: '安全確認に失敗しました。ページを再読み込みしてからやり直してください。',
-  not_found: '対象の利用者が見つかりません。一覧を再読み込みしてください。',
-  network: 'サーバーに接続できません。',
+  sso_not_verified: tx('access.toAllowSsoOnlyFirst'),
+  oidc_not_configured: tx('access.ssoIsNotConfiguredSet'),
+  sso_unavailable: tx('access.ssoIsUnavailableCheckThe'),
+  forbidden: tx('access.onlyTheOwnerCanDo'),
+  csrf_rejected: tx('common.reloadThePageAndTry'),
+  not_found: tx('access.userNotFoundReloadThe'),
+  invalid_username: tx('access.invalidUsername'),
+  username_taken: tx('access.usernameTaken'),
+  weak_password: tx('common.theNewPasswordDoesNot'),
+  own_account: tx('access.ownAccount'),
+  setting_locked: tx('server_settings.fixed'),
+  https_required: tx('access.ssoNeedsHttps'),
+  invalid_issuer: tx('access.invalidIssuer'),
+  oidc_unreachable: tx('access.issuerUnreachable'),
+  oidc_issuer_mismatch: tx('access.issuerMismatch'),
+  would_lock_out: tx('access.wouldLockOut'),
+  network: tx('common.cannotConnectToTheServer'),
 }
 
 export function settingsErrorMessage(code: string, serverMessage?: string): string {
-  return SETTINGS_ERRORS[code] ?? (serverMessage ? `操作できませんでした：${serverMessage}` : '操作できませんでした。')
+  return SETTINGS_ERRORS[code] ?? (serverMessage ? tx('access.theOperationFailed', { message: serverMessage }) : tx('access.theOperationFailed2'))
 }
 
 export function fmtScopes(s: string | string[] | null | undefined): string {

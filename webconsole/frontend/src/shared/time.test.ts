@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtDuration, localDate, monthGrid, shiftMonth, fmtDateTime } from '@/shared/time'
+import { fmtDuration, localDate, monthGrid, shiftMonth, fmtDateTime, fmtRange } from '@/shared/time'
 
 describe('time helpers', () => {
   it('uses the display TZ for local dates (UTC 15:00 = next day in Tokyo)', () => {
@@ -9,6 +9,11 @@ describe('time helpers', () => {
   })
   it('formats date-time in tz', () => {
     expect(fmtDateTime('2026-12-10T00:00:00Z', 'Asia/Tokyo')).toBe('2026/12/10 09:00:00')
+  })
+  it('ranges repeat the date only across local midnight', () => {
+    expect(fmtRange('2026-12-10T00:00:00Z', '2026-12-10T00:29:59Z', 'Asia/Tokyo')).toBe('2026/12/10 09:00:00 – 09:29:59')
+    expect(fmtRange('2026-12-10T14:40:00Z', '2026-12-10T15:19:59Z', 'Asia/Tokyo')).toBe('2026/12/10 23:40:00 – 2026/12/11 00:19:59')
+    expect(fmtRange(null, '2026-12-10T00:00:00Z', 'Asia/Tokyo')).toBe('— – 2026/12/10 09:00:00')
   })
   it('month helpers', () => {
     expect(shiftMonth('2026-12', 1)).toBe('2027-01')

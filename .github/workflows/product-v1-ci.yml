@@ -94,10 +94,10 @@ jobs:
           MCP_TOKEN=ci_only_legacy_mcp
           ALLOW_TEST_COMMANDS=false
           EOF
-          docker compose -f compose.yaml -f compose.product-v1.yaml config -q
+          docker compose -f compose.poc.yaml -f compose.product-v1.yaml config -q
       - name: Start real product API container and PostgreSQL
         run: |
-          docker compose -f compose.yaml -f compose.product-v1.yaml up -d --build db api-v1
+          docker compose -f compose.poc.yaml -f compose.product-v1.yaml up -d --build db api-v1
           for i in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:18083/health >/dev/null; then
               echo "Product API smoke: PASS"
@@ -109,12 +109,12 @@ jobs:
           exit 1
       - name: Smoke test actual device provisioning
         run: |
-          docker compose -f compose.yaml -f compose.product-v1.yaml exec -T api-v1 \
+          docker compose -f compose.poc.yaml -f compose.product-v1.yaml exec -T api-v1 \
             python -m product_v1.admin --display-name 'CI synthetic vehicle' \
             | python -c 'import sys,json; d=json.load(sys.stdin); assert d["device_id"] and d["vehicle_id"] and d["device_token"]; print("Device provisioning: PASS")'
       - name: Collect product container logs on failure
         if: failure()
-        run: docker compose -f compose.yaml -f compose.product-v1.yaml logs --tail=100 db api-v1
+        run: docker compose -f compose.poc.yaml -f compose.product-v1.yaml logs --tail=100 db api-v1
       - name: Stop disposable product containers
         if: always()
-        run: docker compose -f compose.yaml -f compose.product-v1.yaml down -v
+        run: docker compose -f compose.poc.yaml -f compose.product-v1.yaml down -v

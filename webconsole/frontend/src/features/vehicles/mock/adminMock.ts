@@ -154,6 +154,12 @@ export class AdminMock {
       if (newly) { d.state = 'revoked'; d.revoked_at = this.iso() }
       return { status: 200, body: { device_id: d.device_id, vehicle_id: d.vehicle_id, state: 'revoked', newly_revoked: newly, revoked_at: d.revoked_at } }
     }
+    if ((m = path.match(/^devices\/([0-9a-f-]{36})\/remote-changes$/)) && method === 'POST') {
+      const d = this.devices.find((x) => x.device_id === m![1])
+      if (!d) return { status: 404, body: { error: { code: 'not_found', message: '端末が見つかりません' } } }
+      d.plan_delivery = (body as { allowed: boolean }).allowed ? 'simulated' : 'disabled'
+      return { status: 200, body: { device_id: d.device_id, allowed: d.plan_delivery === 'simulated' } }
+    }
     if (method === 'POST' && path === 'enrollment-codes') {
       const b = body as { vehicle_id?: string; ttl_seconds?: number }
       const v = b?.vehicle_id ? vehicle(b.vehicle_id) : undefined

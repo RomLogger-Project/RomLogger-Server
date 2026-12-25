@@ -1,6 +1,10 @@
 // Builds the ECharts option of the analysis chart from a SeriesResponse.
 // Pure (no DOM) so it can be unit-tested. Rules: nulls stay breaks, units are never
 // converted or merged, times are formatted in the display TZ (ECharts would use the browser TZ).
+import { tx } from '@/shared/i18n'
+import { CHART_FONT } from '@/shared/charts/font'
+import { eventLabel } from '@/shared/labels'
+import { store } from '@/shared/store'
 import type { EChartsOption } from 'echarts'
 import type { Marker, Series } from '@/shared/api'
 import { fmtDateTime, fmtNum, fmtTime } from '@/shared/time'
@@ -63,8 +67,8 @@ export function buildChart(inp: ChartInput): ChartBuild {
   const extent: [number, number] | null = lo < hi ? [lo, hi] : null
 
   const fg = inp.dark ? '#c9d1d9' : '#3b4252'
-  const line = inp.dark ? '#484f58' : '#c5cbd3'
-  const split = inp.dark ? '#30363d' : '#e6e9ed'
+  const line = inp.dark ? '#57575f' : '#c5cbd3'
+  const split = inp.dark ? '#323238' : '#e6e9ed'
   const span = extent ? extent[1] - extent[0] : 0
   const tick = (v: number) => (span > 36 * 3600_000 ? fmtDateTime(v, inp.tz, false).slice(5) : fmtTime(v, inp.tz))
   // Never show a sample from across a break: same limit as the server's series_break_seconds.
@@ -76,7 +80,7 @@ export function buildChart(inp: ChartInput): ChartBuild {
     data: inp.markers.map((m) => ({
       xAxis: m.t,
       lineStyle: { color: m.kind === 'gap' ? '#d1242f' : '#8b949e', type: 'dashed' as const, width: 1 },
-      label: { formatter: (m.event_type ?? m.kind) + (m.data === 'unknown' ? '（区分不明）' : ''), color: m.kind === 'gap' ? '#d1242f' : '#8b949e', fontSize: 10, position: 'insideEndBottom' as const },
+      label: { formatter: eventLabel(m.event_type, m.kind), color: m.kind === 'gap' ? '#d1242f' : '#8b949e', fontSize: 10, position: 'insideEndBottom' as const },
     })),
   }
 
@@ -89,11 +93,11 @@ export function buildChart(inp: ChartInput): ChartBuild {
 
   const option: EChartsOption = {
     backgroundColor: 'transparent', animation: false, color: SERIES_COLORS,
-    textStyle: { color: fg },
+    textStyle: { color: fg, fontFamily: CHART_FONT },
     tooltip: {
       trigger: 'axis', confine: true, transitionDuration: 0,
       axisPointer: { type: 'line', snap: false, lineStyle: { color: inp.dark ? '#8b949e' : '#57606a' } },
-      backgroundColor: inp.dark ? '#161b22' : '#ffffff', borderColor: line, textStyle: { color: fg, fontSize: 12 },
+      backgroundColor: inp.dark ? '#19191c' : '#ffffff', borderColor: line, textStyle: { color: fg, fontSize: 12 },
       // ECharts lists only the series nearest to the cursor when sample times differ,
       // so every series is looked up here by time instead.
       formatter: (params: unknown) => {
@@ -127,7 +131,7 @@ export function buildChart(inp: ChartInput): ChartBuild {
       const own = plotted.filter((s) => (s.unit ?? '') === u)
       const c = own.length === 1 ? colorOf(own[0]) : fg
       return {
-        type: 'value' as const, scale: true, name: u || '(単位なし)', position: i % 2 ? 'right' as const : 'left' as const, offset: Math.floor(i / 2) * axisW,
+        type: 'value' as const, scale: true, name: u || tx('analysis.noUnit2'), position: i % 2 ? 'right' as const : 'left' as const, offset: Math.floor(i / 2) * axisW,
         nameTextStyle: { color: c, fontSize: 11 }, axisLine: { show: true, lineStyle: { color: c } },
         axisLabel: yLabel, splitLine: { show: i === 0, lineStyle: { color: split } },
       }
@@ -138,12 +142,12 @@ export function buildChart(inp: ChartInput): ChartBuild {
       ...(i === 0 ? { markLine } : {}),
     }))
   } else {
-    const gh = inp.compact ? 110 : 130, gap = 34, top0 = 26
+    const gh = inp.compact ? 110 : 130, gap = 42, top0 = 32
     const n = Math.max(1, plotted.length)
     height = top0 + n * gh + (n - 1) * gap + bottomPad
     const top = (i: number) => top0 + i * (gh + gap)
     option.title = plotted.map((s, i) => ({
-      text: seriesLabel(s), left: 8, top: top(i) - 20, textStyle: { color: colorOf(s), fontSize: 12, fontWeight: 'normal' as const },
+      text: seriesLabel(s), left: 8, top: top(i) - 27, textStyle: { color: colorOf(s), fontSize: 12, fontWeight: 'normal' as const },
     }))
     option.grid = plotted.map((_, i) => ({ left: 8 + axisW, right: 16, top: top(i), height: gh }))
     option.xAxis = plotted.map((_, i) => ({

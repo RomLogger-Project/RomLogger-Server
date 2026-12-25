@@ -1,5 +1,7 @@
 // Client of the W2-A analysis API (backend routes/analysis.py, docs/analysis.md).
 // Kept inside the feature so the analysis module can grow without touching shared/.
+import { tx } from '@/shared/i18n'
+import { serverMessage } from '@/shared/serverMessage'
 import { ApiError, type ApiErrorBody, type DataClass } from '@/shared/api'
 import { noteResponse } from '@/shared/auth'
 
@@ -72,13 +74,13 @@ async function get<T>(path: string, params: Params): Promise<T> {
   try {
     res = await fetch(`${path}?${sp.toString()}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
   } catch {
-    throw new ApiError(0, 'network', 'サーバーに接続できません')
+    throw new ApiError(0, 'network', tx('common.cannotConnectToTheServer2'))
   }
   const body = await res.json().catch(() => null)
   if (!res.ok) {
     const e = (body as ApiErrorBody | null)?.error
     noteResponse(res.status, path, e?.code)
-    throw new ApiError(res.status, e?.code ?? 'http_' + res.status, e?.message ?? `エラー (${res.status})`)
+    throw new ApiError(res.status, e?.code ?? 'http_' + res.status, serverMessage(e?.code, e?.message, res.status))
   }
   return body as T
 }
@@ -96,6 +98,6 @@ export const analysisApi = {
 }
 
 export const MISSING_LABEL: Record<string, string> = {
-  not_defined: '未定義', no_values_in_range: '値なし', empty_target: '観測なし', unit_conflict: '単位が異なる',
-  no_pairs_within_tolerance: '許容差内のペアなし', no_observations: '観測なし',
+  not_defined: tx('analysis.notMeasured2'), no_values_in_range: tx('analysis.noData2'), empty_target: tx('analysis.noData2'), unit_conflict: tx('analysis.unitsDiffer'),
+  no_pairs_within_tolerance: tx('analysis.noPairsWithinTolerance'), no_observations: tx('analysis.noData2'),
 }

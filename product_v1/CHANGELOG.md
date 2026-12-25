@@ -13,7 +13,26 @@
 - `get_telemetry_stats` が長い run や複数日の範囲で5秒の時間切れになっていた。10秒ごとの集計 `v1_value_buckets` を受信時に更新し、そこから計算する。返す内容は同じ（範囲の端の10秒に満たない部分だけ元の記録を読む）
 
 ### Migration
-- `0015_value_buckets`（1表を追加し、既存の記録から1回だけ埋める。既存の表は不変）。`db_roles apply` が必要
+- `0017_value_buckets`（1表を追加し、既存の記録から1回だけ埋める。既存の表は不変）。`db_roles apply` が必要
+
+## [単独構成] `docker compose up` だけで動き、設定はブラウザーで行う（2026-12-25、#141・#122・#163）
+
+### Added
+- `compose.yaml` を製品の単独構成にした。`.env` なしで起動し、鍵は自動生成、入口は1ポート・1ドメイン。手順は [standalone](../docs/ops/standalone.md)
+- 管理 API：サーバー設定、AI の権限、端末ごとの遠隔変更の許可（[admin_api_v1](../docs/interfaces/admin_api_v1.md) 0.4）
+- Web：ブラウザーでの初期設定、利用者と SSO の管理、サーバー設定、AI 接続の画面（[web_auth_v1](../docs/interfaces/web_auth_v1.md) v1.3）
+- MCP：Web Console の利用者でログインする `MCP_AUTH_PROVIDER=local`（外部 IdP 不要）と、設定を DB から読む `MCP_SETTINGS=db`
+
+### Changed
+- 旧PoC の `compose.yaml` を `compose.poc.yaml` に改名（プロジェクト名と volume は同じ）
+- `product_mcp.admin show` は `--actor` なしで動く。変更系は、OS のユーザー名が引けなければ案内を出して止まる（#163）
+- `romlogger_admin` ロールは、サーバー設定、MCP の付与、端末の遠隔変更の許可を変更できる
+
+### Migration
+- `0016_server_settings`（1表を追加。既存の表は不変）。`db_roles apply` が必要
+
+### Compatibility
+- `compose.production.yaml` の環境は、環境変数の値が優先し、動きは変わらない。端末 API の形も不変
 
 ## [読み取り] 項目一覧と現在値の時間切れを解消（2026-12-24、PR #179、2026-12-24 17:13 JST に本番反映 `88d52c2`）
 

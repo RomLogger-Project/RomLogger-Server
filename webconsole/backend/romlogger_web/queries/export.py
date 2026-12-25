@@ -140,3 +140,23 @@ def step_lines_query(data: str) -> str:
         AND ((r.kind='observation' AND {_cls(data)} AND v.parameter_id IS NOT NULL)
              OR (%(markers)s AND r.kind IN ('gap','event') AND {_marker_keep(data)}))
       ORDER BY r.captured_at, r.record_id, v.parameter_id"""
+
+
+def step_wide_query(data: str) -> str:
+    """The ECU records of one step with their values as arrays (RomRaider format)."""
+    return f"""WITH r AS MATERIALIZED (
+        SELECT r.record_id, r.run_id, r.kind, r.captured_at, r.received_at,
+          r.source_kind, r.sensor_kind, r.profile_revision_id
+        FROM v1_records r
+        WHERE r.vehicle_id=%(v)s AND r.captured_at < %(hi)s
+          AND (r.captured_at, r.record_id) > (%(kt)s::timestamptz, %(kid)s::uuid)
+        ORDER BY r.captured_at, r.record_id LIMIT %(n)s)
+      SELECT r.captured_at, r.profile_revision_id, v.pids, v.vals
+      FROM r CROSS JOIN LATERAL (
+        SELECT array_agg(v.parameter_id) AS pids, array_agg(v.value) AS vals
+        FROM v1_values v WHERE v.record_id = r.record_id
+          AND v.parameter_id <> ALL(%(posids)s::text[]) OFFSET 0) v
+      WHERE (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid) AND r.received_at <= %(cut)s
+        AND r.kind='observation' AND COALESCE(r.sensor_kind,'ecu')='ecu' AND {_cls(data)}
+        AND v.pids IS NOT NULL
+      ORDER BY r.captured_at, r.record_id"""

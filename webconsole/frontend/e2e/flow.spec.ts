@@ -24,11 +24,11 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   await expect(page.getByText('オンライン')).toHaveCount(0)
   await shot('1-dashboard')
 
-  // 2. Calendar: day classes, midnight run on both days, synthetic-only day
+  // 2. Calendar: midnight run on both days; a day with test data only looks empty
   await page.goto('/calendar?month=2026-12')
   await expect(page.locator('[data-test="cal-day-2026-12-10"]')).toHaveAttribute('data-class', 'real_only')
-  await expect(page.locator('[data-test="cal-day-2026-12-12"]')).toHaveAttribute('data-class', 'mixed')
-  await expect(page.locator('[data-test="cal-day-2026-12-15"]')).toHaveAttribute('data-class', 'synthetic_only')
+  await expect(page.locator('[data-test="cal-day-2026-12-12"]')).toHaveAttribute('data-class', 'real_only')
+  await expect(page.locator('[data-test="cal-day-2026-12-15"]')).toHaveAttribute('data-class', 'none')
   await expect(page.locator('[data-test="cal-day-2026-12-13"]')).toHaveAttribute('data-class', 'none')
   await page.locator('[data-test="cal-day-2026-12-11"]').click()
   await expect(page.locator('[data-test="cal-day-runs"] [data-test="badge-midnight"]').first()).toBeVisible()
@@ -48,7 +48,7 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   await page.locator('[data-test="preset-knock_fuel"]').click()
   await expect(page.locator('[data-test="analysis-stats"]')).toContainText('720') // P58 missing count
   await page.locator('[data-test="preset-motion"]').click()
-  await expect(page.locator('[data-test="preset-note"]')).toContainText('横G')
+  await expect(page.locator('[data-test="preset-note"]')).toContainText('重力')
   await shot('3-analysis')
   const runId = new URL(page.url()).searchParams.get('run')!
 
@@ -87,20 +87,85 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   expect(zip.status()).toBe(200)
   expect((await zip.body()).subarray(0, 2).toString()).toBe('PK')
   await shot('5b-export-all')
+  // 5c. RomRaider format: items, markers and position do not apply
+  await page.getByLabel('RomRaider 形式（ECU のみ）').check()
+  await expect(link).toHaveAttribute('href', /export\.zip\?format=romraider&data=real$/)
+  await expect(page.locator('[data-test="export-position"]')).toHaveCount(0)
+  await expect(page.locator('[data-test="export-format-romraider"]')).toBeVisible()
+  await expect(est).toContainText('ZIP')
+  const rr = await page.request.get((await link.getAttribute('href'))!)
+  expect(rr.status()).toBe(200)
+  expect((await rr.body()).toString('latin1')).toContain('romraiderlog_')
+  await shot('5c-export-romraider')
 
   expect(external, 'no external requests with tiles off').toEqual([])
   expect(cspErrors).toEqual([])
 })
 
-test('合成のみの日は実測表示で混ざらない', async ({ page }) => {
+test('合成データは画面に出ない', async ({ page }) => {
+  // A browser that used the old switch must not keep showing synthetic data.
+  await page.goto('/')
+  await page.evaluate(() => localStorage.setItem('romlogger-web:ui:v1', JSON.stringify({ testData: true, dataClass: 'synthetic' })))
+  // No switch, no label, and a day with synthetic data only has no runs.
+  for (const p of ['/', '/calendar?month=2026-12&date=2026-12-15', '/analysis', '/trips?date=2026-12-12', '/export', '/info?dev=1']) {
+    await page.goto(p)
+    await expect(page.locator('.v-main .v-card').first()).toBeVisible()
+    await expect(page.locator('[data-test="data-class"], [data-test="export-data-class"], [data-test="info-test-data"]')).toHaveCount(0)
+    const text = (await page.locator('body').innerText()).replaceAll('合成車両', '') // the fictional vehicle name of the test DB
+    expect(text, p).not.toMatch(/合成|試験データ|実測/)
+  }
   await page.goto('/calendar?month=2026-12&date=2026-12-15')
-  await expect(page.locator('[data-test="cal-day-runs"]')).toContainText('合成のみ')
-  await page.locator('[data-test="cal-only-current"] input').check()
-  await expect(page.locator('[data-test="cal-day-2026-12-15"]')).not.toHaveAttribute('data-class', 'synthetic_only')
+  await expect(page.locator('[data-test="cal-day-runs"]')).toContainText('この日の記録はありません')
 })
 
 test('情報ページは契約状態と地図タイル既定OFFを示す', async ({ page }) => {
   await page.goto('/info')
   await expect(page.getByText('0009_admin_audit').first()).toBeVisible()
-  await expect(page.getByText(/OpenStreetMap|外部タイル/).first()).toBeVisible()
+  await expect(page.getByText('OpenStreetMap').first()).toBeVisible()
+})
+
+test('メニューから開いた画面は最新の記録から始められる', async ({ page }) => {
+  // The page title is readable next to the vehicle selection (phones included).
+  await page.goto('/calendar')
+  const title = page.locator('.v-app-bar-title')
+  await expect(title).toContainText('ログカレンダー')
+  expect(await title.evaluate((e) => { const t = e.querySelector('.v-toolbar-title__placeholder') ?? e; return t.scrollWidth <= t.clientWidth })).toBe(true)
+  await expect(page.locator('[data-test="vehicle-select"]')).toBeInViewport({ ratio: 1 })
+  // Calendar: the day of the latest run is already open.
+  await expect(page).toHaveURL(/month=2026-12&date=2026-12-16/)
+  await expect(page.locator('[data-test="cal-day-runs"] [data-test="run-card"]')).toHaveCount(1)
+  // Analysis: one click shows the latest run.
+  await page.goto('/analysis')
+  await page.locator('[data-test="show-latest"]').click()
+  await expect(page).toHaveURL(/run=.+preset=engine|preset=engine.+run=/)
+  await expect(page.locator('[data-test="analysis-chart"] canvas').first()).toBeVisible({ timeout: 20_000 })
+  // Small print is really smaller than the body text (Vuetify 4 has no text-caption of its own).
+  const px = await page.locator('.text-caption').first().evaluate((e) => getComputedStyle(e).fontSize)
+  expect(px).toBe('12px')
+})
+
+test('背景地図を切り替えても、地図は枠の中に収まる', async ({ page }, info) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqPpfDwAEUgHqYVnNkgAAAABJRU5ErkJggg==', 'base64')
+  await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ contentType: 'image/png', body: png }))
+  await page.goto('/trips?date=2026-12-10')
+  const map = page.locator('[data-test="trip-map"]')
+  // Leaflet keeps its own classes on this element; losing them lets the tiles cover the speed chart.
+  const clipped = async () => {
+    await expect(map).toHaveClass(/leaflet-container/)
+    await expect(map).toHaveCSS('overflow', 'hidden')
+  }
+  await expect(map).toBeVisible()
+  await clipped()
+  const toggle = page.locator('[data-test="tiles-toggle"] input')
+  await toggle.click()
+  await page.locator('[data-test="tiles-accept"]').click()
+  await expect(page.locator('.leaflet-tile').first()).toBeVisible()
+  await clipped()
+  if (SHOTS) {
+    mkdirSync(SHOTS, { recursive: true })
+    await page.screenshot({ path: `${SHOTS}/e2e-${info.project.name}-6-trips-tiles.png`, fullPage: true })
+  }
+  await toggle.click()
+  await expect(page.locator('.leaflet-tile')).toHaveCount(0)
+  await clipped()
 })

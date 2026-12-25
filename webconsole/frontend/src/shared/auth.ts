@@ -3,6 +3,7 @@
 // it, JS never sees it) and the CSRF token / user info are never written to localStorage,
 // sessionStorage or JS-readable cookies. A reload re-reads GET /api/auth/session.
 // Keep this module free of '@/shared/store' / router imports (api clients import it).
+import { tx } from '@/shared/i18n'
 import { computed, reactive } from 'vue'
 
 export type Role = 'owner' | 'viewer'
@@ -18,6 +19,8 @@ export interface AuthConfig {
   mode: AuthMode; local_enabled: boolean
   sso: { available: boolean; label: string }
   setup_required: boolean
+  /** the first user is created on the login page with a code from the server log */
+  browser_setup: boolean
 }
 
 export const auth = reactive({
@@ -39,7 +42,7 @@ export function clearAuth(): void { auth.session = null; auth.checked = true }
 /** POSTs allowed without a session; they send the fixed value "1" (contract §4.3). */
 export function isPreLoginPost(path: string, body?: unknown): boolean {
   const p = path.split('?')[0]
-  if (p === '/api/auth/login') return true
+  if (p === '/api/auth/login' || p === '/api/auth/setup') return true
   return p === '/api/auth/oidc/start' && (body as { purpose?: unknown } | null | undefined)?.purpose === 'login'
 }
 
@@ -63,7 +66,7 @@ export function postHeaders(path: string, body?: unknown): Record<string, string
 // --- 401 handling ------------------------------------------------------------------
 
 /** Endpoints whose 401 is an expected answer, not an expired session. */
-const OWN_401 = new Set(['/api/auth/login', '/api/auth/session', '/api/auth/config'])
+const OWN_401 = new Set(['/api/auth/login', '/api/auth/setup', '/api/auth/session', '/api/auth/config'])
 
 /**
  * Whether a response means "the session is gone": any 401 from /api/* except the
@@ -116,8 +119,11 @@ export function safeRedirect(raw: unknown): string {
   return path + u.search + u.hash
 }
 
+/** Pages of the server itself (login for an AI application), not of this app. */
+export const isServerPage = (path: string): boolean => path.startsWith('/oauth/')
+
 // --- labels ------------------------------------------------------------------------
 
-export const ROLE_LABEL: Record<string, string> = { owner: 'オーナー', viewer: '閲覧者' }
-export const METHOD_LABEL: Record<string, string> = { local: 'ローカル', oidc: 'SSO' }
-export const MODE_LABEL: Record<string, string> = { local: 'ローカルのみ', hybrid: 'ローカル＋SSO', sso_only: 'SSO のみ' }
+export const ROLE_LABEL: Record<string, string> = { owner: tx('common.owner'), viewer: tx('common.viewer') }
+export const METHOD_LABEL: Record<string, string> = { local: tx('common.password'), oidc: 'SSO' }
+export const MODE_LABEL: Record<string, string> = { local: tx('common.passwordOnly'), hybrid: tx('common.passwordAndSso'), sso_only: tx('common.ssoOnly') }

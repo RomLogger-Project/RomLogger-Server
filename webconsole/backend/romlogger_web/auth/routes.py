@@ -9,12 +9,12 @@ from fastapi import FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
+from .cookies import Cookie
 from .guard import session_token
 from .ratelimit import StartThrottle
 from .service import AuthError, AuthService
 
-SECURE_BINDING = "__Host-rl_oidc"
-INSECURE_BINDING = "rl_oidc"
+BINDING_COOKIE = "rl_oidc"
 
 
 def _err(e: AuthError) -> JSONResponse:
@@ -56,12 +56,30 @@ def _principal(request: Request):
 
 def register(app: FastAPI, auth: AuthService) -> None:
     start_throttle = StartThrottle()
-    binding_cookie = SECURE_BINDING if auth.s.cookie_secure else INSECURE_BINDING
+    binding_cookie = Cookie(auth.base, BINDING_COOKIE)
 
-    def session_response(token: str, sess, status: int = 200) -> JSONResponse:
-        resp = JSONResponse(auth.session_view(sess), status_code=status)
-        auth.sessions.set_cookie(resp, token)
+    def set_session(request: Request, resp, token: str) -> None:
+        auth.session_cookie.set(request, resp, token, int(auth.sessions.max_s))
+
+    def session_response(request: Request, token: str, sess) -> JSONResponse:
+        resp = JSONResponse(auth.session_view(sess))
+        set_session(request, resp, token)
         return resp
+
+    def settings_action(path: str, run) -> None:
+        """POST ``path`` (owner only, see the guard): run(body, request), answer with the settings."""
+        @app.post("/api/auth/settings/" + path, name="auth_settings_" + path)
+        async def action(request: Request):
+            principal = _principal(request)
+            try:
+                body = await _body(request)
+                await run_in_threadpool(run, body, request)
+            except AuthError as e:
+                return _err(e)
+            resp = JSONResponse(auth.settings_view(principal))
+            if auth.sessions.lookup(session_token(request, auth)) is None:
+                auth.session_cookie.clear(request, resp)   # the operator's own session was revoked
+            return resp
 
     @app.get("/api/auth/config")
     def auth_config():
@@ -76,13 +94,23 @@ def register(app: FastAPI, auth: AuthService) -> None:
                                                   client, session_token(request, auth), trusted)
         except AuthError as e:
             return _err(e)
-        return session_response(token, sess)
+        return session_response(request, token, sess)
+
+    @app.post("/api/auth/setup")
+    async def setup(request: Request):
+        try:
+            body = await _body(request)
+            token, sess = await run_in_threadpool(auth.accounts.setup, body.get("code"), body.get("username"),
+                                                  body.get("password"))
+        except AuthError as e:
+            return _err(e)
+        return session_response(request, token, sess)
 
     @app.post("/api/auth/logout")
     async def logout(request: Request):
         await run_in_threadpool(auth.logout, _principal(request), session_token(request, auth))
         resp = Response(status_code=204)
-        auth.sessions.clear_cookie(resp)
+        auth.session_cookie.clear(request, resp)
         return resp
 
     @app.get("/api/auth/session")
@@ -100,37 +128,20 @@ def register(app: FastAPI, auth: AuthService) -> None:
                                                   body.get("current_password"), body.get("new_password"))
         except AuthError as e:
             return _err(e)
-        return session_response(token, sess)
+        return session_response(request, token, sess)
 
     @app.get("/api/auth/settings")
     def settings(request: Request):
         return auth.settings_view(_principal(request))
 
-    @app.post("/api/auth/settings/mode")
-    async def settings_mode(request: Request):
-        principal = _principal(request)
-        try:
-            body = await _body(request)
-            await run_in_threadpool(auth.set_mode, body.get("mode"), principal)
-        except AuthError as e:
-            return _err(e)
-        resp = JSONResponse(auth.settings_view(principal))
-        if auth.sessions.lookup(session_token(request, auth)) is None:
-            auth.sessions.clear_cookie(resp)   # the operator's own session was revoked
-        return resp
-
-    @app.post("/api/auth/settings/unlink")
-    async def settings_unlink(request: Request):
-        principal = _principal(request)
-        try:
-            body = await _body(request)
-            await run_in_threadpool(auth.unlink, body.get("user_id"), principal)
-        except AuthError as e:
-            return _err(e)
-        resp = JSONResponse(auth.settings_view(principal))
-        if auth.sessions.lookup(session_token(request, auth)) is None:
-            auth.sessions.clear_cookie(resp)
-        return resp
+    settings_action("mode", lambda b, r: auth.set_mode(b.get("mode"), _principal(r)))
+    settings_action("unlink", lambda b, r: auth.unlink(b.get("user_id"), _principal(r)))
+    settings_action("oidc", lambda b, r: auth.save_oidc(b, r.headers["origin"], _principal(r)))
+    settings_action("oidc-remove", lambda b, r: auth.clear_oidc(_principal(r)))
+    settings_action("display-tz", lambda b, r: auth.save_display_tz(b.get("display_tz"), _principal(r)))
+    settings_action("user-create", lambda b, r: auth.accounts.create(b, _principal(r)))
+    settings_action("user-update", lambda b, r: auth.accounts.update(b, _principal(r)))
+    settings_action("user-password", lambda b, r: auth.accounts.reset_password(b, _principal(r)))
 
     @app.post("/api/auth/oidc/start")
     async def oidc_start(request: Request):
@@ -142,21 +153,21 @@ def register(app: FastAPI, auth: AuthService) -> None:
             principal = _principal(request)
             if purpose == "link" and not request.state.csrf_session_ok:
                 principal = None            # link needs the session's own CSRF token
-            url, binding = await run_in_threadpool(auth.oidc_start, purpose, principal)
+            url, binding = await run_in_threadpool(auth.oidc_start, purpose, principal,
+                                                   body.get("return_to"))
         except AuthError as e:
             return _err(e)
         resp = JSONResponse({"authorization_url": url})
-        resp.set_cookie(binding_cookie, binding, max_age=600, path="/", secure=auth.s.cookie_secure,
-                        httponly=True, samesite="lax")
+        binding_cookie.set(request, resp, binding, 600)
         return resp
 
     @app.get("/api/auth/oidc/callback")
     async def oidc_callback(request: Request):
         params = {k: request.query_params.get(k) for k in ("state", "code", "error")}
-        result = await run_in_threadpool(auth.oidc_callback, params, request.cookies.get(binding_cookie),
+        result = await run_in_threadpool(auth.oidc_callback, params, binding_cookie.get(request),
                                          _principal(request), session_token(request, auth))
         resp = RedirectResponse(result.location, status_code=302)
-        resp.delete_cookie(binding_cookie, path="/", secure=auth.s.cookie_secure, httponly=True, samesite="lax")
+        binding_cookie.clear(request, resp)
         if result.token:
-            auth.sessions.set_cookie(resp, result.token)
+            set_session(request, resp, result.token)
         return resp

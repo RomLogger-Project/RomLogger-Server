@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // 比較・統計: the same parameters across up to 4 runs / days, side by side.
 //   ?targets=run:ID,day:YYYY-MM-DD &params=P8,P25 &overlay=1
+import { tx } from '@/shared/i18n'
 import { computed, ref, watch } from 'vue'
 import { useTheme } from 'vuetify'
-import { api, type Series } from '@/shared/api'
+import { REAL, api, type Series } from '@/shared/api'
 import { store } from '@/shared/store'
 import { fmtNum } from '@/shared/time'
 import StateBlock from '@/shared/components/StateBlock.vue'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import TargetPicker from './TargetPicker.vue'
 import UserPresetMenu from './UserPresetMenu.vue'
 import { VChart } from './charts'
@@ -32,12 +32,12 @@ function applyBuiltin(key: string) {
   const r = resolvePreset(preset, catalog.value)
   const ids = [...new Set(r.flatMap((x) => (x.parameter ? [x.parameter.parameter_id] : [])))]
   const miss = r.filter((x) => !x.parameter).map((x) => x.label)
-  presetNote.value = miss.length ? `未取得：${miss.join('、')}` : null
+  presetNote.value = miss.length ? tx('analysis.notAvailable', { names: miss.join(tx('common.separator')) }) : null
   patch({ params: ids.slice(0, maxParams.value).join(',') || undefined })
 }
 function applyUser(p: UserPreset) {
   const r = resolveUserPreset(p, available.value)
-  presetNote.value = r.missing.length ? `未取得：${r.missing.join('、')}` : null
+  presetNote.value = r.missing.length ? tx('analysis.notAvailable', { names: r.missing.join(tx('common.separator')) }) : null
   patch({ params: r.found.slice(0, maxParams.value).join(',') || undefined })
 }
 
@@ -52,17 +52,17 @@ async function load() {
   if (!vid || !targets.value.length || !pids.value.length) { resp.value = null; error.value = null; return }
   loading.value = true; error.value = null
   try {
-    const r = await analysisApi.compare(vid, { targets: targets.value.map((t) => t.token), parameter_ids: pids.value, data: store.dataClass, tz: store.displayTz })
+    const r = await analysisApi.compare(vid, { targets: targets.value.map((t) => t.token), parameter_ids: pids.value, data: REAL, tz: store.displayTz })
     if (my === seq) resp.value = r
   } catch (e) { if (my === seq) { error.value = (e as Error).message; resp.value = null } } finally { if (my === seq) loading.value = false }
 }
-watch(() => [targets.value.map((t) => t.token).join(','), pids.value.join(','), store.dataClass, store.vehicleId], load, { immediate: true })
+watch(() => [targets.value.map((t) => t.token).join(','), pids.value.join(','), store.vehicleId], load, { immediate: true })
 
 const METRICS: { key: keyof ValueStats; label: string; digits: number; delta?: boolean }[] = [
-  { key: 'count', label: '件数', digits: 0 }, { key: 'missing_count', label: '欠測', digits: 0 },
-  { key: 'min', label: '最小', digits: 3 }, { key: 'p05', label: '5%点', digits: 3 }, { key: 'median', label: '中央値', digits: 3, delta: true },
-  { key: 'mean', label: '平均', digits: 3, delta: true }, { key: 'p95', label: '95%点', digits: 3, delta: true },
-  { key: 'max', label: '最大', digits: 3 }, { key: 'stddev', label: '標準偏差', digits: 3 },
+  { key: 'count', label: tx('common.count'), digits: 0 }, { key: 'missing_count', label: tx('common.missing'), digits: 0 },
+  { key: 'min', label: tx('analysis.min'), digits: 3 }, { key: 'p05', label: tx('analysis.n5thPct'), digits: 3 }, { key: 'median', label: tx('analysis.median'), digits: 3, delta: true },
+  { key: 'mean', label: tx('analysis.mean'), digits: 3, delta: true }, { key: 'p95', label: tx('analysis.n95thPct'), digits: 3, delta: true },
+  { key: 'max', label: tx('common.max'), digits: 3 }, { key: 'stddev', label: tx('analysis.stdDev'), digits: 3 },
 ]
 const conflicts = computed(() => (resp.value?.notes ?? []).filter((n) => n.startsWith('unit_conflict:')).map((n) => n.slice(14)))
 const cellValue = (row: CompareRow, i: number, key: keyof ValueStats) => {
@@ -117,7 +117,7 @@ const overlayCharts = computed(() => {
     downsampled: Object.values(overlaySeries.value).some((ss) => ss.some((s) => s.parameter_id === row.parameter_id && s.downsampled)),
   }))
 })
-const emptyText = computed(() => (!targets.value.length ? '比較する run または日を追加してください' : '比較する項目を選択してください'))
+const emptyText = computed(() => (!targets.value.length ? tx('analysis.addRecordingsOrDaysTo') : tx('analysis.selectParametersToCompare')))
 </script>
 
 <template>
@@ -127,17 +127,17 @@ const emptyText = computed(() => (!targets.value.length ? '比較する run ま�
         <TargetPicker :model-value="targets" @update:model-value="setTargets" />
         <v-divider />
         <div>
-          <div class="text-subtitle-2 mb-1">項目</div>
+          <div class="text-subtitle-2 mb-1">{{ tx('common.parameters') }}</div>
           <div class="d-flex flex-wrap ga-2 mb-2">
             <v-btn v-for="p in PRESETS" :key="p.key" size="small" variant="tonal" :title="p.description" :data-test="'cmp-preset-' + p.key" @click="applyBuiltin(p.key)">{{ p.title }}</v-btn>
             <UserPresetMenu :current="{ parameter_ids: pids }" @apply="applyUser" />
           </div>
-          <v-autocomplete :model-value="pids" :items="paramItems" :loading="paramsLoading" multiple chips closable-chips label="項目を検索（ID・名称）"
-                          density="compact" variant="outlined" :error-messages="paramsError ?? undefined" :hint="`最大 ${maxParams} 項目`" persistent-hint
+          <v-autocomplete :model-value="pids" :items="paramItems" :loading="paramsLoading" multiple chips closable-chips :label="tx('analysis.searchParametersIdOrName')"
+                          density="compact" variant="outlined" :error-messages="paramsError ?? undefined" :hint="tx('common.upToParameters', { max: maxParams })" persistent-hint
                           data-test="cmp-params" @update:model-value="setParams">
             <template #item="{ props: ip, item }"><v-list-item v-bind="ip" :subtitle="item.sub" /></template>
           </v-autocomplete>
-          <div v-if="presetNote" class="text-caption text-medium-emphasis mt-1" data-test="cmp-preset-missing">{{ presetNote }}（補完しません）</div>
+          <div v-if="presetNote" class="text-caption text-medium-emphasis mt-1" data-test="cmp-preset-missing">{{ presetNote }}</div>
         </div>
       </v-card-text>
     </v-card>
@@ -145,16 +145,14 @@ const emptyText = computed(() => (!targets.value.length ? '比較する run ま�
     <v-card>
       <v-card-text>
         <div class="d-flex flex-wrap align-center ga-2 mb-2">
-          <DataClassChip :value="resp?.data ?? store.dataClass" />
-          <span class="text-caption text-medium-emphasis">のみ集計。統計は各対象の原本の値（欠測は除外・件数は別記）。</span>
           <v-spacer />
-          <v-switch :model-value="overlay" color="primary" density="compact" hide-details label="経過時間で重ねて表示" data-test="cmp-overlay"
+          <v-switch :model-value="overlay" color="primary" density="compact" hide-details :label="tx('analysis.overlayByElapsedTime')" data-test="cmp-overlay"
                     @update:model-value="(v: boolean | null) => patch({ overlay: v ? '1' : undefined })" />
         </div>
         <StateBlock :loading="loading" :error="error" :empty="!resp" :empty-text="emptyText">
           <template v-if="resp">
             <v-alert v-for="pid in conflicts" :key="pid" type="warning" variant="tonal" density="compact" class="mb-2 text-body-2" data-test="cmp-unit-conflict">
-              <span class="mono">{{ pid }}</span> は対象によって単位が異なります。単位ごとに別の行で示し、換算・比較はしていません。
+              <span class="mono">{{ pid }}</span> {{ tx('analysis.unitsDifferBetweenTargetsSo') }}
             </v-alert>
             <div v-for="row in resp.rows" :key="row.parameter_id + '|' + row.unit" class="mb-4" data-test="cmp-row">
               <div class="text-body-2 font-weight-medium mb-1">
@@ -165,7 +163,7 @@ const emptyText = computed(() => (!targets.value.length ? '比較する run ま�
               <v-table v-if="!row.missing_reason" density="compact" class="cmp-table" data-test="cmp-table">
                 <thead>
                   <tr>
-                    <th>対象</th>
+                    <th>{{ tx('common.target') }}</th>
                     <th v-for="m in METRICS" :key="m.key" class="text-right">{{ m.label }}</th>
                   </tr>
                 </thead>
@@ -179,13 +177,13 @@ const emptyText = computed(() => (!targets.value.length ? '比較する run ま�
                       </td>
                     </template>
                     <td v-else :colspan="METRICS.length" class="text-medium-emphasis" data-test="cmp-cell-missing">
-                      {{ MISSING_LABEL[c.missing_reason ?? ''] ?? '—' }}<span v-if="c.stats">（件数 0・欠測 {{ fmtNum(c.stats.missing_count, 0) }}）</span>
+                      {{ MISSING_LABEL[c.missing_reason ?? ''] ?? '—' }}<span v-if="c.stats">{{ tx('analysis.count0Missing', { missing: fmtNum(c.stats.missing_count, 0) }) }}</span>
                     </td>
                   </tr>
                 </tbody>
               </v-table>
             </div>
-            <div class="text-caption text-medium-emphasis">中央値・平均・95%点の下の小さな数字は 1 番目の対象との差（同じ単位どうしのみ）。差は記録の違いを示すもので、良否や故障の判定ではありません。</div>
+            <div class="text-caption text-medium-emphasis">{{ tx('analysis.smallNumbersAreTheDifference') }}</div>
           </template>
         </StateBlock>
       </v-card-text>
@@ -193,12 +191,12 @@ const emptyText = computed(() => (!targets.value.length ? '比較する run ま�
 
     <v-card v-if="overlay && resp">
       <v-card-text>
-        <div class="text-subtitle-2">経過時間で重ねる</div>
-        <div class="text-caption text-medium-emphasis mb-2">各対象の開始時刻を 0 にそろえて重ねます（時刻をずらすだけで補間・再標本化はしません）。先頭 {{ OVERLAY_ROWS }} 項目まで。線の切れ目は欠測です。</div>
-        <StateBlock :loading="overlayLoading" :error="overlayError" :empty="!overlayCharts.length" empty-text="重ねて表示できる項目がありません">
+        <div class="text-subtitle-2">{{ tx('analysis.overlayByElapsedTime2') }}</div>
+        <div class="text-caption text-medium-emphasis mb-2">{{ tx('analysis.eachTargetStartsAt0', { max: OVERLAY_ROWS }) }}</div>
+        <StateBlock :loading="overlayLoading" :error="overlayError" :empty="!overlayCharts.length" :empty-text="tx('analysis.noParametersCanBeOverlaid')">
           <div v-for="c in overlayCharts" :key="c.key" class="mb-3" data-test="cmp-overlay-chart">
             <div style="height: 260px"><VChart :option="c.option" :update-options="{ notMerge: true }" autoresize style="height: 100%; width: 100%" /></div>
-            <div v-if="c.downsampled" class="text-caption text-warning">間引き表示（原本ではありません）</div>
+            <div v-if="c.downsampled" class="text-caption text-warning">{{ tx('analysis.downsampled2') }}</div>
           </div>
         </StateBlock>
       </v-card-text>

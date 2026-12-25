@@ -90,6 +90,7 @@ def test_runs_flags_and_filters(client, va, run_ids):
     assert synth == {run_ids["synthetic"], run_ids["synthetic_nognss"], run_ids["mixed"]}
     detail = client.get(f"/api/vehicles/{va}/runs/{run_ids['overlap_real']}").json()
     assert detail["overlaps_with"] == [run_ids["synthetic"]]
+    assert detail["real_overlaps_with"] == []   # the other run holds synthetic data only
     assert {s["sensor_kind"] for s in detail["segments"]} == {"ecu", "gnss"}
 
 

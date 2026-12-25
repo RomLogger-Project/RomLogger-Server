@@ -1,5 +1,6 @@
 // URL-query state shared by the comparison views (targets, parameters) and the
 // vehicle parameter catalog. Everything that defines "what is shown" is in the URL.
+import { tx } from '@/shared/i18n'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, type Parameter } from '@/shared/api'
@@ -35,7 +36,7 @@ export function useParameters() {
   }, { immediate: true })
   const items = computed(() => params.value.map((p) => ({
     value: p.parameter_id, title: `${p.parameter_id}  ${p.name ?? ''}`.trim(),
-    sub: `${p.unit_conflict ? p.units_seen.map((u) => u ?? '単位なし').join(' / ') + '（単位が複数）' : p.unit ?? '単位なし'} ・ ${p.sensor_kind}`,
+    sub: tx('common.joinUnitKind', { unit: p.unit_conflict ? p.units_seen.map((u) => u ?? tx('analysis.noUnit')).join(' / ') + tx('analysis.multipleUnits') : p.unit ?? tx('analysis.noUnit'), kind: p.sensor_kind }),
   })))
   const ids = computed(() => new Set(params.value.map((p) => p.parameter_id)))
   return { params, loading, error, items, ids }

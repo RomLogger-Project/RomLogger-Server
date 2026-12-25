@@ -2,9 +2,13 @@
 // Types mirror the JSON exactly; keep docs/api.md in sync when changing either side.
 // Every call is same-origin with the session cookie; a 401 means the login session is
 // gone and sends the user to /login?expired=1 (shared/auth.ts). Auth endpoints: authApi.ts.
+import { tx } from '@/shared/i18n'
+import { serverMessage } from '@/shared/serverMessage'
 import { noteResponse } from '@/shared/auth'
 
 export type DataClass = 'real' | 'synthetic'
+/** The screens request real data only; synthetic data exists for development and is never shown. */
+export const REAL: DataClass = 'real'
 export type MarkerClass = DataClass | 'unknown'
 export type RunDataClass = 'real_only' | 'synthetic_only' | 'mixed' | 'no_observations'
 
@@ -35,7 +39,7 @@ export interface RunItem {
   real_observations: number; synthetic_observations: number
   ecu_observations: number; gnss_observations: number; imu_observations: number
   gap_records: number; event_records: number; source_kinds: string[]
-  data_class: RunDataClass; overlaps_with: string[]
+  data_class: RunDataClass; overlaps_with: string[]; real_overlaps_with: string[]
 }
 export interface Marker {
   record_id: string; kind: 'gap' | 'event'; captured_at: string; t: number; run_id: string
@@ -60,7 +64,7 @@ export interface Overview {
 
 export interface CalendarDay {
   date: string; runs: number; real_observations: number; synthetic_observations: number
-  gap_records: number; sensor_kinds: string[]; has_gnss: boolean; data_class: RunDataClass
+  gap_records: number; synthetic_gap_records: number; sensor_kinds: string[]; has_gnss: boolean; data_class: RunDataClass
 }
 
 export interface SeriesStats { count: number; min: number | null; max: number | null; mean: number | null; first: string | null; last: string | null; missing_count: number }
@@ -110,13 +114,13 @@ async function get<T>(path: string, params?: Record<string, string | number | bo
   try {
     res = await fetch(url.pathname + url.search, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
   } catch {
-    throw new ApiError(0, 'network', 'サーバーに接続できません')
+    throw new ApiError(0, 'network', tx('common.cannotConnectToTheServer2'))
   }
   const body = await res.json().catch(() => null)
   if (!res.ok) {
     const e = (body as ApiErrorBody | null)?.error
     noteResponse(res.status, url.pathname, e?.code)
-    throw new ApiError(res.status, e?.code ?? 'http_' + res.status, e?.message ?? `エラー (${res.status})`)
+    throw new ApiError(res.status, e?.code ?? 'http_' + res.status, serverMessage(e?.code, e?.message, res.status))
   }
   return body as T
 }
@@ -140,6 +144,9 @@ export const api = {
     if (p.include_markers === false) sp.set('include_markers', 'false')
     return `/api/vehicles/${vid}/export.zip?${sp.toString()}`
   },
+  /** RomRaider Logger compatible files (ZIP): everything, one run or a range of days. */
+  exportRomRaiderUrl: (vid: string, p: { data: DataClass; run_id?: string; from_date?: string; to_date?: string }) =>
+    `/api/vehicles/${vid}/export.zip?${new URLSearchParams({ format: 'romraider', ...p }).toString()}`,
   exportUrl: (vid: string, p: { data: DataClass; run_id?: string; from_date?: string; to_date?: string; parameter_ids?: string[]; include_position?: boolean; include_markers?: boolean }) => {
     const sp = new URLSearchParams()
     sp.set('data', p.data)

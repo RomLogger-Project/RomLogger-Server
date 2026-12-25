@@ -41,7 +41,7 @@ test('local: 未ログインは /login へ。ログイン成功で元のペー�
 
   await fillLogin(page, OWNER.username, OWNER.password!)
   await expect(page).toHaveURL(/\/info$/)
-  await expect(page.locator('[data-test="info-auth"]')).toContainText('常にこのアプリへのログインが必要')
+  await expect(page.locator('[data-test="info-status"]')).toBeVisible()
   await page.goto('/')
   await expect(page.getByText('合成車両（架空・認証試験）').first()).toBeVisible()
   const login = m.state.posts.find((p) => p.path === '/api/auth/login')!
@@ -98,14 +98,14 @@ test('初期設定が必要なら CLI の案内だけ（フォームなし）', 
   await installAuthMock(page, { setupRequired: true })
   await page.goto('/login')
   await expect(page.locator('[data-test="login-setup-command"]')).toHaveText('python -m romlogger_web.auth.cli create-owner --username <name>')
-  await expect(page.locator('input')).toHaveCount(0)
+  await expect(page.locator('.v-main input:not([data-test="language-select"] input)')).toHaveCount(0)
   await shot(page, info.project.name, 'login-setup')
 })
 
 test('SSO コールバックのエラーと open redirect 拒否', async ({ page }) => {
   await installAuthMock(page, { mode: 'hybrid' })
   await page.goto('/login?error=sso_not_registered')
-  await expect(page.locator('[data-test="login-callback-error"]')).toContainText('紐付け')
+  await expect(page.locator('[data-test="login-callback-error"]')).toContainText('連携していません')
   await page.goto('/login?redirect=%2F%2Fevil.example%2Fx')
   await fillLogin(page, VIEWER.username, VIEWER.password!)
   await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$|localhost:\d+\/$/)
@@ -141,7 +141,7 @@ test('閲覧者には管理・アクセス設定のメニューが出ず、直�
   await expect(page).not.toHaveURL(/\/plans/)
   await page.locator('[data-test="user-menu"]').click()
   await expect(page.locator('[data-test="user-role"]')).toHaveText('閲覧者')
-  await expect(page.locator('[data-test="user-method"]')).toHaveText('ローカル')
+  await expect(page.locator('[data-test="user-method"]')).toHaveText('パスワード')
 })
 
 test('オーナー：アクセス設定、モード切替の確認、sso_only は検証前は選べない', async ({ page }, info) => {
@@ -155,10 +155,10 @@ test('オーナー：アクセス設定、モード切替の確認、sso_only �
   await expect(page.locator('[data-test="access-current-mode"]')).toHaveAttribute('data-mode', 'local')
   await expect(page.locator('[data-test="access-oidc-secret"]')).toHaveText('設定済み')
   await expect(page.locator('[data-test="access-page"]')).toContainText('WEB_OIDC_')
-  await expect(page.locator('[data-test="access-page"]')).toContainText('MCP 用のアプリ登録とは別に')
+  await expect(page.locator('[data-test="oidc-edit"]')).toHaveCount(0)
   await expect(page.locator('[data-test="access-recovery"]')).toContainText('set-mode local')
   await expect(page.locator('[data-test="mode-sso_only"] input')).toBeDisabled()
-  await expect(page.locator('[data-test="mode-reason-sso_only"]')).toContainText('締め出し防止')
+  await expect(page.locator('[data-test="mode-reason-sso_only"]')).toContainText('SSO で一度ログインすると')
   await shot(page, info.project.name, 'access-settings')
 
   await page.locator('[data-test="mode-hybrid"] input').check()
@@ -169,7 +169,7 @@ test('オーナー：アクセス設定、モード切替の確認、sso_only �
   expect(m.state.posts.filter((p) => p.path === '/api/auth/settings/mode')).toHaveLength(0)
   await page.locator('[data-test="access-mode-apply"]').click()
   await page.locator('[data-test="mode-confirm-ok"]').click()
-  await expect(page.locator('[data-test="access-notice"]')).toContainText('ローカル＋SSO')
+  await expect(page.locator('[data-test="access-notice"]')).toContainText('パスワードと SSO')
   await expect(page.locator('[data-test="access-current-mode"]')).toHaveAttribute('data-mode', 'hybrid')
   const post = m.state.posts.find((p) => p.path === '/api/auth/settings/mode')!
   expect(post.body).toEqual({ mode: 'hybrid' })
@@ -179,7 +179,7 @@ test('オーナー：アクセス設定、モード切替の確認、sso_only �
   await page.locator('[data-test="unlink-owner1"]').click()
   await expect(page.locator('[data-test="unlink-confirm"]')).toBeVisible()
   await page.locator('[data-test="unlink-ok"]').click()
-  await expect(page.locator('[data-test="access-notice"]')).toContainText('紐付けを解除')
+  await expect(page.locator('[data-test="access-notice"]')).toContainText('連携を解除')
   expect(m.state.posts.find((p) => p.path === '/api/auth/settings/unlink')!.body).toEqual({ user_id: OWNER.id })
   expect(m.state.csrfViolations).toEqual([])
 })
@@ -187,7 +187,7 @@ test('オーナー：アクセス設定、モード切替の確認、sso_only �
 test('ローカルでログイン中に sso_only へ切り替えると自分もログアウトされる（警告付き）', async ({ page }) => {
   await installAuthMock(page, { mode: 'hybrid', ssoVerified: true, loggedInAs: { username: OWNER.username, method: 'local' } })
   await page.goto('/settings/access?linked=1')
-  await expect(page.locator('[data-test="access-notice"]')).toContainText('SSO を紐付けました')
+  await expect(page.locator('[data-test="access-notice"]')).toContainText('SSO と連携しました')
   await page.locator('[data-test="mode-sso_only"] input').check()
   await page.locator('[data-test="access-mode-apply"]').click()
   await expect(page.locator('[data-test="mode-confirm-self"]')).toBeVisible()
@@ -212,7 +212,7 @@ test('409 sso_not_verified はそのまま分かる形で表示', async ({ page 
   await page.locator('[data-test="mode-sso_only"] input').check()
   await page.locator('[data-test="access-mode-apply"]').click()
   await page.locator('[data-test="mode-confirm-ok"]').click()
-  await expect(page.locator('[data-test="access-error"]')).toContainText('SSO で一度ログインに成功している必要があります')
+  await expect(page.locator('[data-test="access-error"]')).toContainText('SSO で一度ログインしておく必要があります')
   expect(m.state.mode).toBe('hybrid')
 })
 

@@ -1,6 +1,7 @@
 // Pure display / input rules for the vehicles feature (no Vue, unit tested).
 // Business rules (expiry, single use, revocation) live in the Server; the UI only
 // mirrors input limits so the user gets an early, specific message.
+import { tx } from '@/shared/i18n'
 import { AdminError } from '@/shared/adminClient'
 import type { CodeState, DefinitionState, DeviceState } from './api'
 
@@ -11,36 +12,36 @@ const CONTROL_RE = /[\u0000-\u001f\u007f-\u009f]/
 /** Returns the trimmed name, or an error message for the form. */
 export function checkDisplayName(raw: string): { ok: true; value: string } | { ok: false; message: string } {
   const value = raw.trim()
-  if (!value) return { ok: false, message: '表示名を入力してください' }
-  if (CONTROL_RE.test(value)) return { ok: false, message: '制御文字（改行・タブなど）は使えません' }
-  if ([...value].length > DISPLAY_NAME_MAX) return { ok: false, message: `表示名は ${DISPLAY_NAME_MAX} 文字以内にしてください` }
+  if (!value) return { ok: false, message: tx('vehicles.enterAName') }
+  if (CONTROL_RE.test(value)) return { ok: false, message: tx('vehicles.controlCharactersLineBreaksTabs') }
+  if ([...value].length > DISPLAY_NAME_MAX) return { ok: false, message: tx('vehicles.theNameCanBeUp', { max: DISPLAY_NAME_MAX }) }
   return { ok: true, value }
 }
 
 export const DEVICE_STATE: Record<DeviceState, { label: string; color: string }> = {
-  active: { label: '有効', color: 'success' },
-  revoked: { label: '失効済み', color: 'grey' },
+  active: { label: tx('common.active'), color: 'success' },
+  revoked: { label: tx('common.disabled'), color: 'grey' },
 }
 
 export const CODE_STATE: Record<CodeState, { label: string; color: string; note: string }> = {
-  pending: { label: '有効', color: 'info', note: '端末での入力待ち' },
-  consumed: { label: '使用済み', color: 'success', note: '端末の登録に使われました' },
-  revoked: { label: '取消済み', color: 'grey', note: '取り消されたため使えません' },
-  expired: { label: '期限切れ', color: 'warning', note: '有効期限を過ぎたため使えません' },
+  pending: { label: tx('common.active'), color: 'info', note: tx('vehicles.waitingToBeEnteredOn') },
+  consumed: { label: tx('vehicles.used'), color: 'success', note: tx('vehicles.wasUsedToRegisterA') },
+  revoked: { label: tx('vehicles.canceled'), color: 'grey', note: tx('vehicles.canceledSoItCannotBe') },
+  expired: { label: tx('common.expired'), color: 'warning', note: tx('vehicles.expiredSoItCannotBe') },
 }
 
 export const DEFINITION_STATE: Record<DefinitionState, { label: string; color: string }> = {
-  current: { label: '反映済み', color: 'success' },
-  different: { label: '別の定義を使用中', color: 'warning' },
-  unknown: { label: '端末から未報告', color: 'grey' },
+  current: { label: tx('common.applied'), color: 'success' },
+  different: { label: tx('vehicles.usingAnotherDefinition'), color: 'warning' },
+  unknown: { label: tx('vehicles.waitingForTheDeviceTo'), color: 'grey' },
 }
 
 export const DEFINITION_MAX_BYTES = 8 * 1024 * 1024
 
 /** Early message for an unusable file; the server makes the real checks. */
 export function checkDefinitionFile(file: { name: string; size: number }): string | null {
-  if (!file.size) return 'ファイルが空です'
-  if (file.size > DEFINITION_MAX_BYTES) return 'ファイルが大きすぎます（上限 8 MiB）'
+  if (!file.size) return tx('vehicles.theFileIsEmpty')
+  if (file.size > DEFINITION_MAX_BYTES) return tx('vehicles.theFileIsTooLarge')
   return null
 }
 
@@ -53,11 +54,11 @@ export function toBase64(bytes: Uint8Array): string {
 }
 
 export const TTL_CHOICES = [
-  { value: 60, title: '1分' },
-  { value: 180, title: '3分' },
-  { value: 300, title: '5分（既定）' },
-  { value: 600, title: '10分' },
-  { value: 900, title: '15分' },
+  { value: 60, title: tx('vehicles.n1Min') },
+  { value: 180, title: tx('vehicles.n3Min') },
+  { value: 300, title: tx('vehicles.n5MinDefault') },
+  { value: 600, title: tx('vehicles.n10Min') },
+  { value: 900, title: tx('common.n15Min') },
 ]
 
 /** Seconds left until expiry (never negative). */
@@ -82,16 +83,16 @@ export function shortId(id: string): string {
  * when present (the contract forbids secrets in it) and adds guidance per code.
  */
 export function adminErrorMessage(e: unknown): string {
-  if (!(e instanceof AdminError)) return '予期しないエラーが発生しました'
+  if (!(e instanceof AdminError)) return tx('vehicles.anUnexpectedErrorOccurred')
   switch (e.code) {
-    case 'unauthorized': return '認証が確認できません。再度ログインしてください'
-    case 'forbidden': return 'この操作の権限がありません（オーナーのみ）'
-    case 'not_found': return `対象が見つかりません。一覧を更新してください（${e.message}）`
-    case 'conflict': return `状態が変わったため操作できません。一覧を更新してください（${e.message}）`
-    case 'enrollment_unavailable': return 'Server でペアリングが無効になっています（ペアリング用の秘密が未設定）'
-    case 'admin_unavailable': return '管理 API に接続できません。閲覧機能は引き続き使えます'
-    case 'audit_failed': return '操作は完了した可能性がありますが、監査記録に失敗しました。一覧で状態を確認してから必要なら再実行してください'
+    case 'unauthorized': return tx('common.pleaseLogInAgain')
+    case 'forbidden': return tx('vehicles.youDoNotHavePermission')
+    case 'not_found': return tx('vehicles.notFoundRefreshTheList', { message: e.message })
+    case 'conflict': return tx('vehicles.thisCannotBeDoneBecause', { message: e.message })
+    case 'enrollment_unavailable': return tx('vehicles.pairingIsDisabledOnThe2')
+    case 'admin_unavailable': return tx('common.cannotConnectToTheManagement')
+    case 'audit_failed': return tx('vehicles.theActionCouldNotBe')
     case 'timeout': case 'network': return e.message
-    default: return e.message || `エラー（HTTP ${e.status}）`
+    default: return e.message || tx('common.errorHttp', { status: e.status })
   }
 }

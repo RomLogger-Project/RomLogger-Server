@@ -2,6 +2,7 @@
 
 Revocation reuses ``credentials.revoke_device`` (permanent, idempotent, no data
 deletion). There is deliberately no token issue/rotate/list endpoint here.
+Whether a device may receive remote changes is the owner's choice per device.
 """
 from __future__ import annotations
 
@@ -9,8 +10,10 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
+from pydantic import StrictBool
 
 from ... import credentials, vehicles
+from ...measurement import approval
 from ...principal import Principal
 from ..auth import require_owner
 from ..errors import AdminHTTPError, conflict, not_found
@@ -22,6 +25,10 @@ router = APIRouter(prefix="/admin/v1", dependencies=[Depends(require_owner)])
 
 class RevokeBody(Body):
     confirm_device_id: UUID
+
+
+class RemoteChangesBody(Body):
+    allowed: StrictBool
 
 
 @router.get("/devices")
@@ -49,3 +56,13 @@ def revoke_device(device_id: UUID, body: RevokeBody, p: Principal = Depends(requ
         raise deny(p, "device.revoke", "device", device_id, not_found("端末")) from None
     audited(p, "device.revoke", "device", device_id, "ok")
     return result
+
+
+@router.post("/devices/{device_id}/remote-changes")
+def set_remote_changes(device_id: UUID, body: RemoteChangesBody, p: Principal = Depends(require_owner)):
+    vid = vehicles.device_vehicle(device_id)
+    if vid is None or not p.may_access(vid):
+        raise deny(p, "device.remote_changes", "device", device_id, not_found("端末"))
+    approval.set_device_delivery_mode(p, device_id, body.allowed)
+    audited(p, "device.remote_changes", "device", device_id, "ok")
+    return {"device_id": str(device_id), "allowed": body.allowed}

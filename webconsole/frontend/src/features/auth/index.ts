@@ -1,3 +1,4 @@
+import { tx } from '@/shared/i18n'
 import type { FeatureDef } from '@/app/feature'
 
 // W6-D: the login page. Public (no session needed) and rendered without the main layout;
@@ -5,5 +6,5 @@ import type { FeatureDef } from '@/app/feature'
 export default {
   id: 'auth',
   public: true,
-  routes: [{ path: '/login', component: () => import('./LoginPage.vue'), meta: { title: 'ログイン' } }],
+  routes: [{ path: '/login', component: () => import('./LoginPage.vue'), meta: { title: tx('auth.logIn') } }],
 } satisfies FeatureDef

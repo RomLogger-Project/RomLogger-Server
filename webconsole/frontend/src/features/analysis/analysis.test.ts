@@ -119,7 +119,7 @@ describe('quality helpers', () => {
     const texts = streamFlags(s).map((f) => f.text).join(' ')
     expect(texts).toContain('途切れ 1 回')
     expect(texts).toContain('端末時計のずれ')
-    expect(texts).toContain('後送り')
+    expect(texts).toContain('遅れて受信')
     expect(texts).not.toMatch(/故障|異常|危険/)
   })
 })

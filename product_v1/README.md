@@ -42,7 +42,7 @@
 ```bash
 cp .env.example .env
 # .env内のPostgreSQLパスワードとDATABASE_URLを一致させ、秘密トークンは推測不能な値に変更
-docker compose -f compose.yaml -f compose.product-v1.yaml up -d --build db api-v1
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml up -d --build db api-v1
 curl -fsS http://127.0.0.1:18083/health
 ```
 
@@ -53,8 +53,8 @@ PoCの`api`、`mcp`、`proxy`はこのCompose起動で置き換わらない。`a
 `compose.product-v1.yaml`には`product-v1-migrate`サービスがあり、DBがhealthyになったらAlembicで`0001_initial`へupgradeします。**この処理が完了するまで`api-v1`は起動しません**。APIや登録CLIがアクセス時にCREATE TABLEすることはありません。
 
 ```bash
-docker compose -f compose.yaml -f compose.product-v1.yaml run --rm product-v1-migrate
-docker compose -f compose.yaml -f compose.product-v1.yaml exec api-v1 python -m product_v1.migrate check
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml run --rm product-v1-migrate
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml exec api-v1 python -m product_v1.migrate check
 ```
 
 - 既存PoCと製品のDB表は名前空間を分離。`v1_alembic_version`のみ製品版のmigration履歴を表現します。
@@ -67,7 +67,7 @@ docker compose -f compose.yaml -f compose.product-v1.yaml exec api-v1 python -m 
 ## 2. デバイス登録
 
 ```bash
-docker compose -f compose.yaml -f compose.product-v1.yaml exec api-v1 \
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml exec api-v1 \
   python -m product_v1.admin --display-name "Synthetic test vehicle"
 ```
 
@@ -79,15 +79,15 @@ DB管理者だけがアクセスできるローカルCLIを使用します。**H
 
 ```bash
 # 端末の有効／失効状態を確認する
-docker compose -f compose.yaml -f compose.product-v1.yaml exec api-v1 \
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml exec api-v1 \
   python -m product_v1.credentials status --device-id DEVICE_UUID
 
 # トークンを再発行（古いトークンはこの時点で無効）
-docker compose -f compose.yaml -f compose.product-v1.yaml exec api-v1 \
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml exec api-v1 \
   python -m product_v1.credentials rotate --device-id DEVICE_UUID
 
 # 端末を恒久失効（2回目以降の実行も冪等）
-docker compose -f compose.yaml -f compose.product-v1.yaml exec api-v1 \
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml exec api-v1 \
   python -m product_v1.credentials revoke --device-id DEVICE_UUID
 ```
 

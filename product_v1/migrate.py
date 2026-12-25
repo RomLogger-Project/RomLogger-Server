@@ -14,10 +14,10 @@ def config() -> Config:
     return cfg
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="RomLogger product-v1 migrations")
     parser.add_argument("action", choices=("upgrade", "current", "history", "check"))
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     cfg = config()
     if args.action == "upgrade":
         command.upgrade(cfg, "head")

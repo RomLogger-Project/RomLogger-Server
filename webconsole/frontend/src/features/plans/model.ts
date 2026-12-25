@@ -1,5 +1,7 @@
 // Pure helpers for the plans screens (no Vue, no I/O): labels, the confirm-hash check,
 // before/after comparison, draft building and the lifecycle view. Unit-tested in model.test.ts.
+import { tx } from '@/shared/i18n'
+import { serverMessage } from '@/shared/serverMessage'
 import type {
   Actor, ApplyResponse, ApprovalState, DraftRequest, PlanAction, PlanCommand, PlanDetail, PlannableParameter,
   PlanLimits, PlanParameter, PlanState, PlanStateFilter, ValidationProblem,
@@ -8,74 +10,74 @@ import type {
 type Tone = 'success' | 'warning' | 'error' | 'info' | 'grey'
 
 export const STATE_LABEL: Record<PlanState, { text: string; tone: Tone; help: string }> = {
-  draft: { text: '下書き', tone: 'info', help: '下書きです。端末へは何も登録されていません' },
-  approved: { text: '有効', tone: 'success', help: '端末へ配送できる計画です。端末の適用はまだとは限りません（下の段階を参照）' },
-  rejected: { text: '却下', tone: 'grey', help: '却下されました。承認できません' },
-  revoked: { text: '承認取消', tone: 'grey', help: '配送が取り消されました' },
-  expired: { text: '期限切れ', tone: 'warning', help: '下書きまたは配送の期限が切れました。端末が適用済みの設定は、期限が切れても元には戻りません（下の段階を参照）' },
-  superseded: { text: '置き換え済み', tone: 'grey', help: '同じタスクの新しい改訂（または新しい計画）に置き換えられました' },
+  draft: { text: tx('plans.draft2'), tone: 'info', help: tx('plans.notSentToTheDevice') },
+  approved: { text: tx('common.active'), tone: 'success', help: tx('plans.readyToSendToThe') },
+  rejected: { text: tx('plans.reject'), tone: 'grey', help: tx('plans.rejected2') },
+  revoked: { text: tx('plans.approvalRevoked'), tone: 'grey', help: tx('plans.sendingWasWithdrawn') },
+  expired: { text: tx('common.expired'), tone: 'warning', help: tx('plans.expiredSettingsAlreadyAppliedOn') },
+  superseded: { text: tx('plans.replaced'), tone: 'grey', help: tx('plans.replacedByANewerPlan') },
 }
 export const APPROVAL_LABEL: Record<ApprovalState, string> = {
-  pending: '未判断', approved: '承認', rejected: '却下', revoked: '取消', expired: '期限切れ',
+  pending: tx('plans.undecided'), approved: tx('plans.approval'), rejected: tx('plans.reject'), revoked: tx('common.canceled'), expired: tx('common.expired'),
 }
 export const FILTERS: { value: PlanStateFilter | null; text: string }[] = [
-  { value: null, text: 'すべて' }, { value: 'approved', text: '有効' },
-  { value: 'pending', text: '下書き' }, { value: 'rejected', text: '却下' }, { value: 'revoked', text: '取消' },
-  { value: 'expired', text: '期限切れ' }, { value: 'superseded', text: '置き換え済み' },
+  { value: null, text: tx('common.all') }, { value: 'approved', text: tx('common.active') },
+  { value: 'pending', text: tx('plans.draft2') }, { value: 'rejected', text: tx('plans.reject') }, { value: 'revoked', text: tx('common.canceled') },
+  { value: 'expired', text: tx('common.expired') }, { value: 'superseded', text: tx('plans.replaced') },
 ]
 export const ACTION_LABEL: Record<PlanAction, string> = {
-  approve: '承認', reject: '却下', revoke: '承認取消', issue: '端末へ配送登録',
+  approve: tx('plans.approval'), reject: tx('plans.reject'), revoke: tx('plans.approvalRevoked'), issue: tx('plans.sendToDevice3'),
 }
 export const ORIGIN_LABEL: Record<Actor['origin'], string> = {
-  mcp: 'AI（MCP）', web_admin: 'Web管理画面', cli: '管理CLI', other: 'その他',
+  mcp: tx('plans.aiMcp'), web_admin: tx('plans.webConsole'), cli: tx('plans.serverCommand'), other: tx('plans.other'),
 }
 export function actorText(a: Actor | null | undefined): string {
   if (!a) return '—'
-  const who = `${ORIGIN_LABEL[a.origin] ?? a.origin}（${a.hint}）`
-  return a.automatic ? `自動受付・人の承認なし、要求元 ${who}` : who
+  const who = tx('common.joinNameId', { name: ORIGIN_LABEL[a.origin] ?? a.origin, id: a.hint })
+  return a.automatic ? tx('plans.acceptedAutomatically2', { who }) : who
 }
 
 export const AVAILABILITY_LABEL: Record<string, { text: string; tone: Tone }> = {
-  verified_readable: { text: '読み取り確認済み', tone: 'success' },
-  possibly_supported: { text: '対応の可能性（未確認）', tone: 'warning' },
-  defined: { text: '定義のみ（端末の提供は未確認）', tone: 'warning' },
-  unsupported: { text: '非対応', tone: 'error' },
+  verified_readable: { text: tx('plans.verifiedReadable'), tone: 'success' },
+  possibly_supported: { text: tx('common.notVerified'), tone: 'warning' },
+  defined: { text: tx('common.notVerified'), tone: 'warning' },
+  unsupported: { text: tx('plans.notSupported'), tone: 'error' },
 }
 export function availabilityLabel(a: string | undefined, verified?: boolean): { text: string; tone: Tone } {
   if (a && AVAILABILITY_LABEL[a]) {
     // never label something "confirmed" unless the server says verified
-    if (a === 'verified_readable' && verified === false) return { text: '未確認', tone: 'warning' }
+    if (a === 'verified_readable' && verified === false) return { text: tx('common.notVerified'), tone: 'warning' }
     return AVAILABILITY_LABEL[a]
   }
-  return { text: a ? `未確認（${a}）` : '不明', tone: 'warning' }
+  return { text: a ? tx('common.notVerified') : tx('common.unknown'), tone: 'warning' }
 }
 
 export function problemText(p: ValidationProblem): string {
   const pid = p.parameter_id ? `${p.parameter_id}: ` : ''
   switch (p.code) {
-    case 'UNKNOWN_PARAMETER': return `${pid}この車両の計測項目として定義されていません`
-    case 'UNSUPPORTED_PARAMETER': return `${pid}この車両では非対応です`
-    case 'UNVERIFIED_CAPABILITY': return `${pid}読み取りが未確認です（${availabilityLabel(p.availability).text}）。実際に読めるかは端末が確かめます`
-    case 'RATE_TOO_HIGH': return `${pid}周期が上限（${p.max_rate_hz} Hz）を超えています`
-    case 'TOO_MANY_PARAMETERS': return `${p.sensor_kind ? p.sensor_kind.toUpperCase() + ' の' : '全体の'}項目数 ${p.count} が上限 ${p.max_parameters} を超えています`
-    case 'MIXED_RATES': return `${(p.sensor_kind ?? '').toUpperCase()} の周期が混在しています（${(p.rates_hz ?? []).join('、')} Hz）。1つの周期にそろえてください`
-    case 'RATE_TOO_LOW': return `${(p.sensor_kind ?? '').toUpperCase()} の周期が低すぎます。${p.min_rate_hz} Hz 以上にしてください`
-    case 'KLINE_CAPACITY': return `ECU ${p.count} 項目を ${p.requested_rate_hz} Hz で読むと K-Line の通信容量を超える見込みです。${p.max_rate_hz} Hz 以下にするか、項目を減らすか、ECU の周期をすべて空欄（端末の最大の速さ）にしてください`
+    case 'UNKNOWN_PARAMETER': return tx('plans.notDefinedAsAParameter', { prefix: pid })
+    case 'UNSUPPORTED_PARAMETER': return tx('plans.notSupportedByThisVehicle', { prefix: pid })
+    case 'UNVERIFIED_CAPABILITY': return tx('plans.notVerifiedAsReadable', { prefix: pid })
+    case 'RATE_TOO_HIGH': return tx('plans.theRateIsOverThe', { prefix: pid, hz: p.max_rate_hz })
+    case 'TOO_MANY_PARAMETERS': return tx('plans.parametersIsOverTheLimit', { prefix: p.sensor_kind ? p.sensor_kind.toUpperCase() + tx('plans.separator') : tx('plans.total'), count: p.count, max: p.max_parameters })
+    case 'MIXED_RATES': return tx('plans.hasMixedRatesHzUse', { kind: (p.sensor_kind ?? '').toUpperCase(), rates: (p.rates_hz ?? []).join(tx('common.separator')) })
+    case 'RATE_TOO_LOW': return tx('plans.theRateIsTooLow', { kind: (p.sensor_kind ?? '').toUpperCase(), hz: p.min_rate_hz })
+    case 'KLINE_CAPACITY': return tx('plans.readingEcuParametersAtHz', { count: p.count, hz: p.requested_rate_hz, max: p.max_rate_hz })
     default: return `${pid}${p.code}`
   }
 }
 const REFUSAL_TEXT: Record<string, string> = {
-  validation_failed: 'この項目・周期では計測できません',
-  delivery_disabled: 'Server の配送機能が無効です',
-  no_permitted_device: 'この車両に、計画の配送を許可した端末がありません。端末ごとの許可は管理者が Server のコマンドで行います（最初の1回だけ）',
-  device_not_permitted: '選んだ端末には配送が許可されていません',
-  device_ambiguous: '配送を許可した端末が複数あります。端末を選んでください',
-  safety_command_pending: '未完了の停止指示があります',
-  change_in_progress: '端末が前の変更を取得または適用しています。終わってからもう一度お試しください',
-  device_state_unresolved: '前の変更の結果が不明です。端末の報告を待つか、管理者が Server のコマンドで終結してください',
+  validation_failed: tx('plans.theseParametersAndRatesCannot'),
+  delivery_disabled: tx('common.remoteChangesAreDisabledOn'),
+  no_permitted_device: tx('plans.thisVehicleHasNoDevice2'),
+  device_not_permitted: tx('common.theSelectedDeviceDoesNot'),
+  device_ambiguous: tx('common.selectADevice'),
+  safety_command_pending: tx('common.aStopRequestIsStill'),
+  change_in_progress: tx('plans.thePreviousChangeIsBeing'),
+  device_state_unresolved: tx('plans.theResultOfThePrevious'),
 }
 export function refusalText(r: Extract<ApplyResponse, { accepted: false }>): string {
-  return `変更していません。${REFUSAL_TEXT[r.reason] ?? r.message}`
+  return tx('plans.notChanged', { reason: REFUSAL_TEXT[r.reason] ?? serverMessage(r.reason, r.message) })
 }
 export const hasUnverified = (problems: ValidationProblem[]) => problems.some((p) => p.code === 'UNVERIFIED_CAPABILITY')
 
@@ -91,11 +93,11 @@ export function checkConfirm(input: string, contentHash: string): 'empty' | 'sho
   return contentHash.toLowerCase().startsWith(v) ? 'ok' : 'mismatch'
 }
 export const CONFIRM_HINT: Record<ReturnType<typeof checkConfirm>, string> = {
-  empty: '表示中の12桁を自分で入力してください',
-  short: `${MIN_CONFIRM}桁以上入力してください`,
-  not_hex: '0〜9 と a〜f だけを入力してください',
-  mismatch: '表示中の計画の内容ハッシュと一致しません',
-  ok: '一致しています',
+  empty: tx('plans.enterTheFirst12Digits3'),
+  short: tx('plans.enterAtLeastDigits', { min: MIN_CONFIRM }),
+  not_hex: tx('plans.useOnly09And'),
+  mismatch: tx('plans.doesNotMatchTheFingerprint'),
+  ok: tx('plans.matches'),
 }
 /** 0123456789ab -> "0123 4567 89ab" (easier to read aloud) */
 export function groupHash(h: string): string { return (h.match(/.{1,4}/g) ?? []).join(' ') }
@@ -118,27 +120,27 @@ export function diffParameters(base: PlanParameter[] | null | undefined, current
   for (const old of b.values()) rows.push({ parameter_id: old.parameter_id, name: old.name ?? null, unit: old.unit ?? null, before: old.rate_hz, after: undefined, kind: 'removed' })
   return rows
 }
-export const rateText = (r: number | null | undefined) => r === undefined ? '—' : r === null ? '既定' : `${r} Hz`
+export const rateText = (r: number | null | undefined) => r === undefined ? '—' : r === null ? tx('plans.default') : `${r} Hz`
 
 // ---- lifecycle: plan → approval → delivery queue → device ACK/apply → observation ----
 export type StepState = 'done' | 'current' | 'todo' | 'stopped' | 'na'
 export interface Step { key: 'draft' | 'approval' | 'queued' | 'device' | 'observed'; title: string; state: StepState; text: string }
 
 const APPLY_TEXT: Record<string, string> = {
-  not_started: '端末からの報告なし', received: '端末が受信を報告（ACK）', applying: '端末が適用中と報告',
-  applied_unverified: '端末が適用を報告（Server未確認）', verified: '端末が適用・確認を報告', failed: '端末が失敗を報告',
-  rejected: '端末が拒否を報告', expired: '期限切れ（端末の報告なし）', cancelled: '取消（配送前）', unknown: '不明（結果を確認できません）',
+  not_started: tx('plans.noReportFromTheDevice'), received: tx('plans.receivedByTheDevice'), applying: tx('plans.beingAppliedByTheDevice'),
+  applied_unverified: tx('plans.appliedByTheDeviceMeasurement'), verified: tx('plans.appliedByTheDevice'), failed: tx('common.failedOnTheDevice'),
+  rejected: tx('common.rejectedByTheDevice'), expired: tx('plans.expiredNoReportFromThe'), cancelled: tx('plans.canceledBeforeSending'), unknown: tx('plans.unknownResultCannotBeConfirmed'),
 }
 const DELIVERY_TEXT: Record<string, string> = {
-  pending: '配送待ち（端末の取得前）', leased: '端末が取得中', delivered: '端末へ配送済み', not_delivered: '配送されずに終了',
+  pending: tx('plans.waitingToSend'), leased: tx('plans.beingReceivedByTheDevice'), delivered: tx('plans.sentToTheDevice'), not_delivered: tx('plans.endedWithoutSending'),
 }
 const QUALITY_TEXT: Record<string, string> = {
-  not_applicable: '対象外', awaiting_observations: '観測待ち', observed: '計画どおりの観測を確認', unverifiable: '確認できません',
+  not_applicable: tx('plans.notApplicable'), awaiting_observations: tx('plans.waitingForMeasurement'), observed: tx('plans.measuringAsPlanned'), unverifiable: tx('plans.cannotBeConfirmed'),
 }
 export const applyText = (s: string) => APPLY_TEXT[s] ?? s
 export const deliveryText = (s: string, outcome?: string | null) =>
-  s === 'pending' && outcome === 'waiting_for_recording' ? '記録待ち（次の記録で ECU の値が届いたら配送）' : DELIVERY_TEXT[s] ?? s
-export const qualityText = (q: PlanCommand['stages']['quality']) => (QUALITY_TEXT[q.state] ?? q.state) + (q.synthetic ? '（合成データ）' : '')
+  s === 'pending' && outcome === 'waiting_for_recording' ? tx('plans.waitingForARecordingSent') : DELIVERY_TEXT[s] ?? s
+export const qualityText = (q: PlanCommand['stages']['quality']) => (QUALITY_TEXT[q.state] ?? q.state)
 
 /** Most advanced command (latest issued) drives the summary; every command is listed separately too. */
 export function lifecycle(d: Pick<PlanDetail, 'state' | 'approval' | 'commands' | 'history' | 'outcome'>): Step[] {
@@ -146,17 +148,17 @@ export function lifecycle(d: Pick<PlanDetail, 'state' | 'approval' | 'commands' 
   const stopped = d.state === 'rejected' || d.state === 'revoked' || d.state === 'superseded' || d.state === 'expired'
   const cmd = d.commands[d.commands.length - 1]
   const steps: Step[] = [
-    { key: 'draft', title: '計画案', state: 'done', text: '下書きとして保存済み' },
+    { key: 'draft', title: tx('plans.plan'), state: 'done', text: tx('plans.savedAsDraft') },
     {
-      key: 'approval', title: d.approval.basis === 'direct_request' ? '技術検証' : '承認', text: d.approval.basis === 'direct_request' ? `検証に合格し自動受付（人の承認なし）${d.state === 'revoked' ? '・その後取消' : ''}` : approvedEver ? `承認済み${d.state === 'revoked' ? '（その後取消）' : d.state === 'expired' ? '（承認の期限切れ）' : d.state === 'superseded' ? '（別の計画の承認で完了扱い）' : ''}` : d.state === 'rejected' ? '却下' : stopped ? `未承認のまま${STATE_LABEL[d.state].text}` : '承認待ち',
+      key: 'approval', title: d.approval.basis === 'direct_request' ? tx('plans.accepted') : tx('plans.approval'), text: d.approval.basis === 'direct_request' ? tx('plans.acceptedAutomatically3', { note: d.state === 'revoked' ? tx('plans.thenRevoked') : '' }) : approvedEver ? tx('plans.approved', { note: d.state === 'revoked' ? tx('plans.thenRevoked2') : d.state === 'expired' ? tx('plans.approvalExpired') : d.state === 'superseded' ? tx('plans.replacedByAnotherPlan') : '' }) : d.state === 'rejected' ? tx('plans.reject') : stopped ? tx('plans.notApproved', { state: STATE_LABEL[d.state].text }) : tx('plans.waitingForApproval'),
       state: approvedEver ? (d.state === 'revoked' ? 'stopped' : 'done') : stopped ? 'stopped' : 'current',
     },
-    { key: 'queued', title: '配送登録', state: 'todo', text: '未登録' },
-    { key: 'device', title: '端末ACK・適用', state: 'todo', text: '—' },
-    { key: 'observed', title: '観測確認', state: 'todo', text: '—' },
+    { key: 'queued', title: tx('plans.sending'), state: 'todo', text: tx('plans.notRegistered') },
+    { key: 'device', title: tx('plans.applyingOnDevice'), state: 'todo', text: '—' },
+    { key: 'observed', title: tx('plans.measurementCheck'), state: 'todo', text: '—' },
   ]
   if (!cmd) {
-    if (approvedEver && d.state === 'approved') { steps[2].state = 'current'; steps[2].text = '配送登録なし（配送を許可した端末に登録できます）' }
+    if (approvedEver && d.state === 'approved') { steps[2].state = 'current'; steps[2].text = tx('plans.notRegistered') }
     if (stopped) for (const s of steps.slice(2)) s.state = 'na'
     return steps
   }
@@ -179,36 +181,36 @@ export interface Selection { parameter_id: string; rate_hz: number | null }
 export interface DraftCheck { ok: boolean; errors: string[]; warnings: string[] }
 export const PURPOSE_MAX = 500
 export const DRAFT_EXPIRY_OPTIONS = [
-  { value: 3600, text: '1時間' }, { value: 6 * 3600, text: '6時間' }, { value: 86400, text: '1日' }, { value: 7 * 86400, text: '7日' },
+  { value: 3600, text: tx('common.n1Hour') }, { value: 6 * 3600, text: tx('common.n6Hours') }, { value: 86400, text: tx('plans.n1Day') }, { value: 7 * 86400, text: tx('plans.n7Days') },
 ]
 export const APPROVAL_OPTIONS = [
-  { value: 900, text: '15分' }, { value: 3600, text: '1時間' }, { value: 6 * 3600, text: '6時間' }, { value: 86400, text: '24時間' },
+  { value: 900, text: tx('common.n15Min') }, { value: 3600, text: tx('common.n1Hour') }, { value: 6 * 3600, text: tx('common.n6Hours') }, { value: 86400, text: tx('common.n24Hours') },
 ]
 
 /** Client-side pre-check only (the server validates again and stores problems on the draft). */
 export function checkDraft(purpose: string, sel: Selection[], catalog: PlannableParameter[], limits: PlanLimits | null): DraftCheck {
   const errors: string[] = []; const warnings: string[] = []
   const p = purpose.trim()
-  if (!p) errors.push('目的を入力してください')
-  else if (p.length > PURPOSE_MAX) errors.push(`目的は${PURPOSE_MAX}文字以内にしてください`)
-  if (!sel.length) errors.push('計測項目を1つ以上選んでください')
+  if (!p) errors.push(tx('plans.enterThePurpose'))
+  else if (p.length > PURPOSE_MAX) errors.push(tx('plans.thePurposeCanBeUp', { max: PURPOSE_MAX }))
+  if (!sel.length) errors.push(tx('plans.selectAtLeastOneParameter'))
   const byId = new Map(catalog.map((c) => [c.parameter_id, c]))
   const counts: Record<string, number> = {}
   for (const s of sel) {
     const c = byId.get(s.parameter_id)
-    if (!c) { errors.push(`${s.parameter_id}: この車両の計測項目一覧にありません`); continue }
+    if (!c) { errors.push(tx('plans.cannotBeMeasuredOnThis', { id: s.parameter_id })); continue }
     counts[c.sensor_kind] = (counts[c.sensor_kind] ?? 0) + 1
-    if (c.availability === 'unsupported') errors.push(`${s.parameter_id}: 非対応の項目です`)
-    else if (!c.verified) warnings.push(`${s.parameter_id}: 読み取り未確認（実際に読めるかは端末が確かめます）`)
-    if (s.rate_hz !== null && !(Number.isFinite(s.rate_hz) && s.rate_hz > 0)) errors.push(`${s.parameter_id}: 周期は正の数か空欄にしてください`)
-    else if (s.rate_hz !== null && s.rate_hz > c.max_rate_hz) errors.push(`${s.parameter_id}: 周期が上限 ${c.max_rate_hz} Hz を超えています`)
+    if (c.availability === 'unsupported') errors.push(tx('plans.notSupported2', { id: s.parameter_id }))
+    else if (!c.verified) warnings.push(tx('plans.notVerifiedAsReadable2', { id: s.parameter_id }))
+    if (s.rate_hz !== null && !(Number.isFinite(s.rate_hz) && s.rate_hz > 0)) errors.push(tx('plans.enterAPositiveRateOr', { id: s.parameter_id }))
+    else if (s.rate_hz !== null && s.rate_hz > c.max_rate_hz) errors.push(tx('plans.theRateIsOverThe2', { id: s.parameter_id, hz: c.max_rate_hz }))
   }
   if (limits) {
     for (const [k, n] of Object.entries(counts)) {
       const cap = limits.per_sensor[k as keyof PlanLimits['per_sensor']]?.max_parameters
-      if (cap !== undefined && n > cap) errors.push(`${k.toUpperCase()} の項目数 ${n} が上限 ${cap} を超えています`)
+      if (cap !== undefined && n > cap) errors.push(tx('plans.parametersIsOverTheLimit2', { kind: k.toUpperCase(), count: n, max: cap }))
     }
-    if (sel.length > limits.max_total_parameters) errors.push(`項目数 ${sel.length} が全体の上限 ${limits.max_total_parameters} を超えています`)
+    if (sel.length > limits.max_total_parameters) errors.push(tx('plans.parametersIsOverTheTotal', { count: sel.length, max: limits.max_total_parameters }))
   }
   return { ok: errors.length === 0, errors, warnings }
 }

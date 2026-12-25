@@ -19,7 +19,8 @@ Three kinds of connection, one database:
   vehicles (create/rename), pairing-code issue/revoke, device revocation, plan
   draft/approve/reject/revoke/simulated issue, append-only ``v1_admin_audit`` INSERT.
   Never reads ``v1_devices.token_sha256`` or ``v1_enrollment_codes.code_hmac``
-  (column-level SELECT, ``COLUMN_SELECT``), no MCP grant tables, no DDL, no PoC tables.
+  (column-level SELECT, ``COLUMN_SELECT``), no DDL, no PoC tables. Since 0016 it also edits
+  the server settings and who may use the vehicle data through an AI (MCP grants).
   Managed only when ``ROMLOGGER_ADMIN_DB_PASSWORD`` is set or the role already exists,
   so deployments without the management API keep exactly the app/mcp behaviour.
 
@@ -70,6 +71,7 @@ KINDS = ("app", "mcp", "admin")
 
 LOCK_COLUMN = ("created_at",)  # column UPDATE that only enables SELECT ... FOR UPDATE
 R, RI, I, D = ("SELECT",), ("SELECT", "INSERT"), ("INSERT",), ("DELETE",)
+RID = ("SELECT", "INSERT", "DELETE")
 
 # table -> (app, mcp, admin) privileges, table-level. Empty tuple = no table-level access
 # (column-level SELECT may still be granted by COLUMN_SELECT). UPDATE is never granted
@@ -85,7 +87,7 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "v1_records":               (RI,  R,   R),    # admin: last received, plan observation check
     "v1_values":                (RI,  R,   R),
     "v1_latest_values":         (RI,  R,   ()),   # 0014: ingest upsert via COLUMN_UPDATE
-    "v1_value_buckets":         (RI,  R,   ()),   # 0015: ingest upsert via COLUMN_UPDATE
+    "v1_value_buckets":         (RI,  R,   ()),   # 0017: ingest upsert via COLUMN_UPDATE
     "v1_device_status":         (RI,  R,   R),
     "v1_capability_snapshots":  (RI,  R,   R),
     "v1_capability_parameters": (RI,  R,   R),
@@ -97,10 +99,11 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "v1_measurement_plans":     (R,   RI,  RI),
     "v1_plan_revisions":        (R,   RI,  RI),
     "v1_plan_decisions":        (R,   RI,  RI),
-    "v1_mcp_subjects":          ((),  R,   ()),
-    "v1_mcp_role_grants":       ((),  R,   ()),
-    "v1_mcp_vehicle_grants":    ((),  R,   ()),
-    "v1_mcp_grant_audit":       ((),  (),  ()),
+    "v1_mcp_subjects":          ((),  R,   RI),   # admin: AI access screen (ai_access.py)
+    "v1_mcp_role_grants":       ((),  R,   RID),
+    "v1_mcp_vehicle_grants":    ((),  R,   RID),
+    "v1_mcp_grant_audit":       ((),  (),  I),
+    "v1_server_settings":       (R,   R,   RI),   # 0016: no secrets; admin: upsert
     "v1_enrollment_codes":      (R,   (),  I),    # #101; admin issue (COLUMN_SELECT, no code_hmac)
     "v1_enrollment_attempts":   (RI,  (),  D),    # #101; admin prunes old slots in issue_code
     "v1_admin_audit":           ((),  (),  I),    # W3 0009: append-only, INSERT only
@@ -155,17 +158,20 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "admin": {
         "v1_vehicles": ("display_name",),        # rename; also enables SELECT ... FOR UPDATE
-        "v1_devices": ("revoked_at",),           # credentials.revoke_device
+        # credentials.revoke_device; which device may receive remote changes (Web Console)
+        "v1_devices": ("revoked_at", "plan_delivery_mode"),
         "v1_enrollment_codes": ("revoked_at",),  # supersede/revoke pending codes
         "v1_tasks": ("state",),                  # measurement.approval (W4)
         "v1_approval_scopes": ("revoked_at",),
         "v1_command_requests": ("status", "updated_at"),
         "v1_display_requests": ("status", "status_reason", "updated_at"),   # S12 supersede/cancel
         "v1_logger_definitions": ("ended_at", "content"),   # 0012: end + erase (trigger-enforced)
+        "v1_mcp_subjects": ("label", "disabled_at"),
+        "v1_server_settings": ("value", "updated_at"),
     },
 }
 # Tables whose serial sequence the role must be able to use (INSERT with default id).
-SEQUENCE_USE = {"app": ("v1_reconciliations",), "mcp": (), "admin": ()}
+SEQUENCE_USE = {"app": ("v1_reconciliations",), "mcp": (), "admin": ("v1_mcp_grant_audit",)}
 
 TABLE_PRIVS = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER")
 ROLE_NAME = re.compile(r"^[a-z_][a-z0-9_]{2,62}$")

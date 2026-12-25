@@ -50,12 +50,12 @@ Status and profile data are read from **local** C3 RRBridge HTTP. Control is `PO
 
 ```bash
 git pull --ff-only
-docker compose -f compose.yaml -f compose.voice-demo.yaml up -d --build
-docker compose -f compose.yaml -f compose.voice-demo.yaml ps
+docker compose -f compose.poc.yaml -f compose.voice-demo.yaml up -d --build
+docker compose -f compose.poc.yaml -f compose.voice-demo.yaml ps
 curl -i http://127.0.0.1:18767/mcp    # expected 401 without token
 ```
 
-If a local edit to compose.yaml conflicts, **do not reset or overwrite it**. Keep existing port 18767.
+If a local edit to compose.poc.yaml conflicts, **do not reset or overwrite it**. Keep existing port 18767.
 
 ### B. Mock-only test first
 

@@ -32,7 +32,7 @@ describe('countdown', () => {
 describe('adminErrorMessage', () => {
   it('maps contract error codes to guidance', () => {
     expect(adminErrorMessage(new AdminError(503, 'enrollment_unavailable', 'x'))).toContain('ペアリングが無効')
-    expect(adminErrorMessage(new AdminError(500, 'audit_failed', 'x'))).toContain('監査記録に失敗')
+    expect(adminErrorMessage(new AdminError(500, 'audit_failed', 'x'))).toContain('操作の履歴を保存できませんでした')
     expect(adminErrorMessage(new AdminError(409, 'conflict', '確認 ID が一致しません'))).toContain('確認 ID')
     expect(adminErrorMessage(new AdminError(403, 'forbidden', 'x'))).toContain('オーナー')
     expect(adminErrorMessage(new Error('boom'))).toBe('予期しないエラーが発生しました')

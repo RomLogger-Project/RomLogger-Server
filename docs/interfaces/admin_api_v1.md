@@ -167,6 +167,10 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 
 - 監査 `device.revoke`。再登録は新しいペアリングコードの発行（§5.1）で行う。
 
+### 4.3 POST /admin/v1/devices/{device_id}/remote-changes（0.4）
+
+本文 `{"allowed": true}`。計測項目・表示・記録開始の指示を受け取る端末を決める（CLI の端末許可と同じ値）。200 `{"device_id","allowed"}`、端末がなければ 404。監査 `device.remote_changes`。サーバー全体のスイッチ（§8 `plan_delivery`）もオンのときだけ届く。
+
 ## 5. ペアリングコード
 
 ### 5.1 POST /admin/v1/enrollment-codes
@@ -222,7 +226,8 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 
 管理 API は専用ロールで接続する（`product_v1/db_roles.py`、`--admin-role`、既定 `romlogger_admin`、パスワード `ROMLOGGER_ADMIN_DB_PASSWORD`）。app/mcp/owner とは別。
 
-- 読まない列：`v1_devices.token_sha256`、`v1_enrollment_codes.code_hmac`（列単位 SELECT で除外）。MCP 権限表（`v1_mcp_*`）・`v1_reconciliations`・PoC 表には権限なし。
+- 読まない列：`v1_devices.token_sha256`、`v1_enrollment_codes.code_hmac`（列単位 SELECT で除外）。`v1_reconciliations`・PoC 表には権限なし。
+- 0016 から：`v1_server_settings`（SELECT・INSERT・UPDATE）、MCP の付与表（`v1_mcp_subjects` は追加と `label`・`disabled_at` の更新、役割と車両の付与は追加と削除、`v1_mcp_grant_audit` は INSERT だけ）、`v1_devices.plan_delivery_mode` の UPDATE。
 - 書く列：`v1_vehicles`（INSERT、UPDATE は `display_name` のみ）、`v1_devices.revoked_at`、`v1_enrollment_codes`（INSERT、UPDATE は `revoked_at` のみ）、`v1_enrollment_attempts`（1 日より古い計数の DELETE のみ。既存の発行処理が掃除する）、`v1_admin_audit`（INSERT のみ。SELECT/UPDATE/DELETE なし）。
 - `v1_logger_definitions`（#164）は登録・削除と、本文以外の列の読取りだけ。本文は読めない。
 - 計測計画（W4-A）に必要な権限も同じロールに入れる（`admin_api_v1_plans.md`）。
@@ -231,14 +236,36 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 - 撤去（rollback）：管理 API を停止し、owner で `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM romlogger_admin; DROP OWNED BY romlogger_admin; DROP ROLE romlogger_admin;`。`v1_admin_audit` 表は監査履歴として残す（0009 の downgrade は拒否する）。残しても取り込み・MCP に影響しない。
 - 注意：ロールはクラスター共通。同じクラスターの別 DB で既定名 `romlogger_admin` が存在すると、その DB の `check` でも検査対象になる（試験では一意の名前を `--admin-role` で渡す）。
 
-## 8. 監査（`v1_admin_audit`、migration 0009）
+## 8. サーバー設定（0.4、migration 0016）
+
+`GET /admin/v1/settings` → `{"values": {...}, "locked": [...]}`。`POST` は変える項目だけを送り、同じ形を返す。
+
+| 項目 | 既定 | 内容 | 優先する環境変数 |
+| --- | --- | --- | --- |
+| `public_url` | 空 | https の origin（http は localhost だけ）。末尾の `/` は除く | `MCP_BASE_URL`（この場合は AI 接続だけの URL） |
+| `plan_delivery` | false | 許可した端末へ変更を届ける | `ROMLOGGER_ENABLE_COMMAND_CLAIM`、`ROMLOGGER_ENABLE_SIMULATED_PLAN_DELIVERY` |
+| `announce_gzip` | true | 計測データの gzip を端末に案内する | `ROMLOGGER_ANNOUNCE_GZIP` |
+| `ai_enabled` | false | AI 接続 | `MCP_BASE_URL`（MCP を環境変数で動かしている場合） |
+| `ai_clients` | `chatgpt`,`claude` | 接続を許すアプリ。ほかに `local_apps`（同じ PC の loopback だけ） | 同上 |
+
+- 空でない環境変数が優先し、`locked` に入る。変えようとすると 409 `setting_locked`。
+- 422：`invalid_public_url`、`public_url_needs_https`、`invalid_value`。監査 `settings.change`。秘密値は入れない。
+- `product-mcp`（`MCP_SETTINGS=db`）は数秒ごとに設定を見て、変わっていれば自分で起動し直す。
+
+## 9. AI の権限（0.4）
+
+- `GET /admin/v1/ai-access` → `{"local_issuer","access":[{"subject","label","disabled","roles","vehicle_ids"}]}`
+- `POST /admin/v1/ai-access`：`{"subject","label"?,"roles","vehicle_ids"}` で、その人の権限を置き換える。`roles` は `reader`・`planner` だけ（`planner` には `reader` が必要）。`approver` など CLI で付けた役割は残す。
+- 422：`invalid_subject`、`invalid_role`、`invalid_label`、`unknown_vehicle`。監査は `v1_admin_audit` の `ai_access.change` と、CLI と同じ `v1_mcp_grant_audit`。
+
+## 10. 監査（`v1_admin_audit`、migration 0009）
 
 | 列 | 内容 |
 | --- | --- |
 | `audit_id` | UUID |
 | `at` | 時刻（DB の now()） |
 | `subject_sha256` | 呼び出し主体の SHA-256。0.2 以降は assertion の `sub`（`web:<user_id>`）、0.1 の行は `access:<sub>`（メールアドレス・ユーザー名は記録しない） |
-| `action` | `vehicle.create` / `vehicle.rename` / `device.revoke` / `enrollment_code.issue` / `enrollment_code.revoke_pending`（W4 は `plan.*`、S12 は `display.apply`・`display.cancel`、対象は `display_request`。#164 は `logger_definition.register`・`logger_definition.remove`、対象は `logger_definition`、拒否時は `vehicle`） |
+| `action` | `vehicle.create` / `vehicle.rename` / `device.revoke` / `enrollment_code.issue` / `enrollment_code.revoke_pending`（W4 は `plan.*`、S12 は `display.apply`・`display.cancel`、対象は `display_request`。#164 は `logger_definition.register`・`logger_definition.remove`、対象は `logger_definition`、拒否時は `vehicle`。0.4 は `settings.change`・`ai_access.change`・`device.remote_changes`） |
 | `target_kind` / `target_id` | `vehicle` / `device` / `plan_revision` 等と ID |
 | `result` | `ok` または `denied:<code>` / `error:<code>` |
 
@@ -246,8 +273,9 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 - 行は変更・削除できない（トリガー）。管理ロールは INSERT のみ。
 - 記録は業務処理の後に別トランザクションで行う。記録に失敗したら 500 `audit_failed` を返す（操作自体は完了している可能性がある。冪等な操作なので状態を確認して再実行する）。
 
-## 9. 版の履歴
+## 11. 版の履歴
 
 - 0.1（2026-12-21）：初版。
 - 0.2（2026-12-21、W6-C #140）：認証を Cloudflare Access JWT から Web 署名の内部 assertion（§1.2）へ置換。`ROMLOGGER_ADMIN_ACCESS_AUD/ISSUER/JWKS_URL/JWKS_FILE`・`ROMLOGGER_ADMIN_OWNER_EMAILS` を廃止し `ROMLOGGER_ADMIN_WEB_ASSERTION_KEY` を追加。エンドポイント・本文・役割・監査の形は不変。
 - 0.3（2026-12-22、#164）：ロガー定義XMLの登録・照会・削除（§3.5）を追加。既存のエンドポイントは不変。
+- 0.4（2026-12-25）：サーバー設定（§8）、AI の権限（§9）、端末ごとの遠隔変更の許可（§4.3）を追加。既存のエンドポイントは不変。

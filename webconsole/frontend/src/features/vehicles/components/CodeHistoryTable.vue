@@ -1,5 +1,6 @@
 <script setup lang="ts">
 // Recent pairing codes of a vehicle. Code values are never returned by the API.
+import { tx } from '@/shared/i18n'
 import type { CodeStatus } from '../api'
 import { CODE_STATE, DEVICE_STATE, shortId } from '../rules'
 import { fmtDateTime } from '@/shared/time'
@@ -11,7 +12,7 @@ const when = (c: CodeStatus) => c.consumed_at ?? c.revoked_at ?? (c.state === 'e
 
 <template>
   <v-table density="compact" data-test="codes-table">
-    <thead class="text-no-wrap"><tr><th>発行</th><th>有効期限</th><th>状態</th><th>確定日時</th><th>登録された端末</th></tr></thead>
+    <thead class="text-no-wrap"><tr><th>{{ tx('vehicles.issued') }}</th><th>{{ tx('vehicles.expires') }}</th><th>{{ tx('common.status') }}</th><th>{{ tx('vehicles.usedCanceledAt') }}</th><th>{{ tx('vehicles.registeredDevice') }}</th></tr></thead>
     <tbody>
       <tr v-for="c in codes" :key="c.enrollment_id" :data-test="'code-row-' + c.enrollment_id" :data-state="c.state">
         <td class="text-no-wrap">{{ fmtDateTime(c.created_at, store.displayTz) }}</td>

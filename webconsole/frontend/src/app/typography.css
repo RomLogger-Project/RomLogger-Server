@@ -1,0 +1,24 @@
+/*
+ * Noto Sans JP (OFL-1.1) is bundled, so the text looks the same on every device. The browser
+ * loads only the parts of the font that hold the characters on the screen.
+ * shared/charts/font.ts holds the same list for the charts (canvas).
+ */
+:root { --v-font-body: 'Noto Sans JP Variable', 'Hiragino Sans', 'Yu Gothic UI', Meiryo, sans-serif; }
+.leaflet-container { font-family: var(--v-font-body); }
+
+/*
+ * Vuetify 4 dropped the MD2 text classes (text-h6, text-caption, ...) used throughout the
+ * screens, which silently fell back to the surrounding size. They are defined here with the
+ * MD2 sizes. Not in a @layer on purpose: unlayered rules win over Vuetify's component styles
+ * (e.g. text-subtitle-1 on v-card-title). No letter-spacing: the UI text is Japanese.
+ */
+.text-h6 { font-size: 1.25rem; font-weight: 600; line-height: 1.6; }
+.text-subtitle-1 { font-size: 1rem; font-weight: 600; line-height: 1.75; }
+.text-subtitle-2 { font-size: 0.875rem; font-weight: 600; line-height: 1.6; }
+.text-body-1 { font-size: 1rem; font-weight: 400; line-height: 1.5; }
+.text-body-2 { font-size: 0.875rem; font-weight: 400; line-height: 1.5; }
+.text-caption { font-size: 0.75rem; font-weight: 400; line-height: 1.6; }
+/* A weight utility next to a size class still applies. */
+.font-weight-bold { font-weight: 700; }
+.font-weight-medium { font-weight: 500; }
+.font-weight-regular { font-weight: 400; }

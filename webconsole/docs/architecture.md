@@ -62,22 +62,23 @@ web コンテナ（1個, 127.0.0.1 のみ bind）
 ### 主要な判断
 
 - **実測/合成の分離**：観測は `source_kind='synthetic'` を合成、それ以外（ecu、device_sensor）を実測とします。系列・統計・CSV は必ずどちらか一方です。カレンダーと run 一覧だけが両方を数え分けて示します。
-- **gap/event の区分**（PR #127 レビュー P1 で変更）：`source_kind` が `synthetic` なら合成、`ecu` なら実測です。Android 端末は実測・合成を問わず gap/event を常に `source_kind='agent'` で送るため、agent のマーカーはその run の観測の区分を引き継ぎます（合成の観測だけ → 合成、実測の観測だけ → 実測、混在または観測なし → `unknown`「区分不明」）。`unknown` は実測とも合成とも表示せず、欠測を隠さないために実測・合成どちらの表示にも区分不明と明示して含めます。API の `markers[].data`、画面のチップ、CSV の `data_class`、カレンダーの gap 件数で同じ規則を使います。`source_kind` は原値（agent）のまま返します。
+- **gap/event の区分**（PR #127 レビュー P1 で変更）：`source_kind` が `synthetic` なら合成、`ecu` なら実測です。Android 端末は実測・合成を問わず gap/event を常に `source_kind='agent'` で送るため、agent のマーカーはその run の観測の区分を引き継ぎます（合成の観測だけ → 合成、実測の観測だけ → 実測、混在または観測なし → `unknown`「区分不明」）。`unknown` は実測とも合成とも表示せず、欠測を隠さないために実測・合成どちらの結果にも含めます（API と CSV では `unknown` と明示、画面では区別しません）。API の `markers[].data`、CSV の `data_class`、カレンダーの gap 件数で同じ規則を使います。`source_kind` は原値（agent）のまま返します。
 - **時刻**：保存は UTC。表示 TZ の暦日 `[00:00, 翌00:00)` を UTC に変換して検索します（DST にも対応する `zoneinfo`）。日跨ぎ run は両日に現れ、`spans_midnight` を付けます。
 - **run の範囲**：run 一覧は「期間内に記録を持つ run」を、その run 全体の範囲で返します。重複は同じ車両の run 同士で取得時刻の範囲が交わるものです（期間内に見つかった run 同士で判定）。
 - **単位**：単位はプロファイル改訂ごとに決まります。同じパラメーターで単位が異なる場合は別系列のまま返し、換算しません（`unit_conflict`）。
 - **間引き**：範囲内の点数が上限（既定 4000）を超えると、等幅の時間区間ごとに最小値と最大値の 2 点を返します（M4 に近い方式、極値を保持）。原本ではない旨を `downsampled` で返し、統計は原本で計算します。空の区間が `series_break_seconds` を超えると切れ目（null）を入れます。
 - **欠測**：値がない観測は点を作りません。`missing_count` は「その項目を宣言したプロファイルの観測なのに値がない件数」です。
 - **GNSS 区間と距離**：run／segment の変化、10 秒超の途切れ、緯度経度の組がない GNSS 観測（速度・高度のみ等。その点は除外）、水平精度 50 m 超（その点は除外）、90 m/s 超の跳びで区間を切り、区間内だけでハバーサイン距離を合計します。地図用の点は区間ごとに最大 3000 点へ間引きます（端点は保持）。
-- **CSV**：long 形式（1 行 = 1 観測値）。CSV 行は SQL 側で整形します。記録は `(vehicle_id, captured_at, record_id)` の索引順に最大 1000 件ずつ、1 回ごとに短い読み取りトランザクションで読みます。全体を 1 文で数えたり並べ替えたりしないため、データ量が増えても `statement_timeout` に当たらず、受信側が遅い間も接続を占有しません。1 回分が時間切れになったら件数を減らして読み直します。対象は要求時刻の `received_at` 上限でそろえますが、1 つのスナップショットではないため近似です（厳密なスナップショットは #137）。画面の行数・サイズは上限側の見積もりで、数えられなくても出力できます。1 つの CSV は既定 500 万行が上限（見積もり超過は 413、出力中も強制）。全 run の一括出力は `export.zip`（run ごとの CSV、100 万行で分割、上限なし）。文字列セルは表計算の数式解釈を防ぐため先頭が `= + - @ タブ CR LF | %` なら `'` を付けます。緯度経度は `include_position=true` のときだけ出力します。途中で失敗した場合はファイル末尾に `#EXPORT_INCOMPLETE` 行（ZIP は `EXPORT_INCOMPLETE.txt` も）を書きます（ヘッダー送信後はステータスを変えられないため）。経緯と計測は [progress/2026-12-24_export_all.md](progress/2026-12-24_export_all.md)。
+- **CSV**：long 形式（1 行 = 1 観測値）。CSV 行は SQL 側で整形します。記録は `(vehicle_id, captured_at, record_id)` の索引順に最大 1000 件ずつ、1 回ごとに短い読み取りトランザクションで読みます。全体を 1 文で数えたり並べ替えたりしないため、データ量が増えても `statement_timeout` に当たらず、受信側が遅い間も接続を占有しません。1 回分が時間切れになったら件数を減らして読み直します。対象は要求時刻の `received_at` 上限でそろえますが、1 つのスナップショットではないため近似です（厳密なスナップショットは #137）。画面の行数・サイズは上限側の見積もりで、数えられなくても出力できます。1 つの CSV は既定 500 万行が上限（見積もり超過は 413、出力中も強制）。全 run の一括出力は `export.zip`（run ごとの CSV、100 万行で分割、上限なし）。`export.zip?format=romraider` は同じ読み取り方で ECU の記録だけを RomRaider Logger 互換の横持ち CSV にします（行の組み立ては `romraider.py`、DB に依存しない）。文字列セルは表計算の数式解釈を防ぐため先頭が `= + - @ タブ CR LF | %` なら `'` を付けます。緯度経度は `include_position=true` のときだけ出力します。途中で失敗した場合はファイル末尾に `#EXPORT_INCOMPLETE` 行（ZIP は `EXPORT_INCOMPLETE.txt` も）を書きます（ヘッダー送信後はステータスを変えられないため）。経緯と計測は [progress/2026-12-24_export_all.md](progress/2026-12-24_export_all.md)。
 - **ログ**：コンテナではアクセスログを無効にしています（クエリに日付や run ID が入るため）。パスワード・セッション Cookie・CSRF トークン・OIDC のコード／トークン・assertion・JWT・メールアドレスは記録しません。認証の事象は auth store の `auth_audit` に、actor を SHA-256 先頭 16 桁にして残します。
 
 ## 3. フロントエンド（`frontend/src/`）
 
 | 場所 | 内容 |
 | --- | --- |
-| `app/` | シェル（`App.vue`：ナビ・車両選択・実測/合成切替・テーマ）、`router.ts`、`guard.ts`（未ログインは `/login`、役割で画面を制限。表示の制御だけで、認可はサーバー）、`UserMenu.vue`・`PasswordDialog.vue`（ログイン中の利用者・役割、パスワード変更、ログアウト）、`features.ts`（機能の登録一覧）、`feature.ts`（`FeatureDef` 型）、`nav.ts`、`vuetify.ts` |
+| `app/` | シェル（`App.vue`：ナビ・車両選択・テーマ）、`router.ts`、`guard.ts`（未ログインは `/login`、役割で画面を制限。表示の制御だけで、認可はサーバー）、`UserMenu.vue`・`PasswordDialog.vue`（ログイン中の利用者・役割、パスワード変更、ログアウト）、`features.ts`（機能の登録一覧）、`feature.ts`（`FeatureDef` 型）、`nav.ts`、`vuetify.ts`（配色）、`chrome.css`（メニュー・上部バー・カードの塗り分け）、`BrandMark.vue`（アイコンと名称） |
 | `shared/` | 機能をまたぐものだけ：ログイン状態（`auth.ts`、メモリだけに保持し localStorage へ書かない）と認証 API クライアント（`authApi.ts`）、読み取り API クライアントと型（`api.ts`、401 で再ログインへ）、管理 API クライアント（`adminClient.ts`）、UI 状態（`store.ts`）、時刻（`time.ts`・`datetime.ts`）、アイコン、ECharts 登録（`charts/`）、共通部品（`components/`：区分チップ、状態表示、run 表、パラメーター表） |
+| `locales/`・`shared/i18n.ts` | 言語ごとの文言と `tx()`（vue-i18n、MIT）。`main.ts` が 1 言語分だけ読み込んでから `start.ts` でアプリを起動するので、モジュール直下の表（メニュー名など）でも `tx()` を使える。サーバーのエラー文は日本語なので、ほかの言語ではエラーコードから表示する（`shared/serverMessage.ts`） |
 | `features/dashboard` | 概況 |
 | `features/logs` | ログカレンダー、run 詳細 |
 | `features/analysis` | 解析（系列グラフ、比較・統計、分布・散布図、データ品質、プリセット。詳細は [analysis.md](analysis.md)） |

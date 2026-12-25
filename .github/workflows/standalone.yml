@@ -1,0 +1,46 @@
+# compose.yaml as a new user meets it: no .env, one port, setup in the browser, AI login.
+name: Standalone compose
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - 'compose.yaml'
+      - 'deploy/standalone/**'
+      - 'product_v1/**'
+      - 'product_mcp/**'
+      - 'webconsole/**'
+      - 'Dockerfile'
+      - 'Dockerfile.product-mcp'
+      - 'requirements.txt'
+      - 'scripts/acceptance/standalone_e2e.py'
+      - '.github/workflows/standalone.yml'
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standalone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Clean start, setup, pairing, AI login, re-created containers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: rl-standalone-test
+    steps:
+      - uses: actions/checkout@v4
+      - name: No .env is needed
+        run: test ! -e .env && docker compose config -q
+      - run: docker compose up -d --build
+      - run: python3 scripts/acceptance/standalone_e2e.py --project rl-standalone-test
+      - name: Logs on failure (secrets are never logged)
+        if: failure()
+        run: docker compose logs --tail=100
+      - if: always()
+        run: docker compose down -v

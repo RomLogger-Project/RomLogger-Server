@@ -163,5 +163,5 @@ class ContractChecker:
         if not result["ok"]:
             if result["code"] == "contract_violation":
                 raise DataError(503, "contract_violation",
-                                "DB読み取り契約を満たしていないため表示を停止しています（情報ページを参照）")
+                                "データベースの構成がこのバージョンに合わないため、データを表示できません")
             raise DataError(503, result["code"], result["problems"][0])

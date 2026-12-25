@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Choose items and rates (?base=<id> starts from an existing plan). The main button asks the
 // Server to validate and queue the change at once (M3.1); a draft can be saved instead.
+import { tx } from '@/shared/i18n'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { store } from '@/shared/store'
@@ -41,7 +42,7 @@ async function loadBase() {
     picked.clear()
     for (const p of b.parameters) picked.set(p.parameter_id, p.rate_hz === null ? '' : String(p.rate_hz))
     baseLoaded.value = true
-  } catch (e) { error.value = `改訂元を読み込めません：${errorText(e)}` }
+  } catch (e) { error.value = tx('plans.cannotLoadTheOriginalPlan', { message: errorText(e) }) }
 }
 async function loadCatalog() {
   catalog.value = []; limits.value = null
@@ -75,7 +76,7 @@ async function save() {
   try {
     const r = await plansApi.createDraft(buildDraft(vehicleId.value, purpose.value, selection.value, expires.value, baseId.value))
     router.push(`/plans/${r.plan_revision_id}`)
-  } catch (e) { saveError.value = `保存できませんでした：${errorText(e)}` } finally { saving.value = false }
+  } catch (e) { saveError.value = tx('plans.couldNotSave', { message: errorText(e) }) } finally { saving.value = false }
 }
 const applying = ref(false)
 const refusal = ref<Extract<ApplyResponse, { accepted: false }> | null>(null)
@@ -91,7 +92,7 @@ async function apply() {
     const r = await plansApi.apply({ vehicle_id, purpose: text, parameters, device_id: deviceId.value })
     if (r.accepted) router.push(`/plans/${r.plan_revision_id}`)
     else { refusal.value = r; if (r.device_ids) deviceIds.value = r.device_ids }
-  } catch (e) { saveError.value = `変更を登録できませんでした：${errorText(e)}` } finally { applying.value = false }
+  } catch (e) { saveError.value = tx('plans.couldNotRegisterTheChange', { message: errorText(e) }) } finally { applying.value = false }
 }
 const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.display_name, value: v.vehicle_id })))
 </script>
@@ -99,42 +100,41 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
 <template>
   <div>
     <div class="d-flex align-center flex-wrap ga-2 mb-2">
-      <v-btn :prepend-icon="icons.prev" variant="text" size="small" to="/plans">一覧</v-btn>
-      <div class="text-h6">計測を変更する</div>
+      <v-btn :prepend-icon="icons.prev" variant="text" size="small" to="/plans">{{ tx('plans.list') }}</v-btn>
     </div>
     <AdminGate>
       <v-alert type="info" variant="tonal" density="compact" class="mb-3 text-body-2">
-        選んだ項目が、いまの計測項目を<b>すべて置き換えます</b>。変わるのは読み取る項目と周期だけです。Server が検証し、許可済みの端末へ配送します。端末が受け取って適用するまでは変わりません。
+        {{ tx('plans.theCurrentParametersWillBe') }}<b>{{ tx('plans.completelyReplaced') }}</b>{{ tx('plans.byYourSelection') }}
       </v-alert>
       <v-row density="compact">
         <v-col cols="12" md="4">
-          <v-select v-model="vehicleId" :items="vehicleItems" label="車両" density="compact" :disabled="!!baseId" data-test="draft-vehicle" />
+          <v-select v-model="vehicleId" :items="vehicleItems" :label="tx('common.vehicle')" density="compact" :disabled="!!baseId" data-test="draft-vehicle" />
         </v-col>
         <v-col cols="12" md="5">
-          <v-text-field v-model="purpose" label="目的（必須）" density="compact" :counter="PURPOSE_MAX" :maxlength="PURPOSE_MAX" data-test="draft-purpose" />
+          <v-text-field v-model="purpose" :label="tx('plans.purposeRequired')" density="compact" :counter="PURPOSE_MAX" :maxlength="PURPOSE_MAX" data-test="draft-purpose" />
         </v-col>
         <v-col cols="12" md="3">
-          <v-select v-model="expires" :items="DRAFT_EXPIRY_OPTIONS" item-title="text" item-value="value" label="下書きの期限" density="compact" data-test="draft-expires" />
+          <v-select v-model="expires" :items="DRAFT_EXPIRY_OPTIONS" item-title="text" item-value="value" :label="tx('plans.draftExpires')" density="compact" data-test="draft-expires" />
         </v-col>
       </v-row>
 
-      <StateBlock :loading="loading" :error="error" :empty="!!vehicleId && !catalog.length" empty-text="この車両で計画に使える項目がありません">
-        <div v-if="!vehicleId" class="text-medium-emphasis">車両を選んでください。</div>
+      <StateBlock :loading="loading" :error="error" :empty="!!vehicleId && !catalog.length" :empty-text="tx('plans.thisVehicleHasNoParameters')">
+        <div v-if="!vehicleId" class="text-medium-emphasis">{{ tx('plans.selectAVehicle') }}</div>
         <template v-else>
           <div class="d-flex flex-wrap ga-2 align-center mb-1">
             <v-btn-toggle v-model="kind" mandatory density="compact" variant="outlined" data-test="draft-kind">
-              <v-btn value="all" size="small">すべて</v-btn><v-btn value="ecu" size="small">ECU</v-btn>
+              <v-btn value="all" size="small">{{ tx('common.all') }}</v-btn><v-btn value="ecu" size="small">ECU</v-btn>
               <v-btn value="gnss" size="small">GNSS</v-btn><v-btn value="imu" size="small">IMU</v-btn>
             </v-btn-toggle>
-            <v-text-field v-model="search" :prepend-inner-icon="icons.search" placeholder="ID・名称で絞り込み" density="compact" hide-details style="max-width: 260px" />
+            <v-text-field v-model="search" :prepend-inner-icon="icons.search" :placeholder="tx('plans.filterByIdOrName')" density="compact" hide-details style="max-width: 260px" />
             <v-spacer />
-            <span class="text-body-2" data-test="draft-count">選択 {{ picked.size }} 項目<span v-if="limits">（ECU 上限 {{ limits.per_sensor.ecu.max_parameters }}、全体 {{ limits.max_total_parameters }}）</span></span>
+            <span class="text-body-2" data-test="draft-count">{{ tx('plans.selected', { count: picked.size }) }}<span v-if="limits">{{ tx('plans.upToForEcuIn', { ecuMax: limits.per_sensor.ecu.max_parameters, max: limits.max_total_parameters }) }}</span></span>
           </div>
           <div class="text-caption text-medium-emphasis mb-2">
-            能力スナップショット：{{ snapshotId ?? 'なし（ECU の読み取り確認がまだありません）' }}。「読み取り確認済み」以外の項目は、対応しているとは限りません。ECU の周期をすべて空欄にすると、端末が読める最大の速さになります（古いアプリは 5 Hz）。1つでも指定すると、ECU の全項目がその周期になります。GPS・IMU の空欄は端末の既定値です。
+            {{ tx('plans.allEcuParametersShareOne') }}
           </div>
           <v-table density="compact" data-test="draft-catalog">
-            <thead><tr><th></th><th>ID</th><th>名称</th><th>単位</th><th>種別</th><th>読み取り</th><th>周期 (Hz)</th></tr></thead>
+            <thead><tr><th></th><th>ID</th><th>{{ tx('common.name2') }}</th><th>{{ tx('common.unit') }}</th><th>{{ tx('common.type') }}</th><th>{{ tx('plans.readable') }}</th><th>{{ tx('plans.rateHz') }}</th></tr></thead>
             <tbody>
               <tr v-for="p in shown" :key="p.parameter_id" :data-test="`draft-row-${p.parameter_id}`">
                 <td><v-checkbox-btn :model-value="picked.has(p.parameter_id)" :disabled="p.availability === 'unsupported'" density="compact"
@@ -146,15 +146,15 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
                 <td><v-chip size="x-small" label variant="tonal" :color="availabilityLabel(p.availability, p.verified).tone">{{ availabilityLabel(p.availability, p.verified).text }}</v-chip></td>
                 <td style="width: 140px">
                   <v-text-field v-if="picked.has(p.parameter_id)" :model-value="picked.get(p.parameter_id)" density="compact" hide-details
-                                type="number" min="0" :max="p.max_rate_hz" step="0.5" :placeholder="`${p.sensor_kind === 'ecu' ? '最大' : '既定'}（≤${p.max_rate_hz}）`"
+                                type="number" min="0" :max="p.max_rate_hz" step="0.5" :placeholder="tx('plans.joinKindHz', { kind: p.sensor_kind === 'ecu' ? tx('common.max') : tx('plans.default'), hz: p.max_rate_hz })"
                                 :data-test="`draft-rate-${p.parameter_id}`" @update:model-value="(v: string) => picked.set(p.parameter_id, v)" />
                 </td>
               </tr>
             </tbody>
           </v-table>
           <v-alert v-if="unknownPicked.length" type="error" variant="tonal" density="compact" class="mt-2">
-            改訂元の項目のうち、現在の一覧に無いもの：{{ unknownPicked.join(', ') }}（選択を外してください）
-            <v-btn size="x-small" variant="text" @click="unknownPicked.forEach((id) => picked.delete(id))">外す</v-btn>
+            {{ tx('plans.notAvailableNow', { names: unknownPicked.join(', ') }) }}
+            <v-btn size="x-small" variant="text" @click="unknownPicked.forEach((id) => picked.delete(id))">{{ tx('plans.remove') }}</v-btn>
           </v-alert>
         </template>
       </StateBlock>
@@ -171,10 +171,10 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
           {{ refusalText(refusal) }}
           <ul v-if="refusal.problems?.length" class="pl-4"><li v-for="(p, i) in refusal.problems" :key="i">{{ problemText(p) }}</li></ul>
         </v-alert>
-        <v-select v-if="deviceIds.length" v-model="deviceId" :items="deviceIds" label="配送先の端末" density="compact" hide-details class="mb-2 mono" style="max-width: 420px" data-test="apply-device" />
+        <v-select v-if="deviceIds.length" v-model="deviceId" :items="deviceIds" :label="tx('common.device')" density="compact" hide-details class="mb-2 mono" style="max-width: 420px" data-test="apply-device" />
         <div class="d-flex flex-wrap ga-2">
-          <v-btn color="primary" variant="flat" :disabled="!check.ok || saving || applying || !vehicleId" :loading="applying" data-test="apply-submit" @click="apply">この内容で計測を変更する</v-btn>
-          <v-btn variant="text" :disabled="!check.ok || saving || applying || !vehicleId" :loading="saving" data-test="draft-save" @click="save">下書きとして保存</v-btn>
+          <v-btn color="primary" variant="flat" :disabled="!check.ok || saving || applying || !vehicleId" :loading="applying" data-test="apply-submit" @click="apply">{{ tx('plans.changeMeasurementToThis') }}</v-btn>
+          <v-btn variant="text" :disabled="!check.ok || saving || applying || !vehicleId" :loading="saving" data-test="draft-save" @click="save">{{ tx('plans.saveAsDraft') }}</v-btn>
         </div>
       </div>
     </AdminGate>

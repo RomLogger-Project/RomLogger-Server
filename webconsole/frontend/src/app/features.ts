@@ -9,6 +9,7 @@ import plans from '@/features/plans'
 import display from '@/features/display'
 import info from '@/features/info'
 import access from '@/features/access'
+import { ai, server } from '@/features/server'
 import auth from '@/features/auth'
 
 // Register feature modules here, one per line (menu order is nav.order, not this order).
@@ -22,6 +23,8 @@ export const FEATURES: FeatureDef[] = [
   plans,
   display,
   info,
+  server,
+  ai,
   access,
   auth,
 ]

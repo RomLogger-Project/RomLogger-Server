@@ -1,16 +1,17 @@
 <script setup lang="ts">
 // Sub-navigation of the analysis feature. The current targets travel between views:
 // time series uses ?run=, the comparison views use ?targets=.
+import { tx } from '@/shared/i18n'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { parseTargets, runToken } from './targets'
 
 const route = useRoute()
 const VIEWS = [
-  { path: '/analysis', title: '時系列' },
-  { path: '/analysis/compare', title: '比較・統計' },
-  { path: '/analysis/distribution', title: '分布・散布図' },
-  { path: '/analysis/quality', title: 'データ品質' },
+  { path: '/analysis', title: tx('analysis.timeSeries') },
+  { path: '/analysis/compare', title: tx('analysis.compareStatistics') },
+  { path: '/analysis/distribution', title: tx('analysis.distributionScatter') },
+  { path: '/analysis/quality', title: tx('analysis.dataQuality') },
 ]
 const links = computed(() => {
   const run = typeof route.query.run === 'string' ? route.query.run : undefined

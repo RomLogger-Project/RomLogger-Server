@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Password change (local accounts only). On success the server revokes all of the user's
 // sessions and returns a new one; we replace the in-memory session/CSRF token with it.
+import { tx } from '@/shared/i18n'
 import { computed, ref, watch } from 'vue'
 import { ApiError } from '@/shared/api'
 import { setSession } from '@/shared/auth'
@@ -21,11 +22,11 @@ watch(() => props.modelValue, (v) => { if (!v) reset() })
 
 const problems = computed(() => passwordProblems(current.value, next.value, confirm.value))
 const ERR: Record<string, string> = {
-  invalid_credentials: '現在のパスワードが正しくありません。',
-  too_many_attempts: '失敗が続いたため、一時的に変更できません。しばらく待ってから再度お試しください。',
-  password_not_set: 'このアカウントにはパスワードがありません（SSO 専用）。',
-  weak_password: '新しいパスワードが条件を満たしていません（12〜256 文字）。',
-  csrf_rejected: '安全確認に失敗しました。ページを再読み込みしてからやり直してください。',
+  invalid_credentials: tx('common.theCurrentPasswordIsIncorrect'),
+  too_many_attempts: tx('common.tooManyFailedAttemptsPlease'),
+  password_not_set: tx('common.thisAccountHasNoPassword'),
+  weak_password: tx('common.theNewPasswordDoesNot'),
+  csrf_rejected: tx('common.reloadThePageAndTry'),
 }
 
 async function submit() {
@@ -39,7 +40,7 @@ async function submit() {
     emit('update:modelValue', false)
   } catch (e) {
     const code = e instanceof ApiError ? e.code : 'unknown'
-    error.value = ERR[code] ?? (e instanceof ApiError && e.status !== 0 ? `変更できませんでした：${e.message}` : '変更できませんでした。')
+    error.value = ERR[code] ?? (e instanceof ApiError && e.status !== 0 ? tx('common.couldNotChangeThePassword', { message: e.message }) : tx('common.couldNotChangeThePassword2'))
     current.value = ''
   } finally { busy.value = false }
 }
@@ -48,24 +49,24 @@ async function submit() {
 <template>
   <v-dialog :model-value="modelValue" max-width="460" persistent @update:model-value="emit('update:modelValue', $event)">
     <v-card data-test="password-dialog">
-      <v-card-title class="text-subtitle-1">パスワード変更</v-card-title>
+      <v-card-title class="text-subtitle-1">{{ tx('common.changePassword') }}</v-card-title>
       <v-card-text>
         <v-form @submit.prevent="submit">
-          <v-text-field v-model="current" label="現在のパスワード" type="password" autocomplete="current-password" variant="outlined" density="compact" data-test="pw-current" />
-          <v-text-field v-model="next" label="新しいパスワード（12〜256 文字）" type="password" autocomplete="new-password" variant="outlined" density="compact" counter maxlength="256" data-test="pw-new" />
-          <v-text-field v-model="confirm" label="新しいパスワード（確認）" type="password" autocomplete="new-password" variant="outlined" density="compact" data-test="pw-confirm" />
+          <v-text-field v-model="current" :label="tx('common.currentPassword')" type="password" autocomplete="current-password" variant="outlined" density="compact" data-test="pw-current" />
+          <v-text-field v-model="next" :label="tx('common.newPassword12256Characters')" type="password" autocomplete="new-password" variant="outlined" density="compact" counter maxlength="256" data-test="pw-new" />
+          <v-text-field v-model="confirm" :label="tx('common.newPasswordAgain')" type="password" autocomplete="new-password" variant="outlined" density="compact" data-test="pw-confirm" />
           <v-alert v-if="touched && problems.length" type="warning" variant="tonal" density="compact" class="mb-2" data-test="pw-problems">
             <div v-for="p in problems" :key="p">{{ p }}</div>
           </v-alert>
           <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-2" data-test="pw-error">{{ error }}</v-alert>
-          <div class="text-caption text-medium-emphasis">変更すると、ほかの端末・ブラウザのログインはすべて解除されます。</div>
+          <div class="text-caption text-medium-emphasis">{{ tx('common.youWillBeLoggedOut') }}</div>
           <button type="submit" hidden />
         </v-form>
       </v-card-text>
       <v-card-actions>
         <v-spacer />
-        <v-btn variant="text" :disabled="busy" data-test="pw-cancel" @click="emit('update:modelValue', false)">キャンセル</v-btn>
-        <v-btn color="primary" variant="flat" :loading="busy" data-test="pw-submit" @click="submit">変更する</v-btn>
+        <v-btn variant="text" :disabled="busy" data-test="pw-cancel" @click="emit('update:modelValue', false)">{{ tx('common.cancel') }}</v-btn>
+        <v-btn color="primary" variant="flat" :loading="busy" data-test="pw-submit" @click="submit">{{ tx('common.change') }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

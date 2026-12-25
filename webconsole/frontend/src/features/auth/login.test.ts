@@ -3,7 +3,7 @@ import { callbackErrorMessage, loginErrorMessage, loginView, passwordProblems } 
 import type { AuthConfig } from '@/shared/auth'
 
 const cfg = (mode: AuthConfig['mode'], extra: Partial<AuthConfig> = {}, ssoAvailable = true): AuthConfig =>
-  ({ mode, local_enabled: mode !== 'sso_only', sso: { available: ssoAvailable, label: 'Example SSO' }, setup_required: false, ...extra })
+  ({ mode, local_enabled: mode !== 'sso_only', sso: { available: ssoAvailable, label: 'Example SSO' }, setup_required: false, browser_setup: false, ...extra })
 
 describe('loginView', () => {
   it('local: form only', () => {
@@ -36,8 +36,8 @@ describe('messages', () => {
     expect(loginErrorMessage('???')).not.toContain('???')
   })
   it('callback errors map to friendly text and never echo unknown input', () => {
-    expect(callbackErrorMessage('sso_not_registered')).toContain('紐付け')
-    expect(callbackErrorMessage('sso_expired')).toContain('有効期限')
+    expect(callbackErrorMessage('sso_not_registered')).toContain('連携していません')
+    expect(callbackErrorMessage('sso_expired')).toContain('時間切れ')
     expect(callbackErrorMessage('<script>')).not.toContain('<script>')
     expect(callbackErrorMessage(undefined)).toBeNull()
     expect(callbackErrorMessage(['sso_failed'])).toContain('失敗')

@@ -60,5 +60,5 @@ def register(app, c: Ctx) -> None:
             vehicle_scope(conn, vid)
             res = q.run_detail(conn, vid, run_id, z)
         if res is None:
-            raise DataError(404, "not_found", "run が見つかりません")
+            raise DataError(404, "not_found", "記録が見つかりません")
         return res

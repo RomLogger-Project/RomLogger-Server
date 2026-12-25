@@ -38,8 +38,18 @@ def _require_subject(db, subject):
         raise SystemExit("unknown subject; run add-subject first")
 
 
+def _actor(args) -> str | None:
+    """Who is recorded in the audit. ``show`` records nothing, so it needs nobody."""
+    if args.actor or args.cmd == "show":
+        return args.actor
+    try:
+        return getpass.getuser()
+    except (KeyError, OSError):          # a container user without a name
+        raise SystemExit("--actor <your name> is required: it is recorded in the audit") from None
+
+
 def run(args, database_url: str) -> dict:
-    actor = args.actor or getpass.getuser()
+    actor = _actor(args)
     s = args.subject
     if "|" not in s or len(s) < 3:
         raise SystemExit("subject must be '<issuer>|<sub>'")

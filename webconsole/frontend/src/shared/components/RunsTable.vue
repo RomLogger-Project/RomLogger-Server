@@ -1,38 +1,38 @@
 <script setup lang="ts">
 // Run list shared by the dashboard, the calendar day list and the range search.
+// A table where there is room, cards on phones or when `cards` is set (narrow columns).
+import { tx } from '@/shared/i18n'
+import { useDisplay } from 'vuetify'
 import type { RunItem } from '@/shared/api'
 import { store } from '@/shared/store'
-import { fmtDateTime, fmtDuration, fmtNum } from '@/shared/time'
-import { icons } from '@/shared/icons'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
+import { fmtDuration, fmtNum, fmtRange } from '@/shared/time'
+import RunCards from '@/shared/components/RunCards.vue'
+import RunBadges from '@/shared/components/RunBadges.vue'
+import RunActions from '@/shared/components/RunActions.vue'
 
-defineProps<{ items: RunItem[]; loading?: boolean }>()
+defineProps<{ items: RunItem[]; loading?: boolean; cards?: boolean }>()
+const { mdAndUp } = useDisplay()
 
 const headers = [
-  { title: '開始', key: 'first_captured_at' },
-  { title: '終了', key: 'last_captured_at' },
-  { title: '長さ', key: 'duration_s', align: 'end' as const },
-  { title: '区分', key: 'data_class', sortable: false },
+  { title: tx('common.dateAndTime'), key: 'first_captured_at' },
+  { title: tx('common.length'), key: 'duration_s', align: 'end' as const },
   { title: 'ECU', key: 'ecu_observations', align: 'end' as const },
   { title: 'GNSS', key: 'gnss_observations', align: 'end' as const },
   { title: 'IMU', key: 'imu_observations', align: 'end' as const },
-  { title: '欠測', key: 'gap_records', align: 'end' as const },
-  { title: '注記', key: 'badges', sortable: false },
-  { title: '操作', key: 'actions', sortable: false },
+  { title: tx('common.gapCount'), key: 'gap_records', align: 'end' as const },
+  { title: '', key: 'badges', sortable: false },
+  { title: '', key: 'actions', sortable: false },
 ]
 </script>
 
 <template>
-  <v-data-table :headers="headers" :items="items" item-value="run_id" :loading="loading" density="compact"
-                :items-per-page="-1" hide-default-footer mobile-breakpoint="sm" class="runs-table" data-test="runs-table">
+  <RunCards v-if="cards || !mdAndUp" :items="items" data-test="runs-table" />
+  <v-data-table v-else :headers="headers" :items="items" item-value="run_id" :loading="loading" density="compact" :mobile="false"
+                :items-per-page="-1" hide-default-footer class="runs-table" data-test="runs-table">
     <template #item.first_captured_at="{ item }">
-      <span class="text-no-wrap">{{ fmtDateTime(item.first_captured_at, store.displayTz) }}</span>
-    </template>
-    <template #item.last_captured_at="{ item }">
-      <span class="text-no-wrap">{{ fmtDateTime(item.last_captured_at, store.displayTz) }}</span>
+      <span class="text-no-wrap">{{ fmtRange(item.first_captured_at, item.last_captured_at, store.displayTz) }}</span>
     </template>
     <template #item.duration_s="{ item }"><span class="text-no-wrap">{{ fmtDuration(item.duration_s) }}</span></template>
-    <template #item.data_class="{ item }"><DataClassChip :value="item.data_class" size="x-small" /></template>
     <template #item.ecu_observations="{ item }">{{ fmtNum(item.ecu_observations, 0) }}</template>
     <template #item.gnss_observations="{ item }">{{ fmtNum(item.gnss_observations, 0) }}</template>
     <template #item.imu_observations="{ item }">{{ fmtNum(item.imu_observations, 0) }}</template>
@@ -40,30 +40,13 @@ const headers = [
       <v-chip v-if="item.gap_records" size="x-small" color="warning" variant="tonal" label>{{ item.gap_records }}</v-chip>
       <span v-else class="text-medium-emphasis">0</span>
     </template>
-    <template #item.badges="{ item }">
-      <div class="d-flex flex-wrap ga-1">
-        <v-chip v-if="item.spans_midnight" size="x-small" color="info" variant="tonal" label data-test="badge-midnight"
-                :title="'開始日と終了日が異なります（' + store.displayTz + '）'">
-          日跨ぎ {{ item.local_start_date.slice(5) }}→{{ item.local_end_date.slice(5) }}
-        </v-chip>
-        <v-chip v-if="item.overlaps_with.length" size="x-small" color="warning" variant="tonal" label data-test="badge-overlap"
-                title="同じ時間帯に別の run があります">
-          重複 {{ item.overlaps_with.length }}
-        </v-chip>
-      </div>
-    </template>
-    <template #item.actions="{ item }">
-      <div class="d-flex flex-wrap ga-1 py-1">
-        <v-btn size="x-small" color="primary" :to="'/runs/' + item.run_id" data-test="run-action-detail">詳細</v-btn>
-        <v-btn size="x-small" :prepend-icon="icons.analysis" :to="{ path: '/analysis', query: { run: item.run_id } }" data-test="run-action-analysis">解析</v-btn>
-        <v-btn size="x-small" :prepend-icon="icons.trips" :to="{ path: '/trips', query: { run: item.run_id } }" data-test="run-action-trips">走行</v-btn>
-        <v-btn size="x-small" :prepend-icon="icons.export" :to="{ path: '/export', query: { run: item.run_id } }" data-test="run-action-export">CSV</v-btn>
-      </div>
-    </template>
-    <template #no-data>該当する run はありません</template>
+    <template #item.badges="{ item }"><RunBadges :run="item" /></template>
+    <template #item.actions="{ item }"><RunActions :run-id="item.run_id" size="x-small" class="py-1 flex-nowrap" /></template>
+    <template #no-data>{{ tx('common.noRecordings2') }}</template>
   </v-data-table>
 </template>
 
 <style scoped>
 .runs-table :deep(td), .runs-table :deep(th) { padding-inline: 8px !important; }
+.runs-table :deep(td:first-child), .runs-table :deep(th:first-child) { padding-inline-start: 16px !important; }
 </style>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { modeOptions, settingsErrorMessage, switchEffect } from './access'
 
-const oidc = (configured: boolean) => ({ configured, issuer: null, client_id: null, redirect_uri: null, scopes: null, client_secret_set: false, label: null })
+const oidc = (configured: boolean) => ({ configured, issuer: null, client_id: null, redirect_uri: null, scopes: null, client_secret_set: false, label: null, locked: false })
 const opt = (r: ReturnType<typeof modeOptions>, m: string) => r.find((o) => o.mode === m)!
 
 describe('modeOptions', () => {
@@ -14,10 +14,10 @@ describe('modeOptions', () => {
   it('sso_only stays disabled until the operator verified their SSO login', () => {
     const linked = modeOptions({ mode: 'hybrid', oidc: oidc(true), me: { sso_linked: true, sso_verified: false } })
     expect(opt(linked, 'sso_only')).toMatchObject({ disabled: true })
-    expect(opt(linked, 'sso_only').reason).toContain('一度もログインしていません')
+    expect(opt(linked, 'sso_only').reason).toContain('一度ログインすると')
     expect(opt(linked, 'local').disabled).toBe(false)
     const none = modeOptions({ mode: 'local', oidc: oidc(true), me: { sso_linked: false, sso_verified: false } })
-    expect(opt(none, 'sso_only').reason).toContain('紐付いていません')
+    expect(opt(none, 'sso_only').reason).toContain('SSO と連携し')
     expect(opt(none, 'hybrid').disabled).toBe(false)
     const ok = modeOptions({ mode: 'hybrid', oidc: oidc(true), me: { sso_linked: true, sso_verified: true } })
     expect(opt(ok, 'sso_only').disabled).toBe(false)
