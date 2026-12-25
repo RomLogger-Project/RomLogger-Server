@@ -2,6 +2,22 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [点検] 目安の範囲から外れた値をサーバー側で検出する（2026-12-25、未反映）
+
+### Added
+- MCP `check_drive` と Web「解析 → 点検」：1回の記録を、公開の目安と走行条件に当てはめ、確認が必要な項目・範囲内の項目・判定できなかった項目・正しく読み取れていない値に分ける。AI は使わない。契約は [drive_checks_v1](../docs/interfaces/drive_checks_v1.md)
+
+### Changed
+- Web の時系列は `/analysis/series` に移した。Web のロールは `v1_value_buckets` も読む（migration はない。`web-role-setup` が必要）
+
+## [記録の一覧] 一覧と、記録の開始・終了時刻の表示を速くする（2026-12-25）
+
+### Fixed
+- 記録の一覧と解析画面は、開くたびに全記録を読んで件数と時刻を数えていた。受信時に更新する区間ごとの集計 `v1_segment_summary` から読む。返す内容は同じ
+
+### Migration
+- `0021_segment_summary`（1表と gap/event 用の索引を追加し、既存の記録から1回だけ埋める。既存の表は不変）。`db_roles apply` と、本番の構成では `web-role-setup` が必要
+
 ## [解析] 走行全体を少ない呼び出しで解析する（2026-12-25、未反映）
 
 ### Added

@@ -4,7 +4,7 @@
 --                (alembic head 0008_device_enrollment). Also valid at 0009_admin_audit:
 --                0009 only adds v1_admin_audit, which this role deliberately cannot read
 --                (management data goes through the admin API, never this role).
--- Needs 0020_value_buckets or later.
+-- Needs 0021_segment_summary or later (v1_value_buckets, v1_segment_summary).
 -- Applying this to the production database is a SEPARATE, owner-approved change.
 -- See docs/db-read-contract.md for the column list, the reasons, and the
 -- privileges this role must NOT have (the app verifies them at runtime and
@@ -59,6 +59,8 @@ GRANT SELECT (profile_revision_id, device_id, vehicle_id, payload, created_at)
 GRANT SELECT (run_id, device_id, vehicle_id, created_at) ON public.v1_runs TO romlogger_web;
 GRANT SELECT (segment_id, run_id, profile_revision_id, created_at)
   ON public.v1_segments TO romlogger_web;
+GRANT SELECT (segment_id, source_kind, sensor_kind, vehicle_id, run_id, n, first_at, last_at,
+  first_received, last_received) ON public.v1_segment_summary TO romlogger_web;
 -- v1_records: content_hash / ingest_seq are not needed. payload is needed only for
 -- event_type of gap/event records (the app reads payload->>'event_type' only).
 GRANT SELECT (record_id, device_id, vehicle_id, run_id, segment_id, kind, sequence,

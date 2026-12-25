@@ -258,6 +258,17 @@ def scenario(bulk_hours: float = 0.0, history_days: int = 0) -> dict:
             "status": status, "ids": {"vehicle_a": va, "vehicle_b": vb}}
 
 
+def summarize(db) -> None:
+    """Fill the tables that the Server keeps at ingest and the Web Console reads."""
+    db.execute("""INSERT INTO v1_segment_summary(segment_id,source_kind,sensor_kind,vehicle_id,run_id,
+                    n,first_at,last_at,first_received,last_received)
+                  SELECT segment_id, source_kind, COALESCE(sensor_kind,'ecu'), vehicle_id, run_id,
+                    count(*), min(captured_at), max(captured_at), min(received_at), max(received_at)
+                  FROM v1_records r WHERE kind='observation' AND NOT EXISTS (
+                    SELECT 1 FROM v1_segment_summary s WHERE s.segment_id=r.segment_id)
+                  GROUP BY 1,2,3,4,5""")
+
+
 def seed(url: str, bulk_hours: float = 0.0, history_days: int = 0) -> dict:
     sc = scenario(bulk_hours, history_days)
     w = sc["w"]
@@ -307,6 +318,7 @@ def seed(url: str, bulk_hours: float = 0.0, history_days: int = 0) -> dict:
                           availability) VALUES (%s,%s,%s,%s,%s)""", row)
         db.execute("""INSERT INTO v1_device_status(device_id, vehicle_id, reported_at, state)
                       VALUES (%s,%s,%s,%s)""", sc["status"])
+        summarize(db)
         db.execute("ANALYZE")
     return {"records": len(w.records), "values": len(w.values),
             "ids": {k: str(v) for k, v in sc["ids"].items()}}

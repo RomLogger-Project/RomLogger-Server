@@ -55,24 +55,20 @@ def calendar(conn, vid: UUID, tz: str, lo: datetime, hi: datetime) -> list[dict]
 
 # ------------------------------------------------------------------------ runs
 
-# Observations use the partial unique index (run_id, sequence) WHERE kind='observation',
-# one statement per run, so statement_timeout applies to a run and not to the whole list.
-# gap/event records have no index of their own: they are read in ONE pass over the time
-# span of the runs. (A lookup per run re-read every record of the day for each run and
-# timed out once a day held a few dozen runs.) A run with only gap/event records falls
-# back to _RUN_AGG_MARKERS_ONLY.
+# Observations are counted in v1_segment_summary, which ingest keeps up to date: the records
+# themselves (hundreds of thousands per hour) are not read. gap/event records are few and
+# have their own index. A run with only gap/event records falls back to _RUN_AGG_MARKERS_ONLY.
 _RUN_AGG_OBS = """
-  SELECT %(id)s::uuid AS run_id, min(r.captured_at) AS ofirst, max(r.captured_at) AS olast,
-    count(*) FILTER (WHERE r.source_kind<>'synthetic') AS real_obs,
-    count(*) FILTER (WHERE r.source_kind='synthetic') AS synth_obs,
-    count(*) FILTER (WHERE COALESCE(r.sensor_kind,'ecu')='ecu') AS ecu_obs,
-    count(*) FILTER (WHERE r.sensor_kind='gnss') AS gnss_obs,
-    count(*) FILTER (WHERE r.sensor_kind='imu') AS imu_obs,
-    min(r.received_at) AS first_received, max(r.received_at) AS last_received,
-    array_agg(DISTINCT r.source_kind) AS sources
-  FROM v1_records r
-  WHERE r.kind='observation' AND r.run_id=%(id)s AND r.vehicle_id=%(v)s
-  HAVING count(*) > 0"""
+  SELECT run_id, min(first_at) AS ofirst, max(last_at) AS olast,
+    COALESCE(sum(n) FILTER (WHERE source_kind<>'synthetic'), 0)::bigint AS real_obs,
+    COALESCE(sum(n) FILTER (WHERE source_kind='synthetic'), 0)::bigint AS synth_obs,
+    COALESCE(sum(n) FILTER (WHERE sensor_kind='ecu'), 0)::bigint AS ecu_obs,
+    COALESCE(sum(n) FILTER (WHERE sensor_kind='gnss'), 0)::bigint AS gnss_obs,
+    COALESCE(sum(n) FILTER (WHERE sensor_kind='imu'), 0)::bigint AS imu_obs,
+    min(first_received) AS first_received, max(last_received) AS last_received,
+    array_agg(DISTINCT source_kind) AS sources
+  FROM v1_segment_summary WHERE run_id = ANY(%(ids)s::uuid[]) AND vehicle_id=%(v)s
+  GROUP BY run_id"""
 
 # Markers up to one day before/after the observations of their run belong to its span.
 _RUN_AGG_MARKERS = """
@@ -101,9 +97,7 @@ _RUN_AGG_MARKERS_ONLY = """
 
 
 def run_aggregates(conn, vid: UUID, ids: list, lo=None, hi=None) -> list[dict]:
-    rows = []
-    for i in ids:
-        rows += conn.execute(_RUN_AGG_OBS, {"v": vid, "id": i}).fetchall()
+    rows = conn.execute(_RUN_AGG_OBS, {"v": vid, "ids": ids}).fetchall()
     if rows:
         day = timedelta(days=1)
         los, his = [r["ofirst"] - day for r in rows], [r["olast"] + day for r in rows]
@@ -151,6 +145,21 @@ def _run_item(a: dict, device_id, tz) -> dict:
     }
 
 
+def _runs_in(conn, vid: UUID, lo: datetime, hi: datetime) -> list:
+    """Runs with at least one record in [lo, hi). Records are looked up only for a segment
+    that starts before and ends after the range: it may have no record inside."""
+    return [r["run_id"] for r in conn.execute(
+        """SELECT run_id FROM v1_segment_summary s WHERE s.vehicle_id=%(v)s
+             AND s.first_at < %(hi)s AND s.last_at >= %(lo)s
+             AND (s.first_at >= %(lo)s OR s.last_at < %(hi)s OR EXISTS (
+               SELECT 1 FROM v1_records r WHERE r.vehicle_id=%(v)s AND r.segment_id=s.segment_id
+                 AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s AND r.kind='observation'))
+           UNION
+           SELECT r.run_id FROM v1_records r WHERE r.vehicle_id=%(v)s AND r.kind IN ('gap','event')
+             AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s""",
+        {"v": vid, "lo": lo, "hi": hi})]
+
+
 def runs(conn, vid: UUID, lo: datetime | None, hi: datetime | None, data: str, tz: str,
          limit: int, offset: int) -> dict:
     """Runs having any record in [lo, hi) (or all runs), each with its FULL span."""
@@ -160,10 +169,7 @@ def runs(conn, vid: UUID, lo: datetime | None, hi: datetime | None, data: str, t
             """SELECT run_id FROM v1_runs WHERE vehicle_id=%s
                ORDER BY created_at DESC, run_id DESC LIMIT %s""", (vid, min(200, limit + offset)))]
     else:
-        ids = [r["run_id"] for r in conn.execute(
-            """SELECT DISTINCT r.run_id FROM v1_records r WHERE r.vehicle_id=%(v)s
-                 AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s""",
-            {"v": vid, "lo": lo, "hi": hi})]
+        ids = _runs_in(conn, vid, lo, hi)
     if not ids:
         return {"items": [], "total": 0}
     devs = {r["run_id"]: r["device_id"] for r in conn.execute(
@@ -204,10 +210,10 @@ def run_detail(conn, vid: UUID, run_id: UUID, tz: str) -> dict | None:
         item["overlaps_with"], item["real_overlaps_with"] = same["overlaps_with"], same["real_overlaps_with"]
     profs = profiles(conn, vid)
     segs = conn.execute(
-        """SELECT s.segment_id, s.profile_revision_id, min(r.captured_at) AS first,
-                  max(r.captured_at) AS last, count(r.record_id) AS n
-           FROM v1_segments s LEFT JOIN v1_records r
-             ON r.segment_id = s.segment_id AND r.vehicle_id=%s AND r.kind='observation'
+        """SELECT s.segment_id, s.profile_revision_id, min(x.first_at) AS first,
+                  max(x.last_at) AS last, COALESCE(sum(x.n), 0)::bigint AS n
+           FROM v1_segments s LEFT JOIN v1_segment_summary x
+             ON x.segment_id = s.segment_id AND x.vehicle_id=%s
            WHERE s.run_id=%s GROUP BY s.segment_id, s.profile_revision_id ORDER BY first NULLS LAST""",
         (vid, run_id)).fetchall()
     item["segments"] = [{

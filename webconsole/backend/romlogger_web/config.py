@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Alembic heads of the Server whose read contract was verified. Older schemas do not have the
-# table of 0020 (ten-second summaries), which the drive checks read, so they cannot be listed here.
-KNOWN_SCHEMA_VERSIONS = ("0020_value_buckets",)
+# tables of 0020 (ten-second summaries) and 0021 (segment summary), so they cannot be listed here.
+KNOWN_SCHEMA_VERSIONS = ("0021_segment_summary",)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:
