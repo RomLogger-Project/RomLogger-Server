@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { csrfOf, login } from './login'
+import { pickOption } from './pickOption'
 
 // Display requests (S12, #94) against the real Web Console with the synthetic DB; the admin API
 // is replaced by an in-browser mock of display_delivery_v1.md §8.
@@ -47,7 +48,7 @@ test('表示を要求し、保留を確認して取り消す', async ({ page }, 
   })
   const pick = async (field: string, option: string) => {
     await page.locator(`[data-test="${field}"]`).click()
-    await page.getByRole('option', { name: option }).click()
+    await pickOption(page, option)
   }
 
   await page.goto('/display')
@@ -61,7 +62,7 @@ test('表示を要求し、保留を確認して取り消す', async ({ page }, 
   await page.locator('[data-test="display-name"] input').fill('過給圧')
   await page.locator('[data-test="display-items"]').click()
   await expect(page.getByRole('option')).toHaveCount(1)        // items without a default range are not offered
-  await page.getByRole('option', { name: 'Manifold' }).click()
+  await pickOption(page, 'Manifold')
   await page.keyboard.press('Escape')
   await pick('display-after', '過給圧の計測')
   await page.locator('[data-test="display-submit"]').click()

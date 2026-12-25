@@ -3,6 +3,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { installAuthMock, OWNER, VIEWER } from './authMock'
+import { pickOption } from './pickOption'
 
 const SHOTS = process.env.E2E_SHOTS_DIR
 async function shot(page: Page, project: string, name: string) {
@@ -126,7 +127,7 @@ test('利用者の追加・役割の変更と SSO の設定', async ({ page }, i
 
   await page.locator('[data-test="user-edit-friend"]').click()
   await page.locator('[data-test="user-role-select"] .v-field').click()
-  await page.getByRole('option', { name: 'オーナー' }).click()
+  await pickOption(page, 'オーナー')
   await page.locator('[data-test="user-save"]').click()
   await expect(page.locator('[data-test="user-row-friend"]')).toContainText('オーナー')
   expect(m.state.posts.filter((p) => p.path.endsWith('user-password'))).toEqual([])
