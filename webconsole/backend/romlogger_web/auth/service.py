@@ -6,19 +6,23 @@ usual ``{"error": {...}}`` JSON by the routes. Nothing here logs secrets.
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 from dataclasses import dataclass
 
 from ..config import Settings
-from . import passwords
+from . import passwords, webconfig
+from .cookies import Cookie
 from .oidc import OidcClient, OidcError, new_code_verifier
 from .principal import WebPrincipal
 from .ratelimit import RateLimiter, client_key, user_key
-from .sessions import Session, SessionManager, allowed_methods, iso
+from .sessions import SESSION_COOKIE, Session, SessionManager, allowed_methods, iso
 from .store import MODES, AuthStore, sha256_hex
 
 PENDING_TTL_S = 600.0
 PENDING_MAX = 5000
+# A page of this app to return to after an SSO login (never another site).
+RETURN_RE = re.compile(r"^/(?![/\\])[\x21-\x5b\x5d-\x7e]{0,4000}$")
 
 
 
@@ -33,11 +37,12 @@ def _verify(password_hash, password) -> bool:
         raise _busy() from None
 
 
-def _hash(password) -> str:
+def hash_or_busy(password) -> str:
     try:
         return passwords.hash_password(password)
     except passwords.Busy:
         raise _busy() from None
+
 
 class AuthError(Exception):
     def __init__(self, status: int, code: str, message: str):
@@ -51,7 +56,7 @@ class CallbackResult:
     token: str | None = None          # new session cookie to set
 
 
-def replace_identity(c, issuer: str, user_id: str, subject: str, now: float,
+def replace_identity(store: AuthStore, c, issuer: str, user_id: str, subject: str, now: float,
                      verified_at: float | None) -> int:
     """Link ``user_id`` to (issuer, subject), replacing any previous identity for that issuer.
 
@@ -64,7 +69,7 @@ def replace_identity(c, issuer: str, user_id: str, subject: str, now: float,
                      (issuer, user_id)).fetchone()
     revoked = 0
     if prev is not None and prev["subject"] != subject:
-        revoked = c.execute("DELETE FROM sessions WHERE user_id = ? AND method = 'oidc'", (user_id,)).rowcount
+        revoked = store.end_logins(c, user_id, "oidc")
     c.execute("DELETE FROM oidc_identities WHERE issuer = ? AND user_id = ?", (issuer, user_id))
     c.execute("INSERT INTO oidc_identities(issuer, subject, user_id, created_at, verified_at) "
               "VALUES (?, ?, ?, ?, ?)", (issuer, subject, user_id, now, verified_at))
@@ -80,12 +85,15 @@ def oidc_fingerprint(s: Settings) -> str:
 class AuthService:
     def __init__(self, s: Settings, store: AuthStore | None = None, oidc: OidcClient | None = None,
                  apply_fingerprint: bool = True):
-        self.s = s
+        self.base = s                  # from the environment
         self.store = store or AuthStore(s.auth_db_path)
-        self.sessions = SessionManager(self.store, s.session_max_hours, s.session_idle_minutes,
-                                       s.cookie_secure)
+        self.s = s = webconfig.effective(s, self.store)
+        self.sessions = SessionManager(self.store, s.session_max_hours, s.session_idle_minutes)
+        self.session_cookie = Cookie(s, SESSION_COOKIE)
         self.limiter = RateLimiter(self.store)
         self.oidc = oidc or (OidcClient(s) if s.oidc_configured else None)
+        from .accounts import Accounts
+        self.accounts = Accounts(self)
         if apply_fingerprint:          # the app does this at startup; the CLI never does
             self._apply_oidc_fingerprint()
 
@@ -96,7 +104,7 @@ class AuthService:
         with self.store.tx() as c:
             row = c.execute("SELECT value FROM settings WHERE key = 'oidc_fingerprint'").fetchone()
             if row is None or row["value"] != fp:
-                n = c.execute("DELETE FROM sessions WHERE method = 'oidc'").rowcount
+                n = self.store.end_logins(c, method="oidc")
                 c.execute("DELETE FROM oidc_pending")
                 self.store.set_setting(c, "oidc_fingerprint", fp)
                 if row is not None:
@@ -111,7 +119,7 @@ class AuthService:
         mode = self.mode
         return {"mode": mode, "local_enabled": mode != "sso_only",
                 "sso": {"available": bool(self.oidc) and mode != "local", "label": self.s.oidc_label},
-                "setup_required": not self.store.has_owner()}
+                "setup_required": not self.store.has_owner(), "browser_setup": self.accounts.setup_open}
 
     def session_view(self, sess: Session) -> dict:
         p = sess.principal
@@ -139,7 +147,10 @@ class AuthService:
                 "oidc": {"configured": s.oidc_configured, "issuer": s.oidc_issuer or None,
                          "client_id": s.oidc_client_id or None, "redirect_uri": s.oidc_redirect_uri or None,
                          "scopes": s.oidc_scopes.split() if s.oidc_configured else [],
-                         "client_secret_set": bool(s.oidc_client_secret), "label": s.oidc_label},
+                         "client_secret_set": bool(s.oidc_client_secret), "label": s.oidc_label,
+                         "locked": webconfig.oidc_locked(self.base)},
+                "display_tz": {"value": s.display_tz, "locked": webconfig.tz_locked(self.base)},
+                "ai_login": bool(s.mcp_client_secret),
                 "users": users,
                 "me": {"sso_linked": me is not None, "sso_verified": bool(me and me["verified_at"])}}
 
@@ -168,7 +179,7 @@ class AuthService:
             if "client" in locked:
                 raise AuthError(429, "too_many_attempts", "試行回数が多すぎます。しばらく待ってから再試行してください")
             raise AuthError(401, "invalid_credentials", "ユーザー名またはパスワードが違います")
-        new_hash = _hash(password) if passwords.needs_rehash(user["password_hash"]) else None
+        new_hash = hash_or_busy(password) if passwords.needs_rehash(user["password_hash"]) else None
         with self.store.tx() as c:
             self.limiter.clear_user(c, norm)
             self.sessions.delete_token(c, old_token)
@@ -202,11 +213,11 @@ class AuthService:
         err = passwords.policy_error(new)
         if err:
             raise AuthError(422, "weak_password", err)
-        new_hash = _hash(new)
+        new_hash = hash_or_busy(new)
         with self.store.tx() as c:
             c.execute("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
                       (new_hash, self.store.now(), user["id"]))
-            c.execute("DELETE FROM sessions WHERE user_id = ?", (user["id"],))
+            self.store.end_logins(c, user["id"])
             token = self.sessions.create(c, user["id"], principal.method)
             self.store.audit("password_change", "ok", user["id"], conn=c)
         return token, self.sessions.lookup(token)
@@ -253,12 +264,60 @@ class AuthService:
                                 "sso_only では SSO を紐付けた最後の owner の紐付けを解除できません")
         with self.store.tx() as c:
             c.execute("DELETE FROM oidc_identities WHERE user_id = ?", (user_id,))
-            c.execute("DELETE FROM sessions WHERE user_id = ? AND method = 'oidc'", (user_id,))
+            self.store.end_logins(c, user_id, "oidc")
             self.store.audit("cli_unlink" if via_cli else "unlink", "ok", actor.user_id if actor else user_id,
                              conn=c)
 
+    # ------------------------------------------------------------- settings in the browser
+    def _reload(self, s: Settings) -> None:
+        self.s, self.oidc = s, OidcClient(s) if s.oidc_configured else None
+        self._apply_oidc_fingerprint()
+
+    def save_oidc(self, body: dict, origin: str, actor: WebPrincipal) -> None:
+        """Store the SSO provider after its discovery document has been read successfully."""
+        if webconfig.oidc_locked(self.base):
+            raise AuthError(409, "setting_locked", "SSO はサーバーの環境変数で設定されています")
+        try:
+            new = webconfig.candidate(self.s, body, origin)
+        except webconfig.ConfigError as exc:
+            raise AuthError(422, exc.code, "SSO の設定を確認してください") from None
+        if self.mode == "sso_only" and oidc_fingerprint(new) != oidc_fingerprint(self.s):
+            raise AuthError(409, "would_lock_out", "SSO のみのときは接続先を変更できません")
+        try:
+            OidcClient(new).discovery()
+        except OidcError as exc:
+            code = "oidc_issuer_mismatch" if "issuer does not match" in exc.reason else "oidc_unreachable"
+            raise AuthError(422, code, "SSO の接続先を確認できませんでした") from None
+        with self.store.tx() as c:
+            webconfig.save_oidc(self.store, c, new)
+            self.store.audit("oidc_settings", "ok", actor.user_id, detail="saved", conn=c)
+        self._reload(webconfig.effective(self.base, self.store))
+
+    def clear_oidc(self, actor: WebPrincipal) -> None:
+        if webconfig.oidc_locked(self.base):
+            raise AuthError(409, "setting_locked", "SSO はサーバーの環境変数で設定されています")
+        if self.mode == "sso_only":
+            raise AuthError(409, "would_lock_out", "SSO のみのときは設定を削除できません")
+        with self.store.tx() as c:
+            c.execute("DELETE FROM settings WHERE key = 'oidc'")
+            self.store.set_setting(c, "auth_mode", "local")
+            self.store.audit("oidc_settings", "ok", actor.user_id, detail="removed", conn=c)
+        self._reload(webconfig.effective(self.base, self.store))
+
+    def save_display_tz(self, value, actor: WebPrincipal) -> None:
+        if webconfig.tz_locked(self.base):
+            raise AuthError(409, "setting_locked", "タイムゾーンはサーバーの環境変数で設定されています")
+        try:
+            tz = webconfig.check_tz(value)
+        except webconfig.ConfigError as exc:
+            raise AuthError(422, exc.code, "タイムゾーンが不正です") from None
+        with self.store.tx() as c:
+            self.store.set_setting(c, "display_tz", tz)
+            self.store.audit("display_tz", "ok", actor.user_id, conn=c)
+        self.s = webconfig.effective(self.base, self.store)
+
     # ------------------------------------------------------------- OIDC
-    def oidc_start(self, purpose, principal: WebPrincipal | None) -> tuple[str, str]:
+    def oidc_start(self, purpose, principal: WebPrincipal | None, return_to=None) -> tuple[str, str]:
         """Returns (authorization_url, binding cookie value)."""
         if purpose not in ("login", "link"):
             raise AuthError(422, "invalid_request", "purpose は login か link です")
@@ -268,6 +327,8 @@ class AuthService:
             raise AuthError(403, "sso_disabled", "この環境では SSO ログインは無効です")
         if purpose == "link" and principal is None:
             raise AuthError(401, "unauthenticated", "ログインが必要です")
+        if return_to is not None and not (isinstance(return_to, str) and RETURN_RE.match(return_to)):
+            return_to = None
         state, nonce, binding = secrets.token_urlsafe(32), secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         verifier = new_code_verifier()
         try:
@@ -280,10 +341,10 @@ class AuthService:
             c.execute("DELETE FROM oidc_pending WHERE state_hash IN (SELECT state_hash FROM oidc_pending "
                       "ORDER BY created_at DESC LIMIT -1 OFFSET ?)", (PENDING_MAX - 1,))
             c.execute("INSERT INTO oidc_pending(state_hash, nonce, code_verifier, purpose, user_id, binding_hash, "
-                      "created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                      "created_at, expires_at, return_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                       (sha256_hex(state), nonce, verifier, purpose,
                        principal.user_id if purpose == "link" else None, sha256_hex(binding), now,
-                       now + PENDING_TTL_S))
+                       now + PENDING_TTL_S, return_to if purpose == "login" else None))
         return url, binding
 
     def oidc_callback(self, params: dict, binding: str | None, principal: WebPrincipal | None,
@@ -329,7 +390,7 @@ class AuthService:
                 if other is not None and other["user_id"] != principal.user_id:
                     self.store.audit("link", "fail", principal.user_id, detail="taken", conn=c)
                     return CallbackResult("/login?error=sso_failed")
-                revoked = replace_identity(c, issuer, principal.user_id, sub, now, now)
+                revoked = replace_identity(self.store, c, issuer, principal.user_id, sub, now, now)
                 self.store.audit("link", "ok", principal.user_id,
                                  detail=f"relinked;oidc_sessions_revoked={revoked}" if revoked else None, conn=c)
             return CallbackResult("/settings/access?linked=1")
@@ -349,4 +410,4 @@ class AuthService:
             return fail("sso_not_registered", "unknown_identity")
         if row["disabled"]:
             return fail("sso_failed", "disabled", row["user_id"])
-        return CallbackResult("/", token=token)
+        return CallbackResult(pending["return_to"] or "/", token=token)

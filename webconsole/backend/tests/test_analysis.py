@@ -206,7 +206,7 @@ def test_run_target_longer_than_span_limit_is_rejected(pg, va, runs):
     from romlogger_web.db import DataError
     from romlogger_web.http import Ctx
     from romlogger_web.routes.analysis import parse_targets
-    c = Ctx(Settings(database_url=None, series_max_span_hours=0), None, None)
+    c = Ctx(Settings(database_url=None, series_max_span_hours=0), None, None, lambda: "Asia/Tokyo")
     with psycopg.connect(pg["web_url"], row_factory=dict_row) as conn:
         with pytest.raises(DataError) as e:
             parse_targets(conn, c, uuid.UUID(va), f"run:{runs['gap']}", "Asia/Tokyo")

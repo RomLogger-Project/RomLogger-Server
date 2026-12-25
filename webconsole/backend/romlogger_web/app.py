@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from . import __version__
 from .access import HEADER as ACCESS_HEADER, AccessVerifier
 from .admin_client import AdminClient
-from .auth import guard as auth_guard, routes as auth_routes
+from .auth import ai_login, guard as auth_guard, routes as auth_routes
 from .auth.service import AuthService
 from .config import Settings, load
 from .contract import ContractChecker
@@ -64,6 +64,9 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
                auth: AuthService | None = None) -> FastAPI:
     s = settings or load()
     auth = auth or AuthService(s)      # fails clearly when WEB_AUTH_DB_PATH is not writable
+    if auth.accounts.setup_open:
+        print("\nRomLogger: ブラウザーで初期設定の画面を開き、次の確認コードを入力してください"
+              f"\nRomLogger: Open the web page and enter this setup code\n\n    {auth.accounts.code}\n", flush=True)
     if not s.cookie_secure:
         logging.getLogger("romlogger_web").warning(
             "WEB_COOKIE_SECURE=false: session cookie without Secure (isolated loopback tests only)")
@@ -104,7 +107,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
     @app.get("/api/status")
     def status():
         result = checker.check(force=True)
-        body = {"version": __version__, "display_tz": s.display_tz,
+        body = {"version": __version__, "display_tz": auth.s.display_tz,
                 "contract": {k: result[k] for k in ("ok", "code", "schema_version", "problems")},
                 "verified_schema_versions": list(s.schema_versions),
                 "access_jwt_verification": s.access_enabled,
@@ -132,9 +135,10 @@ def create_app(settings: Settings | None = None, db: Database | None = None,
 
     # ------------------------------------------------------------- auth
     auth_routes.register(app, auth)
+    ai_login.register(app, auth)
 
     # ------------------------------------------------------------- read features
-    ctx = Ctx(s, database, checker)
+    ctx = Ctx(s, database, checker, lambda: auth.s.display_tz)
     for module in ROUTES:
         module.register(app, ctx)
 

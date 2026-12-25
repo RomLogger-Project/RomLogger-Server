@@ -51,7 +51,7 @@ def _int(env, name: str, default: int, lo: int, hi: int) -> int:
 @dataclass(frozen=True)
 class Settings:
     base_url: str                     # public https origin the MCP client sees, without /mcp
-    provider: str                     # "entra" (production) | "oidc" (generic OIDC, mock IdP in tests)
+    provider: str                     # "local" (accounts of the Web Console) | "entra" | "oidc" (tests)
     jwt_signing_key: str              # signs the MCP-facing tokens; must survive restarts
     storage_dir: str                  # persistent OAuth client/token store (Docker volume)
     storage_encryption_key: str       # Fernet key material for the store at rest
@@ -112,8 +112,18 @@ def load(env=None) -> Settings:
             "client_id": _req(env, "MCP_OIDC_CLIENT_ID"),
             "client_secret": _req(env, "MCP_OIDC_CLIENT_SECRET"),
         }
+    elif provider == "local":
+        # The Web Console of the same installation logs the user in. It is reached directly on
+        # the internal network; only the login page is opened by the browser on the public URL.
+        web = _req(env, "MCP_WEB_URL").rstrip("/")
+        if urlparse(web).scheme not in ("http", "https"):
+            raise ConfigError("MCP_WEB_URL must be an http(s) URL on the internal network")
+        secret = _req(env, "MCP_WEB_CLIENT_SECRET")
+        if len(secret) < 32:
+            raise ConfigError("MCP_WEB_CLIENT_SECRET needs >= 32 characters")
+        upstream = {"web_url": web, "client_secret": secret}
     else:
-        raise ConfigError("MCP_AUTH_PROVIDER must be entra or oidc")
+        raise ConfigError("MCP_AUTH_PROVIDER must be local, entra or oidc")
 
     signing = _req(env, "MCP_JWT_SIGNING_KEY")
     enc = _req(env, "MCP_STORAGE_ENCRYPTION_KEY")

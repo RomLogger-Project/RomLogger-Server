@@ -72,6 +72,24 @@ CREATE TABLE IF NOT EXISTS oidc_pending (
     created_at      REAL NOT NULL,
     expires_at      REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS oauth_codes (
+    code_hash       TEXT PRIMARY KEY,
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    method          TEXT NOT NULL,
+    redirect_uri    TEXT NOT NULL,
+    code_challenge  TEXT NOT NULL,
+    scope           TEXT NOT NULL,
+    expires_at      REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+    token_hash      TEXT PRIMARY KEY,
+    kind            TEXT NOT NULL CHECK (kind IN ('access', 'refresh')),
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    method          TEXT NOT NULL,
+    scope           TEXT NOT NULL,
+    expires_at      REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS oauth_tokens_user ON oauth_tokens(user_id);
 CREATE TABLE IF NOT EXISTS settings (
     key             TEXT PRIMARY KEY,
     value           TEXT NOT NULL
@@ -136,6 +154,8 @@ class AuthStore:
             self._conn.execute("PRAGMA synchronous = NORMAL")
             self._conn.execute("PRAGMA foreign_keys = ON")
             self._conn.executescript(SCHEMA)
+            if "return_to" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(oidc_pending)")}:
+                self._conn.execute("ALTER TABLE oidc_pending ADD COLUMN return_to TEXT")
         except sqlite3.Error as exc:
             raise AuthStoreError(f"WEB_AUTH_DB_PATH cannot be opened ({self.path}): {exc}") from None
         self._lock = threading.RLock()
@@ -214,10 +234,12 @@ class AuthStore:
         return self.all("SELECT * FROM users ORDER BY username_norm")
 
     def create_user(self, username: str, username_norm: str, role: str,
-                    password_hash: str | None) -> str:
+                    password_hash: str | None, only_first_owner: bool = False) -> str:
         uid = str(uuid.uuid4())
         now = self.now()
         with self.tx() as c:
+            if only_first_owner and c.execute("SELECT 1 FROM users WHERE role = 'owner' AND disabled = 0").fetchone():
+                raise AuthStoreError("an owner already exists")
             if c.execute("SELECT 1 FROM users WHERE username_norm = ?", (username_norm,)).fetchone():
                 raise AuthStoreError("username already exists")
             c.execute("INSERT INTO users(id, username, username_norm, role, password_hash, disabled, "
@@ -230,4 +252,14 @@ class AuthStore:
 
     # ------------------------------------------------------------- sessions (raw)
     def delete_sessions(self, conn, where: str, params=()) -> int:
+        return conn.execute(f"DELETE FROM sessions WHERE {where}", params).rowcount
+
+    def end_logins(self, conn, user_id: str | None = None, method: str | None = None) -> int:
+        """End Web sessions and AI connections of a user and/or a login method (none = all).
+        Returns the number of Web sessions."""
+        conds = [(k, v) for k, v in (("user_id", user_id), ("method", method)) if v is not None]
+        where = " AND ".join(f"{k} = ?" for k, _ in conds) or "1"
+        params = [v for _, v in conds]
+        for table in ("oauth_codes", "oauth_tokens"):
+            conn.execute(f"DELETE FROM {table} WHERE {where}", params)
         return conn.execute(f"DELETE FROM sessions WHERE {where}", params).rowcount

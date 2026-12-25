@@ -1,4 +1,4 @@
-"""Server-side sessions (contract §4.4) and the session cookie (§4.3).
+"""Server-side sessions (contract §4.4) (cookie: §4.3, cookies.py).
 
 The cookie carries ``secrets.token_urlsafe(32)``; the store keeps only its SHA-256.
 A new ID is issued on every login and password change (fixation defence). A session
@@ -14,8 +14,7 @@ from datetime import datetime, timezone
 from .principal import WebPrincipal
 from .store import AuthStore, sha256_hex
 
-SECURE_COOKIE = "__Host-rl_session"
-INSECURE_COOKIE = "rl_session"
+SESSION_COOKIE = "rl_session"            # "__Host-rl_session" over https (cookies.py)
 TOUCH_EVERY_S = 30.0
 
 
@@ -36,12 +35,10 @@ class Session:
 
 
 class SessionManager:
-    def __init__(self, store: AuthStore, max_hours: int, idle_minutes: int, secure: bool):
+    def __init__(self, store: AuthStore, max_hours: int, idle_minutes: int):
         self.store = store
         self.max_s = max_hours * 3600.0
         self.idle_s = idle_minutes * 60.0
-        self.cookie_name = SECURE_COOKIE if secure else INSECURE_COOKIE
-        self.secure = secure
 
     # ------------------------------------------------------------- lifecycle
     def create(self, conn, user_id: str, method: str) -> str:
@@ -81,12 +78,3 @@ class SessionManager:
     def delete_token(self, conn, token: str | None) -> None:
         if token and len(token) <= 128:
             conn.execute("DELETE FROM sessions WHERE id_hash = ?", (sha256_hex(token),))
-
-    # ------------------------------------------------------------- cookie
-    def set_cookie(self, response, token: str) -> None:
-        response.set_cookie(self.cookie_name, token, max_age=int(self.max_s), path="/",
-                            secure=self.secure, httponly=True, samesite="lax")
-
-    def clear_cookie(self, response) -> None:
-        response.delete_cookie(self.cookie_name, path="/", secure=self.secure, httponly=True,
-                               samesite="lax")

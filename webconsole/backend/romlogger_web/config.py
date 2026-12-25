@@ -17,7 +17,8 @@ KNOWN_SCHEMA_VERSIONS = ("0008_device_enrollment", "0009_admin_audit",
                          "0011_display_requests",
                          "0012_logger_definitions",
                          "0013_recording_requests",
-                         "0014_latest_values")  # 0009: W3-A admin audit, 0010: M3 #144, 0011: S12 #94, 0012: definition XML, 0013: recording start, 0014: latest values (none readable by web)
+                         "0014_latest_values",
+                         "0016_server_settings")  # 0009: W3-A admin audit, 0010: M3 #144, 0011: S12 #94, 0012: definition XML, 0013: recording start, 0014: latest values, 0016: server settings (none readable by web)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:
@@ -45,6 +46,7 @@ def _bool(name: str, default: bool) -> bool:
 class Settings:
     database_url: str | None
     display_tz: str = "Asia/Tokyo"
+    display_tz_fixed: bool = False          # set in the environment: not editable in the browser
     schema_versions: tuple[str, ...] = KNOWN_SCHEMA_VERSIONS
     statement_timeout_ms: int = 5000
     pool_max: int = 4
@@ -77,6 +79,11 @@ class Settings:
     # Web-only SQLite file; it is created if missing and never re-initialised.
     auth_db_path: str = "/data/auth.sqlite3"
     cookie_secure: bool = True              # false = isolated loopback tests only
+    cookie_auto: bool = False               # decide per request (compose.yaml: http until a domain exists)
+    browser_setup: bool = False             # create the first owner in the browser with a code from the log
+    # Shared with the product MCP server (MCP_WEB_CLIENT_SECRET): AI applications log in with
+    # the accounts of this Web Console (auth/ai_login.py). Empty = off.
+    mcp_client_secret: str = ""
     public_origin: str = ""                 # exact Origin for POSTs; empty = same as Host
     session_max_hours: int = 12
     session_idle_minutes: int = 120
@@ -106,7 +113,8 @@ class Settings:
 
 
 def load() -> Settings:
-    tz = os.environ.get("WEB_DISPLAY_TZ", "Asia/Tokyo")
+    tz = os.environ.get("WEB_DISPLAY_TZ", "").strip()
+    tz_fixed, tz = bool(tz), tz or "Asia/Tokyo"
     try:
         ZoneInfo(tz)
     except (ZoneInfoNotFoundError, ValueError):
@@ -122,6 +130,7 @@ def load() -> Settings:
     return Settings(
         database_url=os.environ.get("WEB_DATABASE_URL") or None,
         display_tz=tz,
+        display_tz_fixed=tz_fixed,
         schema_versions=versions,
         statement_timeout_ms=_int("WEB_STATEMENT_TIMEOUT_MS", 5000, 500, 30000),
         pool_max=_int("WEB_DB_POOL_MAX", 4, 1, 10),
@@ -222,9 +231,19 @@ def auth_env() -> dict:
     origin = os.environ.get("WEB_PUBLIC_ORIGIN", "").strip().rstrip("/")
     if origin and not origin.startswith(("https://", "http://")):
         raise ValueError("WEB_PUBLIC_ORIGIN must be an origin like https://web.example")
+    cookie_auto = os.environ.get("WEB_COOKIE_SECURE", "").strip().lower() == "auto"
+    setup = os.environ.get("WEB_SETUP", "").strip().lower() or "cli"
+    if setup not in ("cli", "browser"):
+        raise ValueError("WEB_SETUP must be cli or browser")
+    mcp_secret = os.environ.get("WEB_MCP_CLIENT_SECRET", "")
+    if mcp_secret and len(mcp_secret) < 32:
+        raise ValueError("WEB_MCP_CLIENT_SECRET needs >= 32 characters")
     values = dict(
         auth_db_path=os.environ.get("WEB_AUTH_DB_PATH", "").strip() or "/data/auth.sqlite3",
-        cookie_secure=_bool("WEB_COOKIE_SECURE", True),
+        cookie_secure=cookie_auto or _bool("WEB_COOKIE_SECURE", True),
+        cookie_auto=cookie_auto,
+        browser_setup=setup == "browser",
+        mcp_client_secret=mcp_secret,
         public_origin=origin,
         session_max_hours=_int("WEB_SESSION_MAX_HOURS", 12, 1, 720),
         session_idle_minutes=_int("WEB_SESSION_IDLE_MINUTES", 120, 5, 43200),

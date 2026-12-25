@@ -574,7 +574,8 @@ def test_settings_show_oidc_without_secret(idp):
         r = c.get("/api/auth/settings")
         o = r.json()["oidc"]
         assert o == {"configured": True, "issuer": idp, "client_id": CLIENT_ID, "redirect_uri": REDIRECT,
-                     "scopes": ["openid", "profile"], "client_secret_set": True, "label": "Test IdP"}
+                     "scopes": ["openid", "profile"], "client_secret_set": True, "label": "Test IdP",
+                     "locked": True}
         assert "test-only-client-secret" not in r.text
         assert "test-only-client-secret" not in c.get("/api/auth/config").text
 
