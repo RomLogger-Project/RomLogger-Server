@@ -37,7 +37,7 @@ networks:
 | --- | --- | --- |
 | `WEB_DATABASE_URL` | （必須） | `romlogger_web` ロールの接続 URL |
 | `WEB_DISPLAY_TZ` | 空 | 表示タイムゾーン（IANA 名）。空なら画面で設定した値（既定 `Asia/Tokyo`） |
-| `WEB_SCHEMA_VERSIONS` | `0021_segment_summary` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
+| `WEB_SCHEMA_VERSIONS` | `0022_run_time_index` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
 | `WEB_ACCESS_TEAM_DOMAIN` / `WEB_ACCESS_AUD` | 空 | 任意の外側の層。両方設定すると Cloudflare Access JWT を全リクエスト（`/api/health` を含む）で再検証。アプリのログインの代わりにはならない |
 | `WEB_STATEMENT_TIMEOUT_MS` | 5000 | 1 問い合わせの上限 |
 | `WEB_DB_POOL_MAX` | 4 | 接続数上限（ロール側 CONNECTION LIMIT 5） |
@@ -181,6 +181,14 @@ networks:
 - `api-v1` を止めてから適用する。埋める時間は開発環境で約18万件に0.1秒（本番では未測定）。
 - 新しい Web は 0020 以前の DB では動かない。`WEB_SCHEMA_VERSIONS` を明示している場合は `0021_segment_summary` を加える。
 - `v1_records` を SQL で直接変更すると、`v1_segment_summary` は追従しない。
+
+### 6.5.9 0021→0022（グラフ用の索引）の更新
+
+`0022_run_time_index` は索引 `v1_records_run_time` を追加し、`v1_records` と `v1_values` の autovacuum を新しい記録の2%ごとに動くようにする（既定は20%）。表のデータと権限は変わらない。手順は §6.5.5 と同じで、`api-v1`・`product-mcp`・`admin-api`・`web` を同じ更新窓で入れ替える。
+
+- `api-v1` を止めてから適用する（索引を作る間は受信を書き込めない）。作る時間は開発環境で約18万件に約0.2秒、索引は約23 MB（本番では未測定）。
+- `WEB_SCHEMA_VERSIONS` を明示している場合は `0022_run_time_index` を加える。
+- 更新直後に `VACUUM (ANALYZE) v1_records, v1_values` を1回実行すると、すぐに速くなる。実行しなくても autovacuum が後から行う。
 
 ### 6.6 #139 の構成（0009 稼働中・Web は loopback の閲覧のみ）からの移行（W6、別承認）
 

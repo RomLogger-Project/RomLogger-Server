@@ -32,7 +32,7 @@
 - 上表にない表の列（例：`v1_enrollment_codes`、`v1_enrollment_attempts`、`v1_mcp_*`、`v1_tasks`、`v1_measurement_plans`、`v1_plan_*`、`v1_approval_scopes`、`v1_command_*`、`v1_reconciliations`）と、上表の表でも一覧にない列（例：`v1_records.content_hash`、`ingest_seq`、`v1_devices.plan_delivery_mode`）
 - シーケンスの USAGE / UPDATE
 - SUPERUSER、CREATEDB、CREATEROLE、REPLICATION、BYPASSRLS、DB への CREATE、schema public への CREATE
-- 未検証の schema 版（`WEB_SCHEMA_VERSIONS`、既定 `0021_segment_summary`）
+- 未検証の schema 版（`WEB_SCHEMA_VERSIONS`、既定 `0022_run_time_index`）
 
 owner や app/mcp の資格情報で起動すると、書込権限や対象外表の参照が検出されて停止します（試験 `test_owner_role_is_rejected`）。
 
