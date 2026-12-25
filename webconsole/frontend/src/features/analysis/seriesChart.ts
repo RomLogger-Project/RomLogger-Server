@@ -3,10 +3,9 @@
 // converted or merged, times are formatted in the display TZ (ECharts would use the browser TZ).
 import { tx } from '@/shared/i18n'
 import { CHART_FONT } from '@/shared/charts/font'
-import { eventLabel } from '@/shared/labels'
 import { store } from '@/shared/store'
 import type { EChartsOption } from 'echarts'
-import type { Marker, Series } from '@/shared/api'
+import type { Series } from '@/shared/api'
 import { fmtDateTime, fmtNum, fmtTime } from '@/shared/time'
 
 export const SERIES_COLORS = ['#1f6feb', '#e36209', '#1a7f37', '#8250df', '#d1242f', '#0a7ea4', '#bf3989', '#9a6700']
@@ -27,6 +26,36 @@ export function toLineData(points: Series['points']): [number, number | null][] 
     if (prev && next) out.push([(prev[0] + next[0]) / 2, null])
   }
   return out
+}
+
+/** Shorter holes (a segment change while recording) are left as a break in the line. */
+const MIN_GAP_MS = 5000
+
+/** Ranges of the chart without data: at the null breaks, and before the first / after the last sample. */
+export function gapsOf(data: [number, number | null][], [lo, hi]: [number, number]): [number, number][] {
+  const out: [number, number][] = []
+  let from = lo, broken = true
+  for (const [t, v] of data) {
+    if (v === null) { broken = true; continue }
+    if (broken && t - from > MIN_GAP_MS) out.push([from, t])
+    from = t; broken = false
+  }
+  if (hi - from > MIN_GAP_MS) out.push([from, hi])
+  return out
+}
+
+/** Ranges contained in every list: with overlaid series, only where none of them has data. */
+export function commonRanges(lists: [number, number][][]): [number, number][] {
+  if (!lists.length) return []
+  return lists.reduce((a, b) => {
+    const out: [number, number][] = []
+    for (let i = 0, j = 0; i < a.length && j < b.length;) {
+      const from = Math.max(a[i][0], b[j][0]), to = Math.min(a[i][1], b[j][1])
+      if (from < to) out.push([from, to])
+      if (a[i][1] < b[j][1]) i++; else j++
+    }
+    return out
+  })
 }
 
 /** Value of the sample nearest to t, or null when none within tolMs (never interpolated). */
@@ -51,7 +80,7 @@ export function effectiveLayout(wanted: Layout, unitCount: number, maxOverlayUni
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 export interface ChartInput {
-  series: Series[]; markers: Marker[]; layout: Layout; tz: string; dark: boolean; compact: boolean
+  series: Series[]; layout: Layout; tz: string; dark: boolean; compact: boolean
 }
 export interface ChartBuild { option: EChartsOption; height: number; plotted: Series[]; layout: Layout; extent: [number, number] | null }
 
@@ -75,14 +104,11 @@ export function buildChart(inp: ChartInput): ChartBuild {
   // Downsampled series keep 2 samples per bucket, so allow about one bucket width there.
   const tolOf = (x: Series) => (x.downsampled ? Math.max(5000, span / 1000) : 5000)
 
-  const markLine = {
-    silent: true, symbol: 'none', animation: false,
-    data: inp.markers.map((m) => ({
-      xAxis: m.t,
-      lineStyle: { color: m.kind === 'gap' ? '#d1242f' : '#8b949e', type: 'dashed' as const, width: 1 },
-      label: { formatter: eventLabel(m.event_type, m.kind), color: m.kind === 'gap' ? '#d1242f' : '#8b949e', fontSize: 10, position: 'insideEndBottom' as const },
-    })),
-  }
+  const gaps = extent ? data.map((d) => gapsOf(d, extent)) : []
+  const shade = (ranges: [number, number][]) => ({
+    silent: true, animation: false, itemStyle: { color: inp.dark ? 'rgba(255,255,255,0.10)' : 'rgba(60,66,76,0.14)' },
+    data: ranges.map(([a, b]): [{ xAxis: number }, { xAxis: number }] => [{ xAxis: a }, { xAxis: b }]),
+  })
 
   const base = {
     type: 'line' as const, showSymbol: false, connectNulls: false, animation: false,
@@ -139,7 +165,7 @@ export function buildChart(inp: ChartInput): ChartBuild {
     option.series = plotted.map((s, i) => ({
       ...base, name: seriesLabel(s), data: data[i], yAxisIndex: units.indexOf(s.unit ?? ''),
       itemStyle: { color: colorOf(s) }, lineStyle: { ...base.lineStyle, color: colorOf(s) },
-      ...(i === 0 ? { markLine } : {}),
+      ...(i === 0 ? { markArea: shade(commonRanges(gaps)) } : {}),
     }))
   } else {
     const gh = inp.compact ? 110 : 130, gap = 42, top0 = 32
@@ -160,7 +186,7 @@ export function buildChart(inp: ChartInput): ChartBuild {
     option.series = plotted.map((s, i) => ({
       ...base, name: seriesLabel(s), data: data[i], xAxisIndex: i, yAxisIndex: i,
       itemStyle: { color: colorOf(s) }, lineStyle: { ...base.lineStyle, color: colorOf(s) },
-      markLine: { ...markLine, label: undefined, data: markLine.data.map((d) => ({ ...d, label: i === 0 ? d.label : { show: false } })) },
+      markArea: shade(gaps[i] ?? []),
     }))
   }
   const allX = (option.xAxis as unknown[]).map((_, i) => i)
