@@ -400,16 +400,22 @@ _REPORT = f"""SELECT b.run_id, b.profile_revision_id, b.parameter_id, b.syntheti
   JOIN unnest(%(orun)s::uuid[], %(olo)s::timestamptz[]) AS o(run_id, lo) ON o.run_id=b.run_id
   WHERE {_BUCKET_SCOPE} AND b.parameter_id = ANY(%(pids)s::text[]) GROUP BY 1,2,3,4,5"""
 
+# The values of record ``r`` come from the received record itself, not from v1_values: its rows are
+# spread over the whole table, so many records meant reading most of it from disk. Ingest writes
+# both from the same list.
+_RECORD_VALUES = "jsonb_to_recordset(r.payload->'values') AS v(parameter_id text, value float8)"
+
 # One index range per moment. OFFSET 0 keeps PostgreSQL from turning it into a join over all records
 # of the vehicle: it cannot estimate BETWEEN with bounds that come from another row.
-_CONTEXT = """SELECT w.i, v.parameter_id, r.profile_revision_id, count(*) AS n, sum(v.value) AS total,
+_CONTEXT = f"""SELECT w.i, v.parameter_id, r.profile_revision_id, count(*) AS n, sum(v.value) AS total,
     min(v.value) AS lo, max(v.value) AS hi
   FROM unnest(%(i)s::int[], %(wrun)s::uuid[], %(wlo)s::timestamptz[], %(whi)s::timestamptz[])
     AS w(i, run_id, lo, hi)
-  CROSS JOIN LATERAL (SELECT r.record_id, r.profile_revision_id FROM v1_records r
+  CROSS JOIN LATERAL (SELECT r.payload, r.profile_revision_id FROM v1_records r
     WHERE r.vehicle_id=%(v)s AND r.captured_at BETWEEN w.lo AND w.hi AND r.run_id=w.run_id
       AND r.kind='observation' AND (%(synth)s OR r.source_kind<>'synthetic') OFFSET 0) r
-  JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id = ANY(%(pids)s::text[])
+  CROSS JOIN LATERAL {_RECORD_VALUES}
+  WHERE v.parameter_id = ANY(%(pids)s::text[])
   GROUP BY 1,2,3"""
 
 
@@ -466,16 +472,17 @@ def find_moments(principal, **args):
         GROUP BY b.segment_id, b.bucket_start, b.synthetic
         HAVING {' AND '.join(f'bool_or({p})' for p in possible)}
         ORDER BY b.bucket_start, b.segment_id LIMIT {a.MAX_CANDIDATE_BUCKETS + 1}"""
-    joins = " ".join(f"JOIN v1_values {k} ON {k}.record_id=r.record_id AND {k}.parameter_id=%({k}p)s"
-                     f" AND {k}.value {op} %({k}v)s" for k, op in ops)
+    met = " AND ".join(f"bool_or(v.parameter_id=%({k}p)s AND v.value {op} %({k}v)s)" for k, op in ops)
     matching = f"""SELECT r.run_id, r.captured_at FROM (SELECT DISTINCT * FROM
           unnest(%(segs)s::uuid[], %(starts)s::timestamptz[]) AS u(segment_id, lo)) w
-        JOIN v1_records r ON r.vehicle_id=%(v)s AND r.captured_at >= w.lo
-          AND r.captured_at < w.lo + interval '{a.BUCKET_SECONDS} seconds' AND r.segment_id=w.segment_id
-          AND r.kind='observation' AND (%(synth)s OR r.source_kind<>'synthetic')
-          AND (%(xfrom)s::timestamptz IS NULL OR r.captured_at >= %(xfrom)s::timestamptz)
-          AND (%(to)s::timestamptz IS NULL OR r.captured_at < %(to)s::timestamptz)
-        {joins} ORDER BY r.captured_at, r.record_id"""
+        CROSS JOIN LATERAL (SELECT r.record_id, r.run_id, r.captured_at, r.payload FROM v1_records r
+          WHERE r.vehicle_id=%(v)s AND r.captured_at >= w.lo
+            AND r.captured_at < w.lo + interval '{a.BUCKET_SECONDS} seconds' AND r.segment_id=w.segment_id
+            AND r.kind='observation' AND (%(synth)s OR r.source_kind<>'synthetic')
+            AND (%(xfrom)s::timestamptz IS NULL OR r.captured_at >= %(xfrom)s::timestamptz)
+            AND (%(to)s::timestamptz IS NULL OR r.captured_at < %(to)s::timestamptz) OFFSET 0) r
+        WHERE (SELECT {met} FROM {_RECORD_VALUES})
+        ORDER BY r.captured_at, r.record_id"""
     with _read() as db:
         _vehicle(db, principal, args.get("vehicle_id"))
         profiles = _profiles(db, q["vehicle_id"])
