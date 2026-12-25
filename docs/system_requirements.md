@@ -4,10 +4,10 @@
 - 版: 1.0.0（要件定義確定版）
 - 作成日: 2026-10-12
 - 対象: RomLogger Server／車載クライアント（RomRaider・RRBridge連携）／MCP経由のAI利用
-- 正本: `zawa356/RomRaiderServer/docs/system_requirements.md`
+- 正本: `RomLogger-Project/RomLogger-Server/docs/system_requirements.md`
 - ステータス: **承認済み・要件定義確定**（2026-10-12、ユーザー承認）。これは実装済み・実機検証済みを意味しない。
 
-> この文書は、2026-10-12までのユーザーとの要件検討で合意した**製品全体の要求**をまとめる。既存PoCの制約・実装上の便宜・過去の検討メモと食い違う場合、**今後実装する製品の要求としては本書を優先**する。ただし、実装や実機の安全機構を本書だけで解除してはならない。接続規約の現行実装上の正本は [RomRaider_agent/docs/10_interfaces.md](https://github.com/zawa356/RomRaider_agent/blob/main/docs/10_interfaces.md) とし、変更時には実装と同時に更新する。
+> この文書は、2026-10-12までのユーザーとの要件検討で合意した**製品全体の要求**をまとめる。既存PoCの制約・実装上の便宜・過去の検討メモと食い違う場合、**今後実装する製品の要求としては本書を優先**する。ただし、実装や実機の安全機構を本書だけで解除してはならない。接続規約の現行実装上の正本は [RomLogger-Windows/docs/10_interfaces.md](https://github.com/RomLogger-Project/RomLogger-Windows/blob/main/docs/10_interfaces.md) とし、変更時には実装と同時に更新する。
 
 ## 1. 目的・背景
 
@@ -102,7 +102,7 @@ RomRaider Loggerの計測項目・プロファイルの手動変更は煩雑で�
 
 | ID | 要件 | 優先度 |
 | --- | --- | --- |
-| FR-SAFE-001 | **ECU／ROMへの書込み・フラッシュ、ROM読書き、ECUリセット、DTC消去・学習値リセット、アクティブテスト、OpenPort FW変更などを製品機能として提供しない**こと。許可操作は計測参照・ロガー記録制御・安全なプロファイル切替に限定すること。 | 必須 |
+| FR-SAFE-001 | **ECU／ROMへの書込み・フラッシュ、ROM読書き、ECUリセット、DTC消去・学習値リセット、アクティブテスト、OpenPort FW変更などを製品機能として提供しない**こと。許可操作は計測参照・ロガー記録制御・安全なプロファイル切替に限定すること。例外はAndroid版の故障コード（DTC）消去だけで、端末の「危険な操作を許可」（初期値オフ）と消去ごとの本人確認があるときに限る。学習値も同時に消える。Server、MCP、AIからの消去は例外に含めず、引き続き禁止する。 | 必須 |
 | FR-SAFE-002 | 走行中も計測プロファイルの自動変更を行えることを製品の**目標動作**とする。停止時限定を最終仕様として固定しないこと。 | 必須（目標動作の定義） |
 | FR-SAFE-003 | 実装上の走行中許可は、実ECU通信・ロガー動作を確認した独立の車載安全条件を満たす操作に限る。確認前にPoCの停車ガードを無条件で解除しないこと。 | 必須 |
 | FR-SAFE-004 | **切替に伴う計測ダウンタイム・欠測は許容**する。連続無停止計測は要求しない。一方、**切替前に取得済みのデータを消失させない**こと。欠測時間は欠測と明示すること。 | 必須 |
@@ -241,7 +241,7 @@ RomRaider Loggerの計測項目・プロファイルの手動変更は煩雑で�
 
 ## 6. 対象外・初版で保証しないこと
 
-- ECU ROMの読み取り・書き込み・チューニング・フラッシュ、DTCの消去、ECUのリセット、アクティブ制御、FW更新。
+- ECU ROMの読み取り・書き込み・チューニング・フラッシュ、DTCの消去、ECUのリセット、アクティブ制御、FW更新。Android版の故障コード消去の例外は FR-SAFE-001 を参照。
 - 他人の環境をホストするSaaS、複雑なユーザー／テナント管理、専用の管理GUI、フル機能の車両診断装置。
 - AIが会話していない間の**LLM推論の常時・定期実行**とそれに伴う従量課金API呼び出し。
 - MCPを通じたChatGPTへの確実なプッシュ、Liveモードの自動発話開始、会話開始時の無条件の自動ツール呼出し。
@@ -308,8 +308,8 @@ RomRaider Loggerの計測項目・プロファイルの手動変更は煩雑で�
 | --- | --- | --- |
 | **本書** | `RomRaiderServer/docs/system_requirements.md` | 製品全体の要件定義の正本。サーバー・車載側双方に適用。 |
 | PoC要件 | [RomRaiderServer/docs/requirements.md](requirements.md) | 既存PoCの前提・制限。製品全体の要件と混同しない。 |
-| 現行接続規約 | [RomRaider_agent/docs/10_interfaces.md](https://github.com/zawa356/RomRaider_agent/blob/main/docs/10_interfaces.md) | 実装上のインターフェース契約の正本。接続口変更時に同時更新。 |
-| クライアント側の履歴・検証 | [RomRaider_agent/docs/00_index.md](https://github.com/zawa356/RomRaider_agent/blob/main/docs/00_index.md) | RRBridge固有の設計、実機検証、ADR、技術的負債。 |
+| 現行接続規約 | [RomLogger-Windows/docs/10_interfaces.md](https://github.com/RomLogger-Project/RomLogger-Windows/blob/main/docs/10_interfaces.md) | 実装上のインターフェース契約の正本。接続口変更時に同時更新。 |
+| クライアント側の履歴・検証 | [RomLogger-Windows/docs/00_index.md](https://github.com/RomLogger-Project/RomLogger-Windows/blob/main/docs/00_index.md) | RRBridge固有の設計、実機検証、ADR、技術的負債。 |
 
 - 本書の改訂はGitのコミット履歴で追跡し、判断変更時には関連要件・旧仕様との差分・未確定事項を更新する。
 - サーバー／クライアントに同一要件の複製正本は作らない。相手側リポジトリには本書へのリンクを設ける。

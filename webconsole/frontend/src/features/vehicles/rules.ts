@@ -73,11 +73,6 @@ export function fmtCountdown(sec: number): string {
   return `${m}:${String(sec % 60).padStart(2, '0')}`
 }
 
-/** Shortened ID for tables; the full ID stays available in title/copy. */
-export function shortId(id: string): string {
-  return id.length > 8 ? `${id.slice(0, 8)}…` : id
-}
-
 /**
  * User-facing message for an admin call failure. Uses the server's sanitized message
  * when present (the contract forbids secrets in it) and adds guidance per code.

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { tx } from '@/shared/i18n'
+import { deviceName } from '@/shared/deviceName'
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, type RunDetail } from '@/shared/api'
@@ -88,7 +89,7 @@ const markHeaders = computed(() => [
                   <dt>{{ tx('logs.lastReceived') }}</dt><dd>{{ fmtDateTime(run.last_received_at, tz) }}</dd>
                   <dt>{{ tx('logs.timeToReceive') }}</dt><dd>{{ fmtDuration(receivedSpan) }}
                     <span v-if="receiveLag !== null" class="text-caption text-medium-emphasis">{{ tx('logs.lastDataReceivedAfterCapture', { duration: fmtDuration(receiveLag) }) }}</span></dd>
-                  <dt>{{ tx('common.device') }}</dt><dd class="mono" :title="run.device_id">{{ short(run.device_id) }}</dd>
+                  <dt>{{ tx('common.device') }}</dt><dd :title="run.device_id">{{ deviceName(run.device_id) }}</dd>
                   <dt>{{ tx('logs.recordingId') }}</dt><dd class="mono text-caption" style="word-break: break-all">{{ runId }}</dd>
                 </dl>
               </v-card-text>

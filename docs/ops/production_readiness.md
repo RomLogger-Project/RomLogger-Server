@@ -106,7 +106,7 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 
 `v1_latest_values` は、`romlogger_app` が読取り・追記と最新値の列の更新、`romlogger_mcp` が読取りだけ。`romlogger_admin` と `romlogger_web` は権限なし。
 
-### 4.5 10秒ごとの集計（0017）の権限
+### 4.5 10秒ごとの集計（0020）の権限
 
 `v1_value_buckets` は、`romlogger_app` が読取り・追記と集計値の列の更新、`romlogger_mcp` が読取りだけ。`romlogger_admin` と `romlogger_web` は権限なし。
 

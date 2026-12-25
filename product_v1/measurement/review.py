@@ -178,6 +178,11 @@ def plan_detail(principal: Principal, plan_revision_id) -> dict:
             SELECT plan_revision_id, revision_number, created_at FROM v1_plan_revisions
             WHERE task_id=%s ORDER BY revision_number
         """, (status["task_id"],)).fetchall()]
+        # The stored (hashed) plan has no availability: show what it was validated against.
+        readable = {r["parameter_id"]: r["availability"] for r in db.execute("""
+            SELECT parameter_id, availability FROM v1_capability_parameters
+            WHERE snapshot_id=%s
+        """, (meta["capability_snapshot_id"],)).fetchall()}
         base = None
         if meta["base_plan_revision_id"]:
             b = db.execute("""SELECT plan_payload FROM v1_plan_revisions
@@ -189,7 +194,15 @@ def plan_detail(principal: Principal, plan_revision_id) -> dict:
             SELECT device_id FROM v1_devices WHERE vehicle_id=%s AND revoked_at IS NULL
               AND plan_delivery_mode='simulated' ORDER BY device_id
         """, (status["vehicle_id"],)).fetchall()]
+    parameters = []
+    for item in status["parameters"]:
+        # GNSS/IMU come from the fixed catalog, never from a device report (service._catalog).
+        availability = (readable.get(item["parameter_id"], "unknown")
+                        if item["sensor_kind"] == "ecu" else "defined")
+        parameters.append({**item, "availability": availability,
+                           "verified": availability == "verified_readable"})
     status.update({
+        "parameters": parameters,
         "vehicle_display_name": meta["display_name"], "purpose": meta["purpose"],
         "created_by": actor(meta["created_by"]), "created_at": meta["created_at"].isoformat(),
         "capability_snapshot_id": (str(meta["capability_snapshot_id"])

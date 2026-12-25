@@ -4,7 +4,8 @@
 import { tx } from '@/shared/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { vehiclesApi, type DefinitionOverview } from '../api'
-import { adminErrorMessage, checkDefinitionFile, DEFINITION_STATE, shortId, toBase64 } from '../rules'
+import { adminErrorMessage, checkDefinitionFile, DEFINITION_STATE, toBase64 } from '../rules'
+import { deviceName } from '@/shared/deviceName'
 import { fmtDateTime, fmtNum } from '@/shared/time'
 import { store } from '@/shared/store'
 import StateBlock from '@/shared/components/StateBlock.vue'
@@ -76,7 +77,7 @@ async function remove() {
             <tr><th class="text-left text-no-wrap">{{ tx('vehicles.fingerprintLast12Digits') }}</th><td class="mono" :title="definition.sha256" data-test="definition-fingerprint">{{ definition.sha256.slice(-12) }}</td></tr>
             <tr><th class="text-left text-no-wrap">{{ tx('vehicles.registeredAt') }}</th><td>{{ fmtDateTime(definition.registered_at, store.displayTz) }}</td></tr>
             <tr v-for="d in overview?.devices" :key="d.device_id" data-test="definition-device" :data-state="d.state">
-              <th class="text-left text-no-wrap">{{ tx('common.device') }} <span class="mono" :title="d.device_id">{{ shortId(d.device_id) }}</span></th>
+              <th class="text-left text-no-wrap">{{ tx('common.device') }} <span :title="d.device_id">{{ deviceName(d.device_id) }}</span></th>
               <td>
                 <v-chip size="small" variant="tonal" :color="DEFINITION_STATE[d.state].color">{{ DEFINITION_STATE[d.state].label }}</v-chip>
                 <span v-if="d.reported_at" class="text-caption text-medium-emphasis ml-2">{{ fmtDateTime(d.reported_at, store.displayTz) }}</span>

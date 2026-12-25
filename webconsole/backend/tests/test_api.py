@@ -43,7 +43,8 @@ def test_vehicles_hide_token(client):
     names = [v["display_name"] for v in r.json()["items"]]
     assert names == ["合成車両A（架空）", "合成車両B（架空）"]
     revoked = [d for v in r.json()["items"] for d in v["devices"] if d["revoked"]]
-    assert len(revoked) == 1
+    assert len(revoked) == 1 and revoked[0]["display_name"] is None
+    assert all(d["display_name"] == "Test phone" for v in r.json()["items"] for d in v["devices"] if not d["revoked"])
 
 
 def test_overview(client, va):
@@ -287,3 +288,16 @@ def test_runs_marker_counts_are_per_run(client, va, owner):
            FROM v1_records WHERE vehicle_id=%s GROUP BY run_id""", (va,))}
     assert {i["run_id"]: (i["gap_records"], i["event_records"]) for i in items} == want
     assert any(g for g, _ in want.values()) and any(not g for g, _ in want.values())
+
+
+def test_removed_vehicle_is_not_shown(client, owner, vb):
+    def ids():
+        return [v["vehicle_id"] for v in client.get("/api/vehicles").json()["items"]]
+    assert vb in ids()
+    owner.execute("UPDATE v1_vehicles SET removed_at=now() WHERE vehicle_id=%s", (vb,))
+    try:
+        assert vb not in ids()
+        assert client.get(f"/api/vehicles/{vb}/runs").status_code == 404
+    finally:
+        owner.execute("UPDATE v1_vehicles SET removed_at=NULL WHERE vehicle_id=%s", (vb,))
+    assert vb in ids()

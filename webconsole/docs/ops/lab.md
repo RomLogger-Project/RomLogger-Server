@@ -3,7 +3,7 @@
 外部公開なし・合成データのみ・自作リソースだけを作って消す手順です。他タスクのコンテナ・ボリュームは触らず、`docker system prune` 等の全体削除はしません。
 
 ```bash
-git clone --branch sprint/web-console-w1-w4 https://github.com/zawa356/RomRaiderServer rlweb-lab
+git clone --branch sprint/web-console-w1-w4 https://github.com/RomLogger-Project/RomLogger-Server rlweb-lab
 cd rlweb-lab/webconsole
 cp lab.env.example lab.env
 sed -i "s/^LAB_ADMIN_PASSWORD=.*/LAB_ADMIN_PASSWORD=$(openssl rand -hex 16)/; s/^LAB_WEB_PASSWORD=.*/LAB_WEB_PASSWORD=$(openssl rand -hex 16)/" lab.env
@@ -25,7 +25,7 @@ docker image rm romlogger-web:local
 リポジトリ直下の `compose.webconsole.lab.yaml`（プロジェクト名 `rl-web-w5-lab`）を使います。実 migration・`db_roles apply`・web ロール・合成 seed・api-v1（HTTP ペアリング／claim／模擬配送は Lab 専用で有効）・管理 API（TEST JWKS で JWT 検証、ホストに公開しない）・Web を起動し、W3/W4 フロー（36 検査）、loopback 検査、管理 API 停止時の閲覧継続、コンテナログの秘密検査を行ってから `down -v` します。
 
 ```bash
-git clone --branch sprint/web-console-w1-w4 https://github.com/zawa356/RomRaiderServer rl-w5-lab
+git clone --branch sprint/web-console-w1-w4 https://github.com/RomLogger-Project/RomLogger-Server rl-w5-lab
 cd rl-w5-lab
 sh scripts/acceptance/web_w5_lab.sh            # 終了コード 0 = PASS、結果は .lab/w5/result.json と flow.json
 # 失敗の調査で残したいとき: sh scripts/acceptance/web_w5_lab.sh --keep

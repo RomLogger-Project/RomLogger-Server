@@ -12,8 +12,8 @@
 | 表 | 列 | 用途 |
 | --- | --- | --- |
 | v1_alembic_version | version_num | schema 版の確認（fail closed） |
-| v1_vehicles | vehicle_id, display_name, created_at | 車両一覧 |
-| v1_devices | device_id, vehicle_id, revoked_at, created_at | 端末一覧・失効表示 |
+| v1_vehicles | vehicle_id, display_name, created_at, removed_at | 車両一覧（`removed_at` のある車両は返さない。0018 から） |
+| v1_devices | device_id, vehicle_id, revoked_at, created_at, display_name | 端末一覧・失効表示・端末名（0018 から） |
 | v1_device_status | device_id, vehicle_id, reported_at, received_at, state | 端末報告（state からは logger_state と agent_version だけ表示） |
 | v1_profile_revisions | profile_revision_id, device_id, vehicle_id, payload, created_at | パラメーター名・単位・sensor_kind |
 | v1_runs | run_id, device_id, vehicle_id, created_at | run |

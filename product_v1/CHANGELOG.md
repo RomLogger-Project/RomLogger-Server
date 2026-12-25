@@ -13,7 +13,23 @@
 - `get_telemetry_stats` が長い run や複数日の範囲で5秒の時間切れになっていた。10秒ごとの集計 `v1_value_buckets` を受信時に更新し、そこから計算する。返す内容は同じ（範囲の端の10秒に満たない部分だけ元の記録を読む）
 
 ### Migration
-- `0017_value_buckets`（1表を追加し、既存の記録から1回だけ埋める。既存の表は不変）。`db_roles apply` が必要
+- `0020_value_buckets`（1表を追加し、既存の記録から1回だけ埋める。既存の表は不変）。`db_roles apply` が必要
+
+## [車両・端末] Web Console で車両を削除・復元し、端末に名前を付ける（2026-12-25）
+
+### Added
+- 管理 API：車両の削除・削除した車両の一覧・復元（[admin_api_v1 §3.4.1](../docs/interfaces/admin_api_v1.md)）。削除は一覧と MCP から外して端末を失効させるだけで、記録は消さない
+- 管理 API：端末名の登録・変更・消去（[§4.4](../docs/interfaces/admin_api_v1.md)）
+- Web：端末名を登録でき、端末 ID を出していた画面に名前を表示。車両の一覧からも表示名を変更できる
+- Web：車両の一覧と詳細に「削除」、一覧に「削除した車両」と「元に戻す」
+
+### Migration
+- `0018_vehicle_device_admin`（`v1_vehicles.removed_at` と `v1_devices.display_name` を追加）。`db_roles apply` と、本番の構成では `web-role-setup` が必要
+
+## [管理 API] 計測計画の詳細で、確認済みの項目も「不明」と表示される不具合を修正（2026-12-25）
+
+### Fixed
+- 計画の詳細（`GET /admin/v1/plans/{id}`）の `parameters[]` に `availability` と `verified` を加えた。保存した計画には無い値なので、作成時に検証した能力情報から補う。計画の内容とハッシュは変わらない
 
 ## [単独構成] `docker compose up` だけで動き、設定はブラウザーで行う（2026-12-25、#141・#122・#163）
 

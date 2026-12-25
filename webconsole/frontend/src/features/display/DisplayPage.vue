@@ -2,6 +2,7 @@
 // Request what the phone in the car shows, and follow the result. Small on purpose: free
 // layout editing is out of scope (#94).
 import { tx } from '@/shared/i18n'
+import { deviceItems } from '@/shared/deviceName'
 import { computed, reactive, ref, watch } from 'vue'
 import { store } from '@/shared/store'
 import { fmtDateTime } from '@/shared/time'
@@ -97,7 +98,7 @@ const fmt = (t: string) => fmtDateTime(t, store.displayTz, false)
           <v-col v-else cols="12" md="9" class="text-caption text-medium-emphasis align-self-center">{{ chosen }}</v-col>
           <v-col cols="12" md="6"><v-select v-model="form.after" :items="planItems" :label="tx('display.applyWithAMeasurementChange')" density="compact" data-test="display-after" /></v-col>
           <v-col cols="12" md="3"><v-select v-model="form.expires" :items="EXPIRY_OPTIONS" :label="tx('display.applyBefore')" density="compact" /></v-col>
-          <v-col v-if="deviceIds.length" cols="12" md="6"><v-select v-model="form.device" :items="deviceIds" :label="tx('common.device')" density="compact" class="mono" data-test="display-device" /></v-col>
+          <v-col v-if="deviceIds.length" cols="12" md="6"><v-select v-model="form.device" :items="deviceItems(deviceIds)" :label="tx('common.device')" density="compact" data-test="display-device" /></v-col>
         </v-row>
         <v-alert v-if="notice" :type="notice.type" variant="tonal" density="compact" class="mb-2" data-test="display-notice">{{ notice.text }}</v-alert>
         <v-btn color="primary" variant="flat" :disabled="!body || busy" :loading="busy" data-test="display-submit" @click="submit">{{ tx('display.changeDisplay') }}</v-btn>

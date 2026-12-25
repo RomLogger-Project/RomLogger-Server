@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 契約版 | **0.3**（2026-12-22、#164：§3.5 を追加。0.2 は W6-C：認証を §1.2 へ置換。0.1 は W3-A。W3-B が mock で使えるよう先行確定。実装で変わる場合は版を上げて差分を §9 に書く） |
-| 対象 | [Server #129](https://github.com/zawa356/RomRaiderServer/issues/129)（W3）。計測計画は別文書 `admin_api_v1_plans.md`（W4-A） |
+| 対象 | [Server #129](https://github.com/RomLogger-Project/RomLogger-Server/issues/129)（W3）。計測計画は別文書 `admin_api_v1_plans.md`（W4-A） |
 | 共通規則 | [Web Console W1〜W4 共有契約](web_w1_w4_shared_contracts.md) §3（エラー形式・監査）。**認証は 0.2 から [Web 認証 共有契約 v1](web_auth_v1.md) §6（Web 署名の内部 assertion、本書 §1.2）**。この文書はその上に W3 のエンドポイントを定める |
 | 実装 | `product_v1/admin_api/routers/{vehicles,devices,enrollment,logger_definition}.py`、監査 `product_v1/admin_api/audit.py`、migration `0009_admin_audit` |
 | 業務ルール | 既存 `product_v1.enrollment`（#101、[device_enrollment_v1](device_enrollment_v1.md)）と `product_v1.credentials` をそのまま呼ぶ。HTTP 層で有効期限・単回使用・失効の規則を再実装しない |
@@ -120,7 +120,18 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 ```
 
 - 表示名だけ変更できる（ID・作成日時・履歴は変わらない）。200 で 3.1 の 1 件。監査 `vehicle.rename`。
-- 車両の削除 API は無い。
+
+### 3.4.1 車両の削除と復元（0.5）
+
+削除は一覧から外すだけで、記録・計画・AI の付与は残る。外した車両は、この API の一覧と各操作（404）、Web の画面、MCP から見えなくなる。
+
+| API | 内容 |
+| --- | --- |
+| `POST /admin/v1/vehicles/{vehicle_id}/remove` | 本文 `{"confirm_vehicle_id": "<同じID>"}`（不一致は 409）。未使用のペアリングコードを取り消し、有効な端末をすべて失効させ、車両を外す（1トランザクション）。200 で `{"vehicle_id", "removed_at", "revoked_devices", "revoked_codes"}`。外し済みは 404。監査 `vehicle.remove` |
+| `GET /admin/v1/vehicles/removed` | 外した車両を新しい順に返す。`{"vehicles": [{"vehicle_id", "display_name", "created_at", "removed_at", "last_received_at"}]}` |
+| `POST /admin/v1/vehicles/{vehicle_id}/restore` | 本文 `{}`。一覧へ戻し、200 で 3.1 の 1 件。外していない車両は 404。監査 `vehicle.restore`。**端末の失効は戻らない**ので、ペアリングし直す |
+
+- 失効した端末からの送信は 401 になり、端末に残っている未送信のデータは受け取れない。
 
 ### 3.5 ロガー定義XML（0.3、#164）
 
@@ -139,11 +150,12 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 ```json
 {"devices": [{
   "device_id": "9d0e…", "vehicle_id": "6f1c…", "vehicle_display_name": "合成テスト車両",
-  "state": "active", "created_at": "…", "revoked_at": null,
+  "display_name": "車載スマホ", "state": "active", "created_at": "…", "revoked_at": null,
   "last_status_at": "…", "last_run_at": "…", "plan_delivery": "disabled"
 }]}
 ```
 
+- `display_name`：端末名（4.4）。未登録は null。
 - 並び順：`state`（active が先）、`created_at` 新しい順。
 - `last_status_at`：その端末から最後に端末状態（`v1_device_status`）を受信した時刻。`last_run_at`：その端末が最後に走行（`v1_runs`）を開始登録した時刻。無ければ null。
 - 端末単位の「最後のデータ受信時刻」は提供しない（`v1_records` に端末の索引が無く、大きな表を走査するため）。UI では「最終受信」と書かず、「最終状態報告」「最終走行開始」のように意味が分かる表示にする。車両単位のデータ受信は 3.1 の `last_received_at`。
@@ -170,6 +182,10 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 ### 4.3 POST /admin/v1/devices/{device_id}/remote-changes（0.4）
 
 本文 `{"allowed": true}`。計測項目・表示・記録開始の指示を受け取る端末を決める（CLI の端末許可と同じ値）。200 `{"device_id","allowed"}`、端末がなければ 404。監査 `device.remote_changes`。サーバー全体のスイッチ（§8 `plan_delivery`）もオンのときだけ届く。
+
+### 4.4 POST /admin/v1/devices/{device_id}/display-name（0.5）
+
+本文 `{"display_name": "車載スマホ"}`。端末名を付ける・変える。`null` で消す。文字の規則は車両の表示名（3.2）と同じ。失効した端末にも付けられる。200 `{"device_id","display_name"}`、端末がなければ 404。監査 `device.rename`。端末のホスト名は自動では取得しない。
 
 ## 5. ペアリングコード
 
@@ -265,7 +281,7 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 | `audit_id` | UUID |
 | `at` | 時刻（DB の now()） |
 | `subject_sha256` | 呼び出し主体の SHA-256。0.2 以降は assertion の `sub`（`web:<user_id>`）、0.1 の行は `access:<sub>`（メールアドレス・ユーザー名は記録しない） |
-| `action` | `vehicle.create` / `vehicle.rename` / `device.revoke` / `enrollment_code.issue` / `enrollment_code.revoke_pending`（W4 は `plan.*`、S12 は `display.apply`・`display.cancel`、対象は `display_request`。#164 は `logger_definition.register`・`logger_definition.remove`、対象は `logger_definition`、拒否時は `vehicle`。0.4 は `settings.change`・`ai_access.change`・`device.remote_changes`） |
+| `action` | `vehicle.create` / `vehicle.rename` / `vehicle.remove` / `vehicle.restore` / `device.revoke` / `device.rename` / `enrollment_code.issue` / `enrollment_code.revoke_pending`（W4 は `plan.*`、S12 は `display.apply`・`display.cancel`、対象は `display_request`。#164 は `logger_definition.register`・`logger_definition.remove`、対象は `logger_definition`、拒否時は `vehicle`。0.4 は `settings.change`・`ai_access.change`・`device.remote_changes`） |
 | `target_kind` / `target_id` | `vehicle` / `device` / `plan_revision` 等と ID |
 | `result` | `ok` または `denied:<code>` / `error:<code>` |
 

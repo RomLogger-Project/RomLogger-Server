@@ -1,5 +1,7 @@
 -- Schema-only snapshot of zawa356/RomRaiderServer sprint/web-console-w1-w4 (main d20e085 + 0009_admin_audit, refreshed at ecabd3a)
 -- (product_v1 migrate upgrade -> 0009_admin_audit, pg_dump --schema-only --no-owner --no-privileges, PostgreSQL 16).
+-- Edited by hand for 0018_vehicle_device_admin: v1_vehicles.removed_at, v1_devices.display_name and the version row. The tables
+-- added by 0010-0016 are not included (this role cannot read them).
 -- Used ONLY to build isolated test databases. Never apply to a production database.
 --
 -- PostgreSQL database dump
@@ -198,6 +200,7 @@ CREATE TABLE public.v1_devices (
     revoked_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     plan_delivery_mode text,
+    display_name text,
     CONSTRAINT v1_devices_plan_delivery_mode_check CHECK ((plan_delivery_mode = 'simulated'::text))
 );
 
@@ -505,7 +508,8 @@ CREATE TABLE public.v1_values (
 CREATE TABLE public.v1_vehicles (
     vehicle_id uuid NOT NULL,
     display_name text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    removed_at timestamp with time zone
 );
 
 
@@ -1279,4 +1283,4 @@ ALTER TABLE ONLY public.v1_values
 
 
 -- Data row normally written by alembic (not part of pg_dump --schema-only).
-INSERT INTO public.v1_alembic_version (version_num) VALUES ('0009_admin_audit');
+INSERT INTO public.v1_alembic_version (version_num) VALUES ('0018_vehicle_device_admin');

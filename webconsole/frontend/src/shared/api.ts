@@ -19,7 +19,7 @@ export class ApiError extends Error {
 }
 
 export interface Device {
-  device_id: string; created_at: string | null; revoked: boolean; revoked_at: string | null
+  device_id: string; display_name: string | null; created_at: string | null; revoked: boolean; revoked_at: string | null
   status_reported_at: string | null; status_received_at: string | null
   logger_state: string | null; agent_version: string | null
 }

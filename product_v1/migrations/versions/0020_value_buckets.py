@@ -1,7 +1,7 @@
 """Ten-second summaries of the stored values.
 
-Revision ID: 0017_value_buckets
-Revises: 0016_server_settings
+Revision ID: 0020_value_buckets
+Revises: 0018_vehicle_device_admin
 
 ``v1_value_buckets`` holds count/sum/min/max of each parameter per segment and ten seconds of
 capture time. Ingest maintains it in the same transaction as the records, so a whole drive is
@@ -11,8 +11,8 @@ Purely additive: one table, filled once from the existing records.
 """
 from alembic import op
 
-revision = "0017_value_buckets"
-down_revision = "0016_server_settings"
+revision = "0020_value_buckets"
+down_revision = "0018_vehicle_device_admin"
 branch_labels = None
 depends_on = None
 

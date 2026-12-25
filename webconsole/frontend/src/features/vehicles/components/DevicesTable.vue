@@ -2,14 +2,19 @@
 import { tx } from '@/shared/i18n'
 import { ref } from 'vue'
 import { vehiclesApi, type AdminDevice } from '../api'
-import { adminErrorMessage, DEVICE_STATE, shortId } from '../rules'
+import { adminErrorMessage, DEVICE_STATE } from '../rules'
+import { shortId } from '@/shared/deviceName'
 import { fmtAge, fmtDateTime } from '@/shared/time'
 import { store } from '@/shared/store'
+import DeviceNameDialog from './DeviceNameDialog.vue'
 
 defineProps<{ devices: AdminDevice[]; showVehicle?: boolean }>()
 const emit = defineEmits<{ revoke: [device: AdminDevice]; changed: [] }>()
 const busy = ref<string | null>(null)
 const error = ref<string | null>(null)
+const nameOpen = ref(false)
+const nameTarget = ref<AdminDevice | null>(null)
+function openName(d: AdminDevice) { nameTarget.value = d; nameOpen.value = true }
 
 async function permit(d: AdminDevice, allowed: boolean) {
   busy.value = d.device_id; error.value = null
@@ -23,7 +28,7 @@ async function permit(d: AdminDevice, allowed: boolean) {
   <v-table density="comfortable" data-test="devices-table">
     <thead class="text-no-wrap">
       <tr>
-        <th>{{ tx('vehicles.deviceId') }}</th>
+        <th>{{ tx('common.device') }}</th>
         <th v-if="showVehicle">{{ tx('common.vehicle') }}</th>
         <th>{{ tx('common.status') }}</th>
         <th>{{ tx('common.registered') }}</th>
@@ -35,7 +40,11 @@ async function permit(d: AdminDevice, allowed: boolean) {
     </thead>
     <tbody>
       <tr v-for="d in devices" :key="d.device_id" :data-test="'device-row-' + d.device_id" :data-state="d.state">
-        <td class="mono" :title="d.device_id">{{ shortId(d.device_id) }}</td>
+        <td class="py-1" :title="d.device_id">
+          <div v-if="d.display_name" class="device-name" data-test="device-name">{{ d.display_name }}</div>
+          <span class="mono" :class="{ 'text-caption text-medium-emphasis': d.display_name }">{{ shortId(d.device_id) }}</span>
+          <v-btn size="small" variant="text" density="compact" :data-test="'device-rename-' + d.device_id" @click="openName(d)">{{ d.display_name ? tx('vehicles.changeName') : tx('vehicles.addName') }}</v-btn>
+        </td>
         <td v-if="showVehicle"><router-link :to="'/vehicles/' + d.vehicle_id">{{ d.vehicle_display_name }}</router-link></td>
         <td>
           <v-chip size="small" label variant="tonal" :color="DEVICE_STATE[d.state].color">{{ DEVICE_STATE[d.state].label }}</v-chip>
@@ -50,7 +59,7 @@ async function permit(d: AdminDevice, allowed: boolean) {
           <template v-if="d.last_run_at">{{ fmtDateTime(d.last_run_at, store.displayTz, false) }}</template>
           <span v-else class="text-medium-emphasis">{{ tx('common.no') }}</span>
         </td>
-        <td>
+        <td class="text-no-wrap">
           <v-switch v-if="d.state === 'active'" :model-value="d.plan_delivery === 'simulated'" color="primary" density="compact" hide-details :loading="busy === d.device_id" :disabled="!!busy"
                     :label="d.plan_delivery === 'simulated' ? tx('vehicles.allowed') : tx('vehicles.notAllowed')" :data-test="'device-remote-' + d.device_id" @update:model-value="permit(d, !!$event)" />
           <span v-else class="text-medium-emphasis">—</span>
@@ -62,4 +71,9 @@ async function permit(d: AdminDevice, allowed: boolean) {
       </tr>
     </tbody>
   </v-table>
+  <DeviceNameDialog v-model="nameOpen" :device="nameTarget" @saved="emit('changed')" />
 </template>
+
+<style scoped>
+.device-name { min-width: 8em; overflow-wrap: anywhere; }
+</style>

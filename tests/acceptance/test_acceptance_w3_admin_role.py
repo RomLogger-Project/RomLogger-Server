@@ -134,12 +134,21 @@ def test_admin_api_as_admin_role_pairing_ingest_revoke(roles3, monkeypatch, tmp_
         codes = admin.get(f"/admin/v1/vehicles/{vid}/enrollment-codes", headers=h()).json()
         assert codes["codes"][0]["state"] == "consumed"
         did = body["device_id"]
+        r = admin.post(f"/admin/v1/devices/{did}/display-name", json={"display_name": "合成端末"},
+                       headers=h())
+        assert r.status_code == 200, r.text
         r = admin.post(f"/admin/v1/devices/{did}/revoke", json={"confirm_device_id": did}, headers=h())
         assert r.status_code == 200, r.text
         second = admin.post("/admin/v1/enrollment-codes", json={"vehicle_id": vid}, headers=h())
         assert second.status_code == 201
         assert admin.post(f"/admin/v1/vehicles/{vid}/enrollment-codes/revoke", json={},
                           headers=h()).json()["revoked_codes"] == 1
+        r = admin.post(f"/admin/v1/vehicles/{vid}/remove", json={"confirm_vehicle_id": vid}, headers=h())
+        assert r.status_code == 200, r.text
+        removed = admin.get("/admin/v1/vehicles/removed", headers=h()).json()["vehicles"]
+        assert [v["vehicle_id"] for v in removed] == [vid]
+        r = admin.post(f"/admin/v1/vehicles/{vid}/restore", json={}, headers=h())
+        assert r.status_code == 200, r.text
 
     monkeypatch.setenv("DATABASE_URL", roles3["app_url"])
     with TestClient(agent_app, base_url="https://testserver") as client:
@@ -151,8 +160,10 @@ def test_admin_api_as_admin_role_pairing_ingest_revoke(roles3, monkeypatch, tmp_
     with psycopg.connect(roles3["owner"]) as db:
         actions = [r[0] for r in db.execute(
             "SELECT action FROM v1_admin_audit ORDER BY at, audit_id").fetchall()]
-    assert actions == ["vehicle.create", "vehicle.rename", "enrollment_code.issue", "device.revoke",
-                       "enrollment_code.issue", "enrollment_code.revoke_pending"]
+    assert actions == ["vehicle.create", "vehicle.rename", "enrollment_code.issue",
+                       "device.rename", "device.revoke",
+                       "enrollment_code.issue", "enrollment_code.revoke_pending",
+                       "vehicle.remove", "vehicle.restore"]
     assert run(roles3["owner"], "check", roles3["names"]).returncode == 0
 
 

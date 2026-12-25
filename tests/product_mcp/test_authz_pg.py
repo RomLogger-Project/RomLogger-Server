@@ -40,7 +40,7 @@ def admin(*argv):
 
 
 def test_migration_head_and_constraints(db):
-    assert db.execute("SELECT version_num FROM v1_alembic_version").fetchone()[0] == "0017_value_buckets"
+    assert db.execute("SELECT version_num FROM v1_alembic_version").fetchone()[0] == "0020_value_buckets"
     db.execute("INSERT INTO v1_mcp_subjects (subject) VALUES ('x|constraint-test') ON CONFLICT DO NOTHING")
     with pytest.raises(psycopg.errors.CheckViolation):
         db.execute("INSERT INTO v1_mcp_role_grants (subject, role) VALUES ('x|constraint-test','superuser')")

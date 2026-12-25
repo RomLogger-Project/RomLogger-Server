@@ -7,13 +7,15 @@ synthetic key (tests/admin_api_keys.py, W6-C); there is no bypass.
 """
 from __future__ import annotations
 
+import os
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
 from admin_api_keys import OWNER_SUB, Keys, env_for, headers, install_signer, signed
-from product_v1 import enrollment, store
+from product_mcp.authz import PgGrantStore
+from product_v1 import ai_access, enrollment, store
 from product_v1.admin_api.app import create_app
 from product_v1.api import app as agent_app
 
@@ -110,6 +112,59 @@ def test_unknown_vehicle_is_404(admin):
     assert audit_rows(str(vid))[-1]["result"] == "denied:not_found"
     assert admin.get(f"/admin/v1/devices?vehicle_id={vid}", headers=h()).status_code == 404
     assert admin.get("/admin/v1/vehicles/not-a-uuid", headers=h()).status_code == 422
+
+
+def pair(admin, agent, vid) -> dict:
+    code = post(admin, "/admin/v1/enrollment-codes", {"vehicle_id": vid}).json()["pairing_code"]
+    r = agent.post(EXCHANGE, json={"code": code})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_vehicle_remove_hides_it_and_restore_brings_it_back(admin, agent):
+    vid, other = new_vehicle(admin, "外す車両")["vehicle_id"], new_vehicle(admin)["vehicle_id"]
+    token = pair(admin, agent, vid)["device_token"]
+    kept = pair(admin, agent, other)["device_token"]
+    code = post(admin, "/admin/v1/enrollment-codes", {"vehicle_id": vid}).json()["pairing_code"]
+    subject = f"romlogger|{uuid4()}"
+    ai_access.set_access("test", subject, ["reader"], [vid, other])
+    recent = "/api/agent/v1/telemetry/recent"
+    grants = PgGrantStore(os.environ["DATABASE_URL"])
+
+    def listed(path="/admin/v1/vehicles"):
+        return [v["vehicle_id"] for v in admin.get(path, headers=h()).json()["vehicles"]]
+
+    path = f"/admin/v1/vehicles/{vid}"
+    assert post(admin, path + "/remove", {"confirm_vehicle_id": other}).status_code == 409
+    assert post(admin, path + "/restore", {}).status_code == 404            # not removed
+    assert vid in listed() and agent.get(recent, headers=bearer(token)).status_code == 200
+
+    r = post(admin, path + "/remove", {"confirm_vehicle_id": vid})
+    assert r.status_code == 200, r.text
+    assert (r.json()["revoked_devices"], r.json()["revoked_codes"]) == (1, 1)
+    assert vid not in listed() and vid in listed("/admin/v1/vehicles/removed")
+    assert other in listed() and other not in listed("/admin/v1/vehicles/removed")
+    assert admin.get(path, headers=h()).status_code == 404
+    assert post(admin, "/admin/v1/enrollment-codes", {"vehicle_id": vid}).status_code == 404
+    assert post(admin, path + "/remove", {"confirm_vehicle_id": vid}).status_code == 404
+    assert agent.get(recent, headers=bearer(token)).status_code == 401
+    assert agent.get(recent, headers=bearer(kept)).status_code == 200
+    assert agent.post(EXCHANGE, json={"code": code}).status_code == 400
+    with pytest.raises(enrollment.AdminError):
+        enrollment.issue_code(UUID(vid))
+    assert grants.lookup(subject)[1] == {UUID(other)}                       # hidden from MCP
+    ai_access.set_access("test", subject, ["reader"], [other])              # saved while hidden
+
+    r = post(admin, path + "/restore", {})
+    assert r.status_code == 200 and r.json()["devices"] == {"active": 0, "revoked": 1}
+    assert vid in listed() and vid not in listed("/admin/v1/vehicles/removed")
+    assert grants.lookup(subject)[1] == {UUID(vid), UUID(other)}
+    assert agent.get(recent, headers=bearer(token)).status_code == 401      # pair again
+    assert agent.get(recent, headers=bearer(pair(admin, agent, vid)["device_token"])).status_code == 200
+    assert [a["action"] + ":" + a["result"] for a in audit_rows(vid) if "remove" in a["action"]
+            or "restore" in a["action"]] == [
+        "vehicle.remove:denied:conflict", "vehicle.restore:denied:not_found", "vehicle.remove:ok",
+        "vehicle.remove:denied:not_found", "vehicle.restore:ok"]
 
 
 # ---------------------------------------------------------------- pairing → device → revoke
@@ -244,6 +299,31 @@ def test_issue_for_unknown_vehicle_and_disabled_enrollment(admin, monkeypatch):
     assert audit_rows(vid)[-1]["result"] == "denied:enrollment_unavailable"
 
 
+def test_device_name_is_set_changed_and_cleared(admin, agent):
+    vid = new_vehicle(admin, "名前の車両")["vehicle_id"]
+    did = pair(admin, agent, vid)["device_id"]
+    path = f"/admin/v1/devices/{did}/display-name"
+
+    def shown():
+        d, = admin.get(f"/admin/v1/devices?vehicle_id={vid}", headers=h()).json()["devices"]
+        assert d["vehicle_display_name"] == "名前の車両"
+        return d["display_name"]
+
+    assert shown() is None
+    r = post(admin, path, {"display_name": "  合成スマホ  "})
+    assert r.status_code == 200 and r.json() == {"device_id": did, "display_name": "合成スマホ"}
+    assert shown() == "合成スマホ"
+    for bad in ({"display_name": " "}, {"display_name": "x" * 81}, {"display_name": "a\nb"}, {}):
+        assert post(admin, path, bad).status_code == 422, bad
+    assert shown() == "合成スマホ"
+    assert post(admin, f"/admin/v1/devices/{did}/revoke", {"confirm_device_id": did}).status_code == 200
+    assert post(admin, path, {"display_name": "旧スマホ"}).status_code == 200    # old recordings keep a name
+    assert shown() == "旧スマホ"
+    assert post(admin, path, {"display_name": None}).status_code == 200 and shown() is None
+    assert post(admin, f"/admin/v1/devices/{uuid4()}/display-name",
+                {"display_name": "x"}).status_code == 404
+
+
 def test_unknown_device_revoke(admin):
     did = str(uuid4())
     r = post(admin, f"/admin/v1/devices/{did}/revoke", {"confirm_device_id": did})
@@ -259,6 +339,10 @@ ROUTES = [
     ("POST", f"/admin/v1/vehicles/{uuid4()}/display-name", {"display_name": "x"}),
     ("GET", "/admin/v1/devices", None),
     ("POST", f"/admin/v1/devices/{uuid4()}/revoke", {"confirm_device_id": str(uuid4())}),
+    ("POST", f"/admin/v1/devices/{uuid4()}/display-name", {"display_name": "x"}),
+    ("GET", "/admin/v1/vehicles/removed", None),
+    ("POST", f"/admin/v1/vehicles/{uuid4()}/remove", {"confirm_vehicle_id": str(uuid4())}),
+    ("POST", f"/admin/v1/vehicles/{uuid4()}/restore", {}),
     ("POST", "/admin/v1/enrollment-codes", {"vehicle_id": str(uuid4())}),
     ("GET", f"/admin/v1/vehicles/{uuid4()}/enrollment-codes", None),
     ("POST", f"/admin/v1/vehicles/{uuid4()}/enrollment-codes/revoke", {}),

@@ -2,6 +2,7 @@
 // Choose items and rates (?base=<id> starts from an existing plan). The main button asks the
 // Server to validate and queue the change at once (M3.1); a draft can be saved instead.
 import { tx } from '@/shared/i18n'
+import { deviceItems } from '@/shared/deviceName'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { store } from '@/shared/store'
@@ -171,7 +172,7 @@ const vehicleItems = computed(() => store.vehicles.map((v) => ({ title: v.displa
           {{ refusalText(refusal) }}
           <ul v-if="refusal.problems?.length" class="pl-4"><li v-for="(p, i) in refusal.problems" :key="i">{{ problemText(p) }}</li></ul>
         </v-alert>
-        <v-select v-if="deviceIds.length" v-model="deviceId" :items="deviceIds" :label="tx('common.device')" density="compact" hide-details class="mb-2 mono" style="max-width: 420px" data-test="apply-device" />
+        <v-select v-if="deviceIds.length" v-model="deviceId" :items="deviceItems(deviceIds)" :label="tx('common.device')" density="compact" hide-details class="mb-2" style="max-width: 420px" data-test="apply-device" />
         <div class="d-flex flex-wrap ga-2">
           <v-btn color="primary" variant="flat" :disabled="!check.ok || saving || applying || !vehicleId" :loading="applying" data-test="apply-submit" @click="apply">{{ tx('plans.changeMeasurementToThis') }}</v-btn>
           <v-btn variant="text" :disabled="!check.ok || saving || applying || !vehicleId" :loading="saving" data-test="draft-save" @click="save">{{ tx('plans.saveAsDraft') }}</v-btn>

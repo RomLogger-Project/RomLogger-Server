@@ -2,7 +2,7 @@
 // and by the Playwright spec until the real API is integrated (W5). It is NOT imported
 // by application code, so it never ships in the bundle. Values are synthetic.
 // Keep it free of '@/…' imports: Playwright loads it directly from node.
-import type { AdminDevice, AdminVehicle, CodeState, CodeStatus, DefinitionState, IssuedCode, LoggerDefinition } from '../api'
+import type { AdminDevice, AdminVehicle, CodeState, CodeStatus, DefinitionState, IssuedCode, LoggerDefinition, RemovedVehicle } from '../api'
 
 export interface MockResponse { status: number; body: unknown }
 
@@ -12,6 +12,7 @@ export interface MockOptions { enrollment?: boolean; now?: () => number }
 
 export class AdminMock {
   vehicles: AdminVehicle[] = []
+  removed: RemovedVehicle[] = []
   devices: AdminDevice[] = []
   codes: Code[] = []
   definitions = new Map<string, LoggerDefinition & { content: string }>()
@@ -55,7 +56,7 @@ export class AdminMock {
   addDevice(vehicleId: string, state: 'active' | 'revoked' = 'active'): AdminDevice {
     const v = this.vehicles.find((x) => x.vehicle_id === vehicleId)!
     const d: AdminDevice = {
-      device_id: this.uuid(), vehicle_id: vehicleId, vehicle_display_name: v.display_name, state,
+      device_id: this.uuid(), vehicle_id: vehicleId, vehicle_display_name: v.display_name, display_name: null, state,
       created_at: this.iso(), revoked_at: state === 'revoked' ? this.iso() : null,
       last_status_at: null, last_run_at: null, plan_delivery: 'disabled',
     }
@@ -128,6 +129,23 @@ export class AdminMock {
       const v = this.addVehicle((body as { display_name: string }).display_name.trim())
       return { status: 201, body: this.view(v) }
     }
+    if (method === 'GET' && path === 'vehicles/removed') return { status: 200, body: { vehicles: this.removed } }
+    if ((m = path.match(/^vehicles\/([0-9a-f-]{36})\/remove$/)) && method === 'POST') {
+      const v = vehicle(m[1]); if (!v) return this.err(404, 'not_found', '車両が見つかりません')
+      if ((body as { confirm_vehicle_id?: string })?.confirm_vehicle_id !== v.vehicle_id) return this.err(409, 'conflict', '確認用の車両 ID が一致しません')
+      const active = this.devices.filter((d) => d.vehicle_id === v.vehicle_id && d.state === 'active')
+      for (const d of active) { d.state = 'revoked'; d.revoked_at = this.iso() }
+      this.vehicles = this.vehicles.filter((x) => x !== v)
+      this.removed.unshift({ vehicle_id: v.vehicle_id, display_name: v.display_name, created_at: v.created_at, removed_at: this.iso(), last_received_at: v.last_received_at })
+      return { status: 200, body: { vehicle_id: v.vehicle_id, removed_at: this.iso(), revoked_devices: active.length, revoked_codes: 0 } }
+    }
+    if ((m = path.match(/^vehicles\/([0-9a-f-]{36})\/restore$/)) && method === 'POST') {
+      const r = this.removed.find((x) => x.vehicle_id === m![1]); if (!r) return this.err(404, 'not_found', '車両が見つかりません')
+      this.removed = this.removed.filter((x) => x !== r)
+      const v: AdminVehicle = { vehicle_id: r.vehicle_id, display_name: r.display_name, created_at: r.created_at, devices: { active: 0, revoked: 0 }, last_received_at: r.last_received_at, pending_code: null }
+      this.vehicles.push(v)
+      return { status: 200, body: this.view(v) }
+    }
     if ((m = path.match(/^vehicles\/([0-9a-f-]{36})$/)) && method === 'GET') {
       const v = vehicle(m[1]); return v ? { status: 200, body: this.view(v) } : this.err(404, 'not_found', '車両が見つかりません')
     }
@@ -153,6 +171,14 @@ export class AdminMock {
       const newly = d.state === 'active'
       if (newly) { d.state = 'revoked'; d.revoked_at = this.iso() }
       return { status: 200, body: { device_id: d.device_id, vehicle_id: d.vehicle_id, state: 'revoked', newly_revoked: newly, revoked_at: d.revoked_at } }
+    }
+    if ((m = path.match(/^devices\/([0-9a-f-]{36})\/display-name$/)) && method === 'POST') {
+      const d = this.devices.find((x) => x.device_id === m![1])
+      if (!d) return this.err(404, 'not_found', '端末が見つかりません')
+      const name = (body as { display_name: string | null }).display_name
+      if (name !== null && this.nameError(body)) return this.err(422, 'invalid_request', 'display_name が不正です')
+      d.display_name = name === null ? null : name.trim()
+      return { status: 200, body: { device_id: d.device_id, display_name: d.display_name } }
     }
     if ((m = path.match(/^devices\/([0-9a-f-]{36})\/remote-changes$/)) && method === 'POST') {
       const d = this.devices.find((x) => x.device_id === m![1])
