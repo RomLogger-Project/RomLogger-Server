@@ -240,7 +240,7 @@ def exchange(code: str, source: str) -> dict:
             SELECT c.enrollment_id, c.vehicle_id, v.display_name
             FROM v1_enrollment_codes c JOIN v1_vehicles v USING (vehicle_id)
             WHERE c.code_hmac=%s AND c.consumed_at IS NULL AND c.revoked_at IS NULL
-              AND c.expires_at > now()
+              AND c.expires_at > now() AND v.removed_at IS NULL
             FOR UPDATE OF c
         """, (code_hmac(key, code),)).fetchone()
         if not row:
@@ -282,7 +282,8 @@ def issue_code(vehicle_id: UUID, ttl_seconds: int = DEFAULT_TTL_SECONDS) -> dict
         try:
             with store.connect() as db:
                 vehicle = db.execute(
-                    "SELECT vehicle_id,display_name FROM v1_vehicles WHERE vehicle_id=%s",
+                    "SELECT vehicle_id,display_name FROM v1_vehicles"
+                    " WHERE vehicle_id=%s AND removed_at IS NULL",
                     (vehicle_id,)).fetchone()
                 if not vehicle:
                     raise AdminError("Unknown vehicle_id (create it with product_v1.admin)")

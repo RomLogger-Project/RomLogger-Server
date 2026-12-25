@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 概況: latest receive times, counts, parameters and recent runs of the selected vehicle.
 import { tx } from '@/shared/i18n'
+import { deviceName } from '@/shared/deviceName'
 import { computed, onMounted, ref } from 'vue'
 import { api, type Overview } from '@/shared/api'
 import { currentVehicle, store } from '@/shared/store'
@@ -25,7 +26,6 @@ onMounted(load)
 
 const vehicle = computed(() => currentVehicle())
 const KIND: Record<string, string> = { ecu: 'ECU', gnss: 'GNSS', imu: 'IMU' }
-const short = (id: string) => id.slice(0, 8)
 // Synthetic data (development only) is never shown.
 const recent = computed(() => (ov.value?.recent_runs ?? []).filter((r) => r.data_class !== 'synthetic_only'))
 const latest = computed(() => (ov.value?.latest ?? []).filter((l) => l.data === 'real'))
@@ -92,7 +92,7 @@ const counts = computed(() => ov.value ? [
               <div v-if="!vehicle?.devices.length" class="text-medium-emphasis">{{ tx('dashboard.noDevicesRegistered') }}</div>
               <div v-for="d in vehicle?.devices ?? []" :key="d.device_id" class="py-1">
                 <div class="d-flex align-center flex-wrap ga-2">
-                  <span class="mono" :title="d.device_id">{{ tx('dashboard.device', { id: short(d.device_id) }) }}</span>
+                  <span :title="d.device_id">{{ d.display_name ?? tx('dashboard.device', { id: deviceName(d.device_id) }) }}</span>
                   <v-chip v-if="d.revoked" size="x-small" color="error" variant="tonal" label>{{ tx('common.disabled') }}</v-chip>
                   <span v-if="d.agent_version" class="text-caption text-medium-emphasis">{{ tx('dashboard.app', { version: d.agent_version }) }}</span>
                 </div>

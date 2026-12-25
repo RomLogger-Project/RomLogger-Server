@@ -48,6 +48,12 @@ export async function bootstrap(): Promise<void> {
     if (gen !== generation) return
     store.statusError = (e as Error).message
   }
+  await loadVehicles(gen)
+  if (gen === generation) store.loaded = true
+}
+
+/** Reload the vehicle selection (after a vehicle was removed or restored). */
+export async function loadVehicles(gen = generation): Promise<void> {
   try {
     const items = (await api.vehicles()).items
     if (gen !== generation) return
@@ -58,7 +64,6 @@ export async function bootstrap(): Promise<void> {
     if (gen !== generation) return
     store.vehiclesError = (e as Error).message
   }
-  store.loaded = true
 }
 
 /** Forget all server data (logout / expired session / user change). UI choices stay. */

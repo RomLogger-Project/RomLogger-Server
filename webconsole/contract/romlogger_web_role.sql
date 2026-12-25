@@ -4,6 +4,7 @@
 --                (alembic head 0008_device_enrollment). Also valid at 0009_admin_audit:
 --                0009 only adds v1_admin_audit, which this role deliberately cannot read
 --                (management data goes through the admin API, never this role).
+-- Needs 0018_vehicle_device_admin or later (v1_vehicles.removed_at, v1_devices.display_name).
 -- Applying this to the production database is a SEPARATE, owner-approved change.
 -- See docs/db-read-contract.md for the column list, the reasons, and the
 -- privileges this role must NOT have (the app verifies them at runtime and
@@ -46,9 +47,9 @@ DO $$ BEGIN
 END $$;
 
 GRANT SELECT (version_num) ON public.v1_alembic_version TO romlogger_web;
-GRANT SELECT (vehicle_id, display_name, created_at) ON public.v1_vehicles TO romlogger_web;
+GRANT SELECT (vehicle_id, display_name, created_at, removed_at) ON public.v1_vehicles TO romlogger_web;
 -- v1_devices: token_sha256 and plan_delivery_mode are deliberately NOT granted.
-GRANT SELECT (device_id, vehicle_id, revoked_at, created_at) ON public.v1_devices TO romlogger_web;
+GRANT SELECT (device_id, vehicle_id, revoked_at, created_at, display_name) ON public.v1_devices TO romlogger_web;
 GRANT SELECT (device_id, vehicle_id, reported_at, received_at, state)
   ON public.v1_device_status TO romlogger_web;
 GRANT SELECT (profile_revision_id, device_id, vehicle_id, payload, created_at)

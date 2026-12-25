@@ -37,7 +37,7 @@ networks:
 | --- | --- | --- |
 | `WEB_DATABASE_URL` | （必須） | `romlogger_web` ロールの接続 URL |
 | `WEB_DISPLAY_TZ` | 空 | 表示タイムゾーン（IANA 名）。空なら画面で設定した値（既定 `Asia/Tokyo`） |
-| `WEB_SCHEMA_VERSIONS` | `0008_device_enrollment,0009_admin_audit,0010_command_resolutions,0011_display_requests,0012_logger_definitions,0013_recording_requests,0014_latest_values,0016_server_settings` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
+| `WEB_SCHEMA_VERSIONS` | `0018_vehicle_device_admin` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
 | `WEB_ACCESS_TEAM_DOMAIN` / `WEB_ACCESS_AUD` | 空 | 任意の外側の層。両方設定すると Cloudflare Access JWT を全リクエスト（`/api/health` を含む）で再検証。アプリのログインの代わりにはならない |
 | `WEB_STATEMENT_TIMEOUT_MS` | 5000 | 1 問い合わせの上限 |
 | `WEB_DB_POOL_MAX` | 4 | 接続数上限（ロール側 CONNECTION LIMIT 5） |
@@ -151,6 +151,13 @@ networks:
 - 新しい環境変数は要らない。`.env.production` の値が優先するので、公開 URL・配送・MCP の動きは変わらない。
 - `WEB_SCHEMA_VERSIONS` を明示している場合だけ `0016_server_settings` を加える。
 - 旧 `compose.yaml`（PoC）は `compose.poc.yaml` に改名した。本番は `compose.production.yaml` を明示しているので影響しない。**本番のディレクトリで `-f` なしの `docker compose up` を実行しない**（別の `romlogger` プロジェクトが新しく起動する）。
+
+### 6.5.5 0016→0018（車両の削除と復元、端末名）の更新
+
+`0018_vehicle_device_admin` は `v1_vehicles.removed_at` と `v1_devices.display_name` を追加する。既存の車両はすべて表示されたまま。手順は §6.5.2 と同じで、`api-v1`・`product-mcp`・`admin-api`・`web` を同じ更新窓で入れ替え、`db_roles apply` を省かない（管理ロールがこれらの列を更新する）。
+
+- **migration の後に `web-role-setup` も実行する**（`--profile ops run --rm web-role-setup`）。`romlogger_web` がこれらの列を読むため、省くと Web のデータは 503 になる。単独構成（`compose.yaml`）では自動で行う。
+- `WEB_SCHEMA_VERSIONS` を明示している場合は `0018_vehicle_device_admin` を加える。新しい Web は 0016 以前の DB では動かない。
 
 ### 6.6 #139 の構成（0009 稼働中・Web は loopback の閲覧のみ）からの移行（W6、別承認）
 

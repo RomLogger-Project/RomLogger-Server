@@ -40,8 +40,8 @@ def list_access() -> list[dict]:
         rows = db.execute("""
             SELECT s.subject, s.label, s.created_at, s.disabled_at,
               ARRAY(SELECT role FROM v1_mcp_role_grants g WHERE g.subject=s.subject ORDER BY role) AS roles,
-              ARRAY(SELECT vehicle_id::text FROM v1_mcp_vehicle_grants g WHERE g.subject=s.subject
-                    ORDER BY 1) AS vehicle_ids
+              ARRAY(SELECT vehicle_id::text FROM v1_mcp_vehicle_grants g JOIN v1_vehicles v USING (vehicle_id)
+                    WHERE g.subject=s.subject AND v.removed_at IS NULL ORDER BY 1) AS vehicle_ids
             FROM v1_mcp_subjects s ORDER BY s.created_at, s.subject""").fetchall()
     return [{"subject": r["subject"], "label": r["label"], "disabled": r["disabled_at"] is not None,
              "roles": r["roles"], "vehicle_ids": r["vehicle_ids"]} for r in rows]
@@ -73,13 +73,15 @@ def set_access(actor: str, subject, roles, vehicle_ids, label=None) -> None:
             db.execute("UPDATE v1_mcp_subjects SET disabled_at=NULL WHERE subject=%s", (subject,))
             audit("enable_subject", {})
         known = {r["vehicle_id"] for r in db.execute(
-            "SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id = ANY(%s)", (list(want_vehicles),))}
+            "SELECT vehicle_id FROM v1_vehicles WHERE vehicle_id = ANY(%s) AND removed_at IS NULL", (list(want_vehicles),))}
         if known != want_vehicles:
             raise AccessError("unknown_vehicle", "unknown vehicle")
         have_roles = {r["role"] for r in db.execute(
             "SELECT role FROM v1_mcp_role_grants WHERE subject=%s", (subject,))} & set(ROLES)
+        # A removed vehicle is not on the screen: its grant is kept for when it is restored.
         have_vehicles = {r["vehicle_id"] for r in db.execute(
-            "SELECT vehicle_id FROM v1_mcp_vehicle_grants WHERE subject=%s", (subject,))}
+            "SELECT vehicle_id FROM v1_mcp_vehicle_grants g JOIN v1_vehicles v USING (vehicle_id)"
+            " WHERE g.subject=%s AND v.removed_at IS NULL", (subject,))}
         for role in sorted(want_roles - have_roles):
             db.execute("INSERT INTO v1_mcp_role_grants(subject, role) VALUES (%s,%s)", (subject, role))
             audit("grant_role", {"role": role})

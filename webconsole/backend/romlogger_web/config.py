@@ -11,14 +11,9 @@ import os
 from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-# Alembic heads of zawa356/RomRaiderServer whose read contract was verified.
-KNOWN_SCHEMA_VERSIONS = ("0008_device_enrollment", "0009_admin_audit",
-                         "0010_command_resolutions",
-                         "0011_display_requests",
-                         "0012_logger_definitions",
-                         "0013_recording_requests",
-                         "0014_latest_values",
-                         "0016_server_settings")  # 0009: W3-A admin audit, 0010: M3 #144, 0011: S12 #94, 0012: definition XML, 0013: recording start, 0014: latest values, 0016: server settings (none readable by web)
+# Alembic heads whose read contract was verified. 0018 added v1_vehicles.removed_at, which this
+# version reads, so older databases are not listed.
+KNOWN_SCHEMA_VERSIONS = ("0018_vehicle_device_admin",)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:

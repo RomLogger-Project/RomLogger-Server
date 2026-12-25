@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { tx } from '@/shared/i18n'
+import { deviceName } from '@/shared/deviceName'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { store } from '@/shared/store'
@@ -138,7 +139,7 @@ async function decide(reason: string | null) {
                     <tbody>
                       <tr v-for="c in plan.commands" :key="c.command_id">
                         <td class="mono text-caption">{{ c.command_id.slice(0, 8) }}</td>
-                        <td class="mono text-caption">{{ c.device_id.slice(0, 8) }}</td>
+                        <td class="text-caption" :title="c.device_id">{{ deviceName(c.device_id) }}</td>
                         <td>{{ deliveryText(String(c.stages.delivery), plan.outcome) }}</td>
                         <td>{{ applyText(c.stages.application) }}<div v-if="c.result_reason" class="text-caption">{{ c.result_reason }}</div></td>
                         <td>{{ qualityText(c.stages.quality) }}</td>

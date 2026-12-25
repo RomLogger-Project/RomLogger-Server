@@ -2,6 +2,22 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [車両・端末] Web Console で車両を削除・復元し、端末に名前を付ける（2026-12-25）
+
+### Added
+- 管理 API：車両の削除・削除した車両の一覧・復元（[admin_api_v1 §3.4.1](../docs/interfaces/admin_api_v1.md)）。削除は一覧と MCP から外して端末を失効させるだけで、記録は消さない
+- 管理 API：端末名の登録・変更・消去（[§4.4](../docs/interfaces/admin_api_v1.md)）
+- Web：端末名を登録でき、端末 ID を出していた画面に名前を表示。車両の一覧からも表示名を変更できる
+- Web：車両の一覧と詳細に「削除」、一覧に「削除した車両」と「元に戻す」
+
+### Migration
+- `0018_vehicle_device_admin`（`v1_vehicles.removed_at` と `v1_devices.display_name` を追加）。`db_roles apply` と、本番の構成では `web-role-setup` が必要
+
+## [管理 API] 計測計画の詳細で、確認済みの項目も「不明」と表示される不具合を修正（2026-12-25）
+
+### Fixed
+- 計画の詳細（`GET /admin/v1/plans/{id}`）の `parameters[]` に `availability` と `verified` を加えた。保存した計画には無い値なので、作成時に検証した能力情報から補う。計画の内容とハッシュは変わらない
+
 ## [単独構成] `docker compose up` だけで動き、設定はブラウザーで行う（2026-12-25、#141・#122・#163）
 
 ### Added

@@ -116,6 +116,75 @@ test('車両登録 → コード発行（1回だけ表示）→ 模擬端末の�
   for (const u of seen.urls) expect(u).not.toContain(code)
 })
 
+test('車両を削除し、元に戻す', async ({ page }, info) => {
+  const { mock, seen } = await setup(page)
+  const [a, b] = mock.vehicles.map((v) => v.vehicle_id)
+  await page.goto('/vehicles')
+  await expect(page.locator('[data-test="removed-vehicles"]')).toHaveCount(0)
+
+  // from the detail page: the active device is mentioned, cancel changes nothing
+  await page.goto(`/vehicles/${a}`)
+  await page.locator('[data-test="vehicle-remove"]').click()
+  await expect(page.locator('[data-test="remove-name"]')).toContainText('合成テスト車両A')
+  await expect(page.locator('[data-test="remove-devices"]')).toContainText('端末 1 台')
+  await shot(page, info.project.name, '5-remove-confirm')
+  await page.locator('[data-test="remove-dialog"]').getByRole('button', { name: 'キャンセル' }).click()
+  expect(mock.removed).toHaveLength(0)
+  await page.locator('[data-test="vehicle-remove"]').click()
+  await page.locator('[data-test="remove-submit"]').click()
+  await expect(page.locator('[data-test="removed-notice"]')).toContainText('合成テスト車両A')
+  await expect(page.locator(`[data-test="vehicle-row-${a}"]`)).toHaveCount(0)
+  await expect(page.locator(`[data-test="removed-row-${a}"]`)).toBeVisible()
+  expect(mock.calls.at(-1)).toMatchObject({ path: `vehicles/${a}/remove`, body: { confirm_vehicle_id: a } })
+
+  // from the list
+  await page.locator(`[data-test="vehicle-remove-${b}"]`).click()
+  await expect(page.locator('[data-test="remove-devices"]')).toHaveCount(0)
+  await page.locator('[data-test="remove-submit"]').click()
+  await expect(page.locator(`[data-test="removed-row-${b}"]`)).toBeVisible()
+  await expect(page.locator('[data-test="state-empty"]')).toBeVisible()
+  await expect(page.locator('[data-test="remove-dialog"]')).toHaveCount(0)
+  await shot(page, info.project.name, '6-removed')
+
+  await page.locator(`[data-test="vehicle-restore-${a}"]`).click()
+  await expect(page.locator('[data-test="admin-notice"]')).toContainText('元に戻しました')
+  await expect(page.locator(`[data-test="vehicle-row-${a}"]`)).toBeVisible()
+  await expect(page.locator(`[data-test="removed-row-${a}"]`)).toHaveCount(0)
+  expect(seen.csrfMissing).toBe(0)
+})
+
+test('車両名を一覧から変え、端末に名前を付ける', async ({ page }, info) => {
+  const { mock, seen } = await setup(page)
+  const vid = mock.vehicles[0].vehicle_id
+  await page.goto('/vehicles')
+  await page.locator(`[data-test="vehicle-rename-${vid}"]`).click()
+  await page.locator('[data-test="vehicle-name-input"] input').fill('合成改名車両')
+  await page.locator('[data-test="vehicle-name-save"]').click()
+  await expect(page.locator(`[data-test="vehicle-row-${vid}"]`)).toContainText('合成改名車両')
+
+  await page.goto('/vehicles/devices')
+  const d = mock.devices[0]
+  const row = page.locator(`[data-test="device-row-${d.device_id}"]`)
+  const input = page.locator('[data-test="device-name-input"] input')
+  await expect(row.locator('[data-test="device-name"]')).toHaveCount(0)
+  await page.locator(`[data-test="device-rename-${d.device_id}"]`).click()
+  await expect(page.locator('[data-test="device-name-save"]')).toBeDisabled()
+  await input.fill('  合成スマホ  ')
+  await page.locator('[data-test="device-name-save"]').click()
+  await expect(row.locator('[data-test="device-name"]')).toHaveText('合成スマホ')
+  expect(mock.calls.at(-1)).toMatchObject({ path: `devices/${d.device_id}/display-name`, body: { display_name: '合成スマホ' } })
+  await expect(page.locator('[data-test="device-name-dialog"]')).toHaveCount(0)
+  await shot(page, info.project.name, '7-device-name')
+
+  // an empty name brings the ID back
+  await page.locator(`[data-test="device-rename-${d.device_id}"]`).click()
+  await input.fill('')
+  await page.locator('[data-test="device-name-save"]').click()
+  await expect(row.locator('[data-test="device-name"]')).toHaveCount(0)
+  expect(mock.calls.at(-1)!.body).toEqual({ display_name: null })
+  expect(seen.csrfMissing).toBe(0)
+})
+
 test('端末一覧：状態フィルターと二重失効の扱い', async ({ page }) => {
   const { mock } = await setup(page)
   await page.goto('/vehicles/devices')
