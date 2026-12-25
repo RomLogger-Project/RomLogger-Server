@@ -65,6 +65,30 @@ export interface QualityResponse {
   rules: { gap_factor: number; gap_min_s: number; interval_scope: string; delay: string }
 }
 
+export type CheckKey = 'iam' | 'knock' | 'fine_knock' | 'af_correction' | 'af_learning' | 'coolant' | 'boost_error'
+export interface Limit { min: number | null; max: number | null }
+export interface Episode { from: string; to: string; worst: number }
+export interface CheckRow {
+  check: CheckKey; level: 'ok' | 'note' | 'attention'; parameter_ids: string[]; name: string | null; unit: string | null
+  limit: Limit; condition: 'always' | 'full_throttle'; readings: number; min: number; max: number
+  episode_count: number; longest_seconds: number; episodes: Episode[]; last?: number
+}
+export interface Related { check: CheckKey; from: string; to: string; count: number; worst: number; limit: Limit; unit: string | null }
+export interface Finding {
+  check: CheckKey; kind: 'fell' | 'low' | 'outside'; from: string; to: string; worst: number; limit: Limit; unit: string | null
+  last?: number; recovered?: boolean; fall?: { at: string; before: number; after: number }
+  episode_count?: number; longest_seconds?: number; related: Related[]
+  evidence: { from: string; to: string; parameter_ids: string[] }
+}
+export interface ChecksResponse {
+  run_id: string; data: DataClass; window: { from: string; to: string } | null
+  findings: Finding[]; checks: CheckRow[]
+  not_judged: { check: CheckKey; reason: 'not_measured' | 'unknown_unit' | 'unusable_readings' | 'no_throttle' | 'no_full_throttle' | 'too_short' }[]
+  wrong_readings: { parameter_id: string; name: string | null; unit: string | null; readings: number; from: string; to: string; example: number }[]
+  parameters: Record<string, string>   // parameter_id -> check or driving condition (rpm, boost, ...)
+  truncated: boolean
+}
+
 type Params = Record<string, string | number | undefined>
 
 async function get<T>(path: string, params: Params): Promise<T> {
@@ -87,6 +111,7 @@ async function get<T>(path: string, params: Params): Promise<T> {
 
 const base = (vid: string) => `/api/vehicles/${encodeURIComponent(vid)}/analysis`
 export const analysisApi = {
+  checks: (vid: string, runId: string) => get<ChecksResponse>(`${base(vid)}/checks`, { run_id: runId, data: 'real' }),
   compare: (vid: string, p: { targets: string[]; parameter_ids: string[]; data: DataClass; tz?: string }) =>
     get<CompareResponse>(`${base(vid)}/compare`, { targets: p.targets.join(','), parameter_ids: p.parameter_ids.join(','), data: p.data, tz: p.tz }),
   histogram: (vid: string, p: { targets: string[]; parameter_id: string; data: DataClass; bins?: number; tz?: string }) =>

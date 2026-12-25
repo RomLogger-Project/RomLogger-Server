@@ -50,10 +50,10 @@ def make_device(client, display="Synthetic vehicle (S2 CI)"):
             "client": client, "headers": {"Authorization": "Bearer " + token}}
 
 
-def register(dev, params, sensor_kind=None):
+def register(dev, params, sensor_kind=None, names=None):
     body = {"protocol_version": 1, "device_id": dev["device"], "vehicle_id": dev["vehicle"],
             "profile_revision_id": str(uuid4()), "logger_definition_fingerprint": "ci-s2",
-            "parameters": [{"parameter_id": p, "name": "name " + p, "unit": u} for p, u in params]}
+            "parameters": [{"parameter_id": p, "name": (names or {}).get(p, "name " + p), "unit": u} for p, u in params]}
     if sensor_kind:
         body["sensor_kind"] = sensor_kind
     r = dev["client"].put(f"{ROOT}/profile-revisions/{body['profile_revision_id']}",

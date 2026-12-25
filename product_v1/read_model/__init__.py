@@ -8,11 +8,11 @@ functions as methods over fabricated data.
 """
 from ._common import ReadError
 from .fixtures import MockReadModel
-from .pg import (find_moments, get_drive_report, get_telemetry_stats, get_vehicle_status, list_measurement_runs,
+from .pg import (check_drive, find_moments, get_drive_report, get_telemetry_stats, get_vehicle_status, list_measurement_runs,
                  list_parameters, list_vehicles, query_telemetry)
 
 FUNCTIONS = ("list_vehicles", "get_vehicle_status", "list_parameters",
              "list_measurement_runs", "query_telemetry", "get_telemetry_stats",
-             "get_drive_report", "find_moments")
+             "check_drive", "get_drive_report", "find_moments")
 
 __all__ = ["ReadError", "MockReadModel", "FUNCTIONS", *FUNCTIONS]

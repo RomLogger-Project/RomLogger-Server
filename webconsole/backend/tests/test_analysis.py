@@ -34,6 +34,30 @@ def get(client, va, path, **params):
     return r.json()
 
 
+# ------------------------------------------------------------------ checks
+
+def test_checks_find_the_fall_after_knock(client, va, runs):
+    out = get(client, va, "checks", run_id=runs["overlap_real"])
+    finding, = out["findings"]
+    assert (finding["check"], finding["kind"], finding["fall"]["before"], finding["fall"]["after"]) == ("iam", "fell", 1, 0.5)
+    assert finding["related"][0]["check"] == "knock" and finding["related"][0]["worst"] == -8
+    assert {c["check"]: c["level"] for c in out["checks"]} == {
+        "iam": "attention", "knock": "attention", "fine_knock": "ok", "af_correction": "ok", "af_learning": "ok", "coolant": "ok"}
+    assert out["not_judged"] == [{"check": "boost_error", "reason": "not_measured"}]
+    assert out["window"]["from"] < finding["evidence"]["from"] < finding["evidence"]["to"] < out["window"]["to"]
+
+
+def test_checks_are_quiet_for_a_normal_drive(client, va, runs):
+    assert get(client, va, "checks", run_id=runs["gap"])["findings"] == []
+
+
+def test_checks_never_mix_classes_or_vehicles(client, va, vb, runs):
+    out = get(client, va, "checks", run_id=runs["synthetic"])
+    assert out["checks"] == [] and {n["reason"] for n in out["not_judged"]} == {"not_measured"}
+    r = client.get(f"/api/vehicles/{vb}/analysis/checks", params={"run_id": runs["overlap_real"]})
+    assert r.status_code == 404
+
+
 # ------------------------------------------------------------------ compare
 
 def test_compare_two_runs(client, va, runs):

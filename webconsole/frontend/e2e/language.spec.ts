@@ -34,7 +34,7 @@ test('英語の画面に日本語が残らず、設定で日本語へ切り替�
   const vehicle = (await (await page.request.get('/api/vehicles')).json()).items[0]
   const run = (await (await page.request.get(`/api/vehicles/${vehicle.vehicle_id}/runs?data=real`)).json()).items.at(-1).run_id
   installPlansMock(page, { id: vehicle.vehicle_id, name: vehicle.display_name })
-  const pages = ['/', '/calendar?month=2026-12&date=2026-12-10', `/runs/${run}`, `/analysis?run=${run}`, '/analysis/compare?targets=day:2026-12-10,day:2026-12-12&params=P8,P25', '/analysis/distribution?targets=day:2026-12-10', '/analysis/quality?targets=day:2026-12-10',
+  const pages = ['/', '/calendar?month=2026-12&date=2026-12-10', `/runs/${run}`, `/analysis?run=${run}`, '/analysis', `/analysis/series?run=${run}`, '/analysis/compare?targets=day:2026-12-10,day:2026-12-12&params=P8,P25', '/analysis/distribution?targets=day:2026-12-10', '/analysis/quality?targets=day:2026-12-10',
     '/trips?date=2026-12-10', '/export', '/info', '/settings/access', '/plans', `/plans/${IDS.mcpDraft}`, '/plans/new']
   for (const [i, p] of pages.entries()) {
     await page.goto(p)

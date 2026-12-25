@@ -89,13 +89,15 @@ def with_values(row, by_record) -> str:
 
 def drive(w: Writer, rng, vid, did, run, start, minutes, src_ecu, src_dev, prof, *, ecu_hz=4,
           gnss_hz=1, imu_hz=5, gnss=True, imu=True, gnss_gap=None, missing_p58_every=10,
-          upload_delay=None, phase=0.0, marker_events=True, marker_src=None, coordless_gnss=()):
+          upload_delay=None, phase=0.0, marker_events=True, marker_src=None, coordless_gnss=(),
+          knock_at=None):
     """One drive: ECU / GNSS / IMU observations with independent clocks.
 
     marker_src: source_kind of event/gap records (default: the ECU source). The Android
     agent sends every event/gap with source_kind='agent', real or synthetic run alike.
     coordless_gnss: GNSS sample indexes reported without a latitude/longitude pair
-    (speed/altitude only), as the wire contract allows."""
+    (speed/altitude only), as the wire contract allows.
+    knock_at: seconds after the start of strong knock corrections followed by a fall of IAM."""
     msrc = marker_src or src_ecu
     seg = {k: uid("seg", run, k) for k in ("ecu", "gnss", "imu")}
     total = minutes * 60.0
@@ -133,6 +135,12 @@ def drive(w: Writer, rng, vid, did, run, start, minutes, src_ecu, src_dev, prof,
                 "P3": rng.gauss(0, 2.5), "P4": 2.34, "E1": 1.0,
                 "E2": (-1.41 if load_hi and rng.random() < 0.15 else 0.0),
                 "E3": (-1.05 if rpm > 3200 else 0.0)}
+        if knock_at is not None:
+            after = ts - knock_at
+            if 0 <= after < 3 or 14 <= after < 15 or 18 <= after < 20:
+                vals["E2"] = -6.0 if 14 <= after < 15 else -8.0
+            if after >= 16:
+                vals["E1"] = 0.5 if after < 40 else 0.5625
         if missing_p58_every and i % missing_p58_every == 7:
             del vals["P58"]                       # omitted = missing (never 0)
         for pid, val in vals.items():
@@ -233,7 +241,7 @@ def scenario(bulk_hours: float = 0.0, history_days: int = 0) -> dict:
     add_run("A-1212-synthetic", va, a1, datetime(2026, 12, 12, 10, 0, tzinfo=JST), 30, synth, prof_a,
             ecu_hz=2, imu=False, phase=2.1, marker_src="agent", gnss_gap=(600, 630))
     add_run("A-1212-real-overlap", va, a1, datetime(2026, 12, 12, 10, 10, tzinfo=JST), 30, real,
-            prof_a_psi, ecu_hz=2, imu=False, phase=0.7)
+            prof_a_psi, ecu_hz=2, imu=False, phase=0.7, knock_at=600)
     add_run("A-1215-synthetic-only", va, a1, datetime(2026, 12, 15, 8, 0, tzinfo=JST), 5, synth,
             prof_a, ecu_hz=2, imu=False, gnss=False, marker_events=False)
     # one run with both synthetic and real observations: its agent markers are 'unknown'.
@@ -302,6 +310,13 @@ def seed(url: str, bulk_hours: float = 0.0, history_days: int = 0) -> dict:
         with db.cursor().copy("COPY v1_values(record_id, parameter_id, value) FROM STDIN") as cp:
             for row in w.values:
                 cp.write_row(row)
+        db.execute("""INSERT INTO v1_value_buckets(segment_id,parameter_id,synthetic,bucket_start,vehicle_id,run_id,
+              profile_revision_id,n,total,lo,hi,first_at,last_at)
+            SELECT r.segment_id, v.parameter_id, r.source_kind='synthetic',
+              date_bin('10 seconds', r.captured_at, 'epoch'), r.vehicle_id, r.run_id, r.profile_revision_id,
+              count(*), sum(v.value), min(v.value), max(v.value), min(r.captured_at), max(r.captured_at)
+            FROM v1_records r JOIN v1_values v USING (record_id) WHERE r.kind='observation'
+            GROUP BY 1,2,3,4,5,6,7""")
         sid, did, vid = sc["caps_snapshot"]
         db.execute("""INSERT INTO v1_capability_snapshots(snapshot_id, device_id, vehicle_id, logger_version,
                       definition_fingerprint, observed_at, content_hash, payload)

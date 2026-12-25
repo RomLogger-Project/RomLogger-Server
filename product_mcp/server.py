@@ -59,7 +59,8 @@ INSTRUCTIONS = (
     "and starting the recording). "
     "Values carry unit, captured_at/received_at, freshness and synthetic flags; "
     "missing values are null with missing_reason and are never filled in. "
-    "To analyse recorded drives, call get_drive_report first (whole runs in one call), then find_moments; "
+    "To analyse recorded drives, call check_drive (what was outside the usual range) and get_drive_report "
+    "(whole runs in one call) first, then find_moments; "
     "use query_telemetry only for the raw rows of a short time. "
     "Different parameters' latest values may come from different observations (see record_id). "
     "To change what is measured, call apply_measurement_plan once with the wanted items; no separate "
@@ -298,6 +299,19 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
         return await _call("get_telemetry_stats", "reader", read.get_telemetry_stats, vehicle_id,
                            select=_dump(select), scope=_dump(scope), filters=_dump(filters),
                            include_synthetic=include_synthetic, where=where, anchor=anchor)
+
+    @mcp.tool(auth=read_auth, annotations=READ_ONLY)
+    async def check_drive(
+        vehicle_id: str,
+        run_id: Annotated[str | None, Field(description="omit for the newest run")] = None,
+        include_synthetic: bool = False,
+    ) -> dict:
+        """What looked wrong in one recorded drive, decided by fixed rules on the server (the same result as
+        the check screen of the Web Console): findings (with time and the usual range), every check
+        with its range and result, what could not be judged and why, and readings that were wrong
+        because the ECU reply was not read correctly (a recording problem, not a car problem)."""
+        return await _call("check_drive", "reader", read.check_drive, vehicle_id, run_id=run_id,
+                           include_synthetic=include_synthetic)
 
     @mcp.tool(auth=read_auth, annotations=READ_ONLY)
     async def get_drive_report(
