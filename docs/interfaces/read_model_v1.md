@@ -93,5 +93,52 @@ mock = MockReadModel(); mock.query_telemetry(principal, vehicle_id=…, …)   #
 - 長期間観測されていない項目の最新値探索は、その車両の観測を新しい順に走査するため、データ量が大きいと 5 秒 timeout に当たりうる（`timeout` を返し、誤った値は返さない）。実データ量で問題になれば `0005` 以降で部分インデックスを検討。
 - 車両ごとの profile revision を毎回全件読み込む（profile 数が数百を超える運用は想定外）。
 - `drive_session_ids`・`task_ids`・`metadata_fields`・`profile_revision_ids` の選択、`where` AST、`anchor`、`order.by=sequence` は `unsupported`（#9 の後続）。
-- 統計は count/min/max/mean のみ（分位点・時系列ダウンサンプリングなし）。
+- 分位点は未対応（10秒ごとの集計からは正確に出せない）。時間ごとの推移は §8 の `get_drive_report`。
 - P2（統括レビュー、後続）：`list_parameters` に件数・応答bytes上限がない（profile の項目数で決まる）。`safe_status` は許可キーの値の型を検査しない（Agent の status は受信時に pydantic で型検証済み）。試験の追加ギャップ（IMU を通した参照、複数端末の device status 選択など）。
+
+## 8. 走行全体の解析（2026-12-25）
+
+AI が走行を解析するとき、元の記録をページごとに読むと呼び出しが多くなり、AI サービス側の回数制限に当たる。次の2つで「全体の把握 → 気になる場面」を数回で済ませる。どちらも reader 役割と車両の付与が必要で、合成データは既定で除く。位置情報を共有されていない利用者が緯度・経度を名指しすると（`conditions` も含む）`position_not_shared`（[vehicle_access_v1 §3](vehicle_access_v1.md)）。
+
+対象は `run_ids`（最大50）か `from`/`to`（最大92日、`to` は含まない）。両方なければ最新の run。
+
+### `get_drive_report`
+
+| 引数 | 既定 | 内容 |
+| --- | --- | --- |
+| `parameter_ids` | 空＝計測した全項目 | 最大80。空のとき緯度・経度は入れない（明示したときだけ返す） |
+| `points` | 40 | 時間の区切りの数（最大200）。0 は合計だけ。項目数×区切りが1500を超えるときは自動で減らし、`notes` に書く |
+
+- `runs[]`：開始・終了と `segments[]`（どの時間にどの項目を測っていたか）。
+- `slices[]`：区切りの開始時刻と run の番号。区切りは10秒の倍数で全 run 共通。run と run の間の時間は含めない。
+- `parameters[]`：項目・単位ごとの `count`・`min`・`max`・`mean`・`measured_seconds` と、`slices` と同じ並びの `series.{mean,min,max}`。計測していない区切りは null（補間しない）。値が一定なら `series` は null。
+- 件数・最小・最大・平均は元の記録の全件と一致する。返す値は有効数字5桁。`from`/`to` は10秒単位に広げる。
+
+### `find_moments`
+
+| 引数 | 既定 | 内容 |
+| --- | --- | --- |
+| `conditions` | 必須 | 1〜4個の `{parameter_id, op, value}`（op は `<` `<=` `>` `>=`）。同じ観測の中ですべて成り立つものだけ |
+| `context_parameter_ids` | 空 | 一緒に返す項目（最大30）。GNSS・IMU など別の周期の項目も可 |
+| `around_seconds` | 1 | 前後に含める秒数（0〜10） |
+| `merge_gap_seconds` | 2 | これ以内の間隔の一致は1つの場面にまとめる |
+| `limit` | 20 | 場面の数（最大50） |
+
+- `moments[]`：開始・終了・一致した記録数と、その時間（前後を含む）の各項目の最小・最大・平均。値がなければ null。
+- 1回に調べるのは候補の10秒区間 約180個まで。続きがあれば `truncated=true` で、同じ `run_ids` と `from=next_from` で続きを読む。境目で1つの場面が2つに分かれることがある。
+
+### 仕組みと性能
+
+受信時に `v1_value_buckets`（migration `0020`：segment・項目・10秒ごとの件数・合計・最小・最大）を記録と同じ transaction で更新する。再送された記録は数えない。`find_moments` は集計で候補を絞ってから元の記録を読む。
+
+合成データ（79分の run 3本、約53万記録・約557万値、クラウドセッションの PG16。本番では未測定）：
+
+| 項目 | 結果 |
+| --- | --- |
+| `get_drive_report` 1 run・20項目 / 3 run | 約40 ms・22 KB / 約75 ms・25 KB |
+| `find_moments`（ノック補正 < 0、20場面、ほか4項目） | 約140 ms・10 KB |
+| `get_telemetry_stats` 1 run・5項目 / 7日・15項目 | 約15 ms / 約20 ms |
+| 受信 1回（128記録×15項目）の時間 | 中央値 60.5 ms → 71.3 ms |
+| 集計表の大きさ | 約8 MB（値の表は約817 MB） |
+
+誤った値（端末の読み取り不良など）は判定も除外もしない。

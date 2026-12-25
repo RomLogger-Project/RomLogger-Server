@@ -87,7 +87,7 @@ def srv(idp, seeded, tmp_path_factory):
 def test_read_tools_registered(srv):
     tools = {t["name"] for t in rpc(srv, srv["at"], {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]}
     assert {"list_vehicles", "get_vehicle_status", "list_parameters", "list_measurement_runs",
-            "query_telemetry", "get_telemetry_stats"} <= tools
+            "query_telemetry", "get_telemetry_stats", "get_drive_report", "find_moments"} <= tools
 
 
 def test_status_paging_stats_on_real_pg(srv, seeded):
@@ -115,6 +115,14 @@ def test_status_paging_stats_on_real_pg(srv, seeded):
     assert (g["unit"], g["count"], g["min"], g["max"]) == ("rpm", 25, 1000.0, 1024.0)
     runs = tool_result(call(srv, at, "list_measurement_runs", {"vehicle_id": v}))
     assert runs["runs"][0]["observation_count"] == 25
+    report = tool_result(call(srv, at, "get_drive_report", {"vehicle_id": v}))
+    p8 = next(p for p in report["parameters"] if p["parameter_id"] == "P8")
+    assert (p8["count"], p8["min"], p8["max"]) == (25, 1000, 1024) and p8["series"]["mean"]
+    found = tool_result(call(srv, at, "find_moments", {
+        "vehicle_id": v, "conditions": [{"parameter_id": "P8", "op": ">=", "value": 1020}],
+        "context_parameter_ids": ["P2"], "run_ids": [runs["runs"][0]["run_id"]],
+        "from": runs["runs"][0]["first_captured_at"]}))
+    assert sum(m["records"] for m in found["moments"]) == 5 and found["moments"][0]["values"]["P2"]
 
 
 def test_denials_on_real_pg(srv, seeded):

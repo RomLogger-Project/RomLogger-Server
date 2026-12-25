@@ -1,7 +1,7 @@
 """MockReadModel: in-memory, synthetic-only stand-in for the S2 read model.
 
 For S3-B (product MCP) and S4 to develop against before/without PostgreSQL.
-It implements the same six functions, argument validation, scope checks,
+It implements the same functions, argument validation, scope checks,
 error codes, result keys and signed cursors as ``product_v1.read_model``
 (contract §3/§5). It is NOT a performance or SQL reference.
 
@@ -14,6 +14,7 @@ from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
 from . import _common as c
+from . import analysis as a
 
 T0 = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
 MOCK_NOW = T0 + timedelta(seconds=125)
@@ -308,6 +309,62 @@ class MockReadModel:
                 g["first"] = at if g["first"] is None else min(g["first"], at)
                 g["last"] = at if g["last"] is None else max(g["last"], at)
         return c.stats_result(q["parameter_ids"], groups, synthetic)
+
+    # -- whole-drive analysis (analysis.py) --
+    def _analysis_rows(self, principal, q, args):
+        self._vehicle(principal, args.get("vehicle_id"))
+        rows = sorted(self._obs(q["vehicle_id"], q["include_synthetic"]),
+                      key=lambda r: (r["captured_at"], str(r["record_id"])))
+        runs = q["run_ids"]
+        if q["newest"] and rows:
+            runs = [max(rows, key=lambda r: (r["captured_at"], str(r["run_id"])))["run_id"]]
+        lo = None if q["from"] is None else a.floor_bucket(q["from"])
+        return [r for r in rows if (not runs or r["run_id"] in runs)
+                and (lo is None or r["captured_at"] >= lo)
+                and (q["to"] is None or a.floor_bucket(r["captured_at"]) < q["to"])]
+
+    def get_drive_report(self, principal, **args):
+        q = a.parse_report(principal, args, self.now)
+        rows = self._analysis_rows(principal, q, args)
+        spans: dict = {}
+        for r in rows:
+            s = spans.setdefault(r["segment_id"], {"run_id": r["run_id"], "segment_id": r["segment_id"],
+                                                   "profile_revision_id": r["profile_revision_id"],
+                                                   "first": r["captured_at"]})
+            s["last"] = r["captured_at"]
+        plan = a.plan_report(q, list(spans.values()), self.data["profiles"])
+        grouped: dict = {}
+        for r in rows:
+            start = a.floor_bucket(r["captured_at"])
+            i = int((start - plan["bounds"][r["run_id"]][0]).total_seconds() // plan["width"])
+            for pid, x in r["values"].items():
+                if pid in plan["parameter_ids"]:
+                    synthetic = r["source_kind"] == "synthetic"
+                    g = grouped.setdefault((r["run_id"], r["profile_revision_id"], pid, i, synthetic), ([], set()))
+                    g[0].append(x)
+                    g[1].add(start)
+        return a.build_report(q, plan, [
+            {"run_id": run, "profile_revision_id": prid, "parameter_id": pid, "slice": i,
+             "synthetic": synthetic, "n": len(xs), "buckets": len(starts), "total": sum(xs),
+             "lo": min(xs), "hi": max(xs)}
+            for (run, prid, pid, i, synthetic), (xs, starts) in grouped.items()], self.data["profiles"])
+
+    def find_moments(self, principal, **args):
+        q = a.parse_moments(principal, args, self.now)
+        rows = self._analysis_rows(principal, q, args)
+        test = {"<": lambda x, y: x < y, "<=": lambda x, y: x <= y,
+                ">": lambda x, y: x > y, ">=": lambda x, y: x >= y}
+        moments = a.group_moments(q, [r for r in rows if (q["from"] is None or r["captured_at"] >= q["from"])
+                                      and (q["to"] is None or r["captured_at"] < q["to"])
+                                      and all(p in r["values"] and test[op](r["values"][p], x)
+                                              for p, op, x in q["conditions"])])
+        context = [{"i": i, "parameter_id": pid, "profile_revision_id": r["profile_revision_id"],
+                    "n": 1, "total": x, "lo": x, "hi": x}
+                   for i, m in enumerate(moments)
+                   for r in self._obs(q["vehicle_id"], q["include_synthetic"])
+                   if r["run_id"] == m["run_id"] and m["lo"] <= r["captured_at"] <= m["hi"]
+                   for pid, x in r["values"].items() if pid in q["parameter_ids"]]
+        return a.build_moments(q, moments, None, context, self.data["profiles"])
 
     # -- internals --
     def _vehicle(self, principal, raw):

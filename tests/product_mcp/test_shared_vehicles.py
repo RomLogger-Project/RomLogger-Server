@@ -92,7 +92,9 @@ def test_position_is_not_given_to_the_ai(shared):
         assert "tool_error" not in out and "gnss.latitude" not in str(out), (tool, str(out)[:300])
     ids = {"parameter_ids": ["gnss.latitude"]}
     for tool, args in (("get_vehicle_status", ids), ("query_telemetry", {**WINDOW, "select": ids}),
-                       ("get_telemetry_stats", {**WINDOW, "select": ids})):
+                       ("get_telemetry_stats", {**WINDOW, "select": ids}),
+                       ("get_drive_report", ids),
+                       ("find_moments", {"conditions": [{"parameter_id": "gnss.latitude", "op": ">", "value": 0}]})):
         assert ask(token, tool, {**a, **args})["tool_error"]["code"] == "position_not_shared", tool
     share(user, A, position=True)
     assert "gnss.latitude" in str(ask(token, "list_parameters", a))

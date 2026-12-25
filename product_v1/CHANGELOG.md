@@ -2,6 +2,19 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [解析] 走行全体を少ない呼び出しで解析する（2026-12-25、未反映）
+
+### Added
+- MCP `get_drive_report`：走行（run）全体を1回で要約する。項目ごとの件数・最小・最大・平均と時間ごとの推移、計測項目が変わった時刻
+- MCP `find_moments`：条件に合う場面（例：ノック補正 < 0）を探し、その前後のほかの項目の値を返す
+- 契約は [read_model_v1 §8](../docs/interfaces/read_model_v1.md)
+
+### Fixed
+- `get_telemetry_stats` が長い run や複数日の範囲で5秒の時間切れになっていた。10秒ごとの集計 `v1_value_buckets` を受信時に更新し、そこから計算する。返す内容は同じ（範囲の端の10秒に満たない部分だけ元の記録を読む）
+
+### Migration
+- `0020_value_buckets`（1表を追加し、既存の記録から1回だけ埋める。既存の表は不変）。`db_roles apply` が必要
+
 ## [解析画面] 表示を速くし、データがない範囲を灰色にする（2026-12-25）
 
 ### Changed
