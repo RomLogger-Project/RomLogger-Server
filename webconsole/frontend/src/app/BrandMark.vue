@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// Application icon and name. The icon is the favicon itself (public/favicon.svg).
+// Application icon and name. The icon is the favicon itself (public/favicon.svg), the same
+// artwork as the launcher icon of the Android app.
 defineProps<{ size?: number }>()
 </script>
 
@@ -11,6 +12,6 @@ defineProps<{ size?: number }>()
 </template>
 
 <style scoped>
-.brand-name { font-size: 1.05rem; font-weight: 700; line-height: 1.25; }
-.brand-name small { display: block; font-size: 0.72rem; font-weight: 400; opacity: 0.75; }
+.brand-name { font-size: 1.05rem; font-weight: 800; font-style: italic; line-height: 1.25; }
+.brand-name small { display: block; font-size: 0.72rem; font-weight: 400; font-style: normal; opacity: 0.75; }
 </style>

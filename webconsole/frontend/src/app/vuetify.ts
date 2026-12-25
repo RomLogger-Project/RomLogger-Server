@@ -11,20 +11,22 @@ export const vuetify = createVuetify({
     themes: {
       light: {
         colors: {
-          background: '#dfe7e9', surface: '#ffffff', 'surface-head': '#edf3f4', bar: '#ffffff',
-          nav: '#17323a', 'on-nav': '#d5e2e5', 'nav-active': '#ffffff', accent: '#f2a33a',
-          primary: '#0b7285', secondary: '#536a72', real: '#0b7285', warning: '#b45f06', info: '#2563a8', success: '#2b7a3d', error: '#c0322b',
+          background: '#e3e3e6', surface: '#ffffff', 'surface-head': '#f1f1f3', bar: '#17171a', 'on-bar': '#f4f4f5',
+          nav: '#0d0d0f', 'on-nav': '#d2d2d6', 'nav-active': '#ffffff', accent: '#e10a2b',
+          primary: '#c4122f', 'on-primary': '#ffffff', secondary: '#5c5c64', real: '#3a3a42',
+          warning: '#a85a00', info: '#2f5f95', success: '#2b7a3d', error: '#b3261e',
         },
-        variables: { 'border-color': '#17323a', 'border-opacity': 0.2 },
+        variables: { 'border-color': '#17171a', 'border-opacity': 0.2 },
       },
       dark: {
         dark: true,
         colors: {
-          background: '#0c1417', surface: '#1a272c', 'surface-head': '#22333a', bar: '#142025',
-          nav: '#08262e', 'on-nav': '#c3d3d7', 'nav-active': '#ffffff', accent: '#f2a33a',
-          primary: '#56bccd', secondary: '#93a9b0', real: '#56bccd', warning: '#f0ad4e', info: '#6cb0ee', success: '#6cc081', error: '#f0776c',
+          background: '#0a0a0b', surface: '#19191c', 'surface-head': '#242428', bar: '#111113', 'on-bar': '#f4f4f5',
+          nav: '#000000', 'on-nav': '#c9c9ce', 'nav-active': '#ffffff', accent: '#f0263f',
+          primary: '#f5474b', 'on-primary': '#ffffff', secondary: '#a1a1aa', real: '#a1a1aa',
+          warning: '#f0ad4e', info: '#7fb2e5', success: '#6cc081', error: '#ff8a80',
         },
-        variables: { 'border-color': '#cfe3e8', 'border-opacity': 0.18 },
+        variables: { 'border-color': '#f4f4f5', 'border-opacity': 0.17 },
       },
     },
   },

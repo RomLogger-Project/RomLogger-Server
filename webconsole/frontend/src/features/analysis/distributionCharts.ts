@@ -8,7 +8,7 @@ import { fmtNum } from '@/shared/time'
 
 export type HistMode = 'count' | 'ratio'
 
-const colors = (dark: boolean) => ({ fg: dark ? '#c9d1d9' : '#3b4252', line: dark ? '#4b6068' : '#c5cbd3', split: dark ? '#2c3d44' : '#e6e9ed' })
+const colors = (dark: boolean) => ({ fg: dark ? '#c9d1d9' : '#3b4252', line: dark ? '#57575f' : '#c5cbd3', split: dark ? '#323238' : '#e6e9ed' })
 
 /** Bin centres and labels for edges. */
 export function binCentres(edges: number[]): number[] {

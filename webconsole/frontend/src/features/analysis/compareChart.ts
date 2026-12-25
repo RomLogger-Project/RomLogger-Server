@@ -15,7 +15,7 @@ export function toElapsed(points: Series['points'], startMs: number): [number, n
 }
 
 export function buildOverlay(title: string, unit: string | null, inputs: OverlayInput[], dark: boolean): EChartsOption {
-  const fg = dark ? '#c9d1d9' : '#3b4252', split = dark ? '#2c3d44' : '#e6e9ed', line = dark ? '#4b6068' : '#c5cbd3'
+  const fg = dark ? '#c9d1d9' : '#3b4252', split = dark ? '#323238' : '#e6e9ed', line = dark ? '#57575f' : '#c5cbd3'
   return {
     backgroundColor: 'transparent', animation: false, textStyle: { color: fg },
     title: { text: title, left: 8, top: 0, textStyle: { color: fg, fontSize: 12, fontWeight: 'normal' } },

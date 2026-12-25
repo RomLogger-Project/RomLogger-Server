@@ -137,7 +137,7 @@ watch(month, (m) => {
           <v-card-text class="pt-1">
             <v-alert v-if="calError" type="error" variant="tonal" density="compact" class="mb-2" data-test="state-error">{{ calError }}</v-alert>
             <div class="cal-grid" role="grid" :aria-label="monthTitle">
-              <div v-for="(w, i) in WEEK" :key="w" class="cal-head" :class="{ 'text-error': i === 6, 'text-primary': i === 5 }">{{ w }}</div>
+              <div v-for="(w, i) in WEEK" :key="w" class="cal-head" :class="{ 'text-error': i === 6, 'text-info': i === 5 }">{{ w }}</div>
               <template v-for="(d, i) in cells" :key="i">
                 <div v-if="!d" class="cal-pad" />
                 <button v-else type="button" :class="dayClass(d)" :title="dayTitle(d)" :aria-pressed="d === date"

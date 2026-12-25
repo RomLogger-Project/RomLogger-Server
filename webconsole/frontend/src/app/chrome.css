@@ -1,17 +1,18 @@
 /*
- * Separation of the page parts: dark menu, bar with a shadow, tinted page, cards with a header
- * strip. Colours come from the theme (vuetify.ts). Unlayered on purpose, like typography.css.
+ * Separation of the page parts: black menu and bar with a red line, grey page, cards with a
+ * header strip. Colours come from the theme (vuetify.ts). Unlayered on purpose, like typography.css.
  */
 .app-brand { height: 56px; }
-.app-nav.v-navigation-drawer { border-inline-end: 0; }
-.app-nav .v-list-item--active { box-shadow: inset 3px 0 0 rgb(var(--v-theme-accent)); font-weight: 600; }
-.app-nav .v-list-item--active > .v-list-item__overlay { opacity: 0.16; }
+.app-nav.v-navigation-drawer { border-inline-end: 1px solid rgb(255 255 255 / 0.1); }
+.app-nav .v-list-item--active { background: linear-gradient(100deg, rgb(var(--v-theme-accent)) 5px, rgba(var(--v-theme-accent), 0.42) 5px, rgba(var(--v-theme-accent), 0.08)); font-weight: 600; }
+.app-nav .v-list-item--active > .v-list-item__overlay { opacity: 0; }
 .app-nav .v-list-subheader { color: inherit; opacity: 0.7; }
-.app-bar.v-toolbar { border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); box-shadow: 0 1px 4px rgb(0 0 0 / 0.12); }
+.app-bar.v-toolbar { border-bottom: 2px solid rgb(var(--v-theme-accent)); }
 
 .v-main .v-card > .v-card-title:not(.plain-title) {
   background: rgb(var(--v-theme-surface-head));
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  box-shadow: inset 3px 0 0 rgb(var(--v-theme-accent));
   padding-block: 6px;
 }
 .v-main .v-card > .v-card-title:not(.plain-title) + .v-card-text { padding-top: 14px; }
@@ -19,3 +20,5 @@
 /* Tonal alerts are translucent: without this they mix with the page tint and look muddy. */
 .v-main .v-alert--variant-tonal { background-color: rgb(var(--v-theme-surface)); }
 .app-nav .v-list-item__prepend > .v-list-item__spacer { width: 16px; }
+.login-bg { background: rgb(var(--v-theme-nav)); }
+.login-bg .login-card { border-top: 3px solid rgb(var(--v-theme-accent)); }

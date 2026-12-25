@@ -16,13 +16,13 @@ const chart = ref<InstanceType<typeof VChart> | null>(null)
 
 const option = computed<EChartsOption>(() => {
   const dark = theme.current.value.dark
-  const fg = dark ? '#c9d1d9' : '#3b4252', line = dark ? '#4b6068' : '#c5cbd3'
+  const fg = dark ? '#c9d1d9' : '#3b4252', line = dark ? '#57575f' : '#c5cbd3'
   return {
     backgroundColor: 'transparent', animation: false, textStyle: { color: fg },
     grid: { left: 44, right: 14, top: 26, bottom: 26 },
     tooltip: {
       trigger: 'axis', confine: true, transitionDuration: 0, axisPointer: { type: 'line', snap: false },
-      backgroundColor: dark ? '#1a272c' : '#fff', borderColor: line, textStyle: { color: fg, fontSize: 12 },
+      backgroundColor: dark ? '#19191c' : '#fff', borderColor: line, textStyle: { color: fg, fontSize: 12 },
       // Looked up by time so that nothing is shown between runs / in GNSS gaps.
       formatter: (params: unknown) => {
         const p = (Array.isArray(params) ? params[0] : params) as { axisValue?: number | string } | undefined
@@ -37,7 +37,7 @@ const option = computed<EChartsOption>(() => {
     },
     yAxis: {
       type: 'value', name: 'km/h', min: 0, nameTextStyle: { color: fg, fontSize: 10 }, axisLabel: { color: fg, fontSize: 10 },
-      splitLine: { lineStyle: { color: dark ? '#2c3d44' : '#e6e9ed' } },
+      splitLine: { lineStyle: { color: dark ? '#323238' : '#e6e9ed' } },
     },
     dataZoom: [{ type: 'inside', filterMode: 'none' }],
     series: props.trips.flatMap((t, i) => (t.track ? [{
