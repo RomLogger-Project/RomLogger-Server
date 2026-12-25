@@ -98,6 +98,17 @@ test('AI 接続：URL を表示し、利用者ごとに許可する', async ({ p
   await shot(page, info.project.name, 'ai')
 })
 
+test('AI 接続：環境変数で設定したサーバーでは、このサイトの利用者を並べない', async ({ page }) => {
+  await installAuthMock(page, asOwner)
+  const admin = await installAdmin(page, ['public_url', 'ai_enabled', 'ai_clients'])
+  admin.values.public_url = 'https://mcp.example.test'
+  admin.access = [{ subject: 'https://idp.example.test|x', label: 'phone', disabled: false, roles: ['reader'], vehicle_ids: [] }]
+  await page.goto('/settings/ai')
+  await expect(page.locator('[data-test="ai-person-phone"]')).toHaveAttribute('data-permission', 'read')
+  await expect(page.locator(`[data-test="ai-person-${VIEWER.username}"]`)).toHaveCount(0)
+  await expect(page.locator('[data-test="ai-enabled"]')).toHaveCount(0)
+})
+
 test('利用者の追加・役割の変更と SSO の設定', async ({ page }, info) => {
   const m = await installAuthMock(page, { ...asOwner, oidcLocked: false })
   await page.goto('/settings/access')

@@ -22,7 +22,8 @@ const text = (e: unknown) => (e instanceof AdminError || e instanceof ApiError ?
 /** The MCP server is configured with environment variables: only the permissions are edited here. */
 const fixed = computed(() => settings.value?.locked.includes('ai_enabled') ?? false)
 const mcpUrl = computed(() => settings.value?.values.public_url ? settings.value.values.public_url + '/mcp' : null)
-const rows = computed(() => list.value ? people(users.value, list.value) : [])
+// Then AI users also log in with another service, not with the accounts of this site.
+const rows = computed(() => list.value ? people(fixed.value ? [] : users.value, list.value) : [])
 const vehicleName = (id: string) => store.vehicles.find((v) => v.vehicle_id === id)?.display_name ?? id.slice(0, 8)
 const vehicleItems = computed(() => store.vehicles.map((v) => ({ value: v.vehicle_id, title: v.display_name })))
 
