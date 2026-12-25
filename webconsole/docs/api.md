@@ -10,7 +10,8 @@
 | --- | --- | --- |
 | `/api/health` | — | 生存確認（DB に触れない） |
 | `/api/status` | — | 版、表示 TZ、契約検査の結果（ok/code/schema_version/problems）、上限値、地図タイル既定。契約 NG は 503 |
-| `/api/vehicles` | — | 車両と端末（失効状態、端末報告の logger_state/agent_version）。トークン類は返さない |
+| `/api/vehicles` | — | 車両と端末（失効状態、端末報告の logger_state/agent_version）と `access`（自分の役割と位置情報の可否）。オーナー以外には共有された車両だけを返し、ほかの車両の API は 404（[車両ごとの権限](../../docs/interfaces/vehicle_access_v1.md)）。トークン類は返さない |
+| `/api/vehicles/{vid}/access`、`…/access/user` | `username` | 共有の一覧と利用者の検索（オーナーと車両の管理者。[車両ごとの権限 §4.1](../../docs/interfaces/vehicle_access_v1.md)） |
 | `/api/vehicles/{vid}/overview` | `tz` | 種別×区分の最新観測（取得・受信時刻）、run 総数、直近 5 run の件数、推定行数、パラメーター一覧、直近 run |
 | `/api/vehicles/{vid}/parameters` | `run_id` | プロファイル改訂が宣言するパラメーター（名称・単位・sensor_kind・units_seen・unit_conflict・capability・is_position） |
 | `/api/vehicles/{vid}/calendar` | `month=YYYY-MM`, `tz` | 表示 TZ の日ごとの run 数、実測/合成の観測数、gap 数（`synthetic_gap_records`／`unknown_class_gap_records` は gap/event の区分規則で数える）、センサー種別、data_class |
@@ -28,7 +29,7 @@
 
 - UTF-8（BOM 付き、Excel で文字化けしないため）、CRLF。
 - 1 行 = 1 観測値。ECU・GNSS・IMU は非同期観測なので、時刻を揃える補間や横持ち変換はしません。
-- `gnss.latitude` / `gnss.longitude` は `include_position=true` のときだけ。指定せずに要求すると 422。
+- `gnss.latitude` / `gnss.longitude` は `include_position=true` のときだけ。指定せずに要求すると 422。位置情報を共有されていない利用者は 403 `position_not_shared`。
 - `data_class` は観測なら real／synthetic。gap/event は「gap/event の区分」（architecture.md）の規則で決め、`source_kind=agent` のマーカーは run の観測の区分を引き継ぎ、混在または観測なしの run では `unknown` です。
 - 文字列セルの先頭が `= + - @ タブ CR LF | %` の場合は `'` を前置（数値列は数値のまま）。
 

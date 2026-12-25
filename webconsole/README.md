@@ -23,7 +23,7 @@ RomLogger（ECU・GNSS・IMU）の蓄積データを、ブラウザから日付�
 | AI 接続（owner） | AI 接続のオン・オフ、接続用の URL、接続できるアプリ、利用者ごとの許可と車両 |
 | アクセス設定（owner） | 認証モード（local／hybrid／sso_only）の切替、SSO の設定、利用者の追加・役割・無効化・パスワード再設定、自分の SSO 紐付けと解除。環境変数で決めた項目は表示だけ |
 
-役割は `owner`（閲覧＋管理＋アクセス設定）と `viewer`（閲覧と CSV）だけです。管理画面は owner で、かつ管理 API が有効で到達できるとき（`/api/status.admin=ok`）だけメニューに出ます（viewer は API でも 403）。管理 API を止めても閲覧は続きます。
+役割は `owner`（閲覧＋管理＋アクセス設定）と `viewer`（共有された車両だけ。[車両ごとの権限](../docs/interfaces/vehicle_access_v1.md)）だけです。管理画面は owner か車両の管理者で、かつ管理 API が有効で到達できるとき（`/api/status.admin=ok`）だけメニューに出ます（viewer は API でも 403）。管理 API を止めても閲覧は続きます。
 
 スクリーンショット（架空の試験データ）: [docs/screenshots/](docs/screenshots/)
 

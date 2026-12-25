@@ -33,6 +33,7 @@ watch(open, (o) => {
   until.value = s?.expires_at ? localDate(s.expires_at, store.displayTz) : ''
   error.value = null
 })
+watch(username, () => { error.value = null })
 
 async function save() {
   if (busy.value || !(props.share || username.value.trim())) return

@@ -138,7 +138,7 @@ test('利用者には管理・アクセス設定のメニューが出ず、直�
   await page.goto('/settings/access')
   await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$|localhost:\d+\/$/)
   await page.goto('/plans')
-  await expect(page).not.toHaveURL(/\/plans/)
+  await expect(page.locator('[data-test="view-only"]')).toBeVisible()
   await page.locator('[data-test="user-menu"]').click()
   await expect(page.locator('[data-test="user-role"]')).toHaveText('利用者')
   await expect(page.locator('[data-test="user-method"]')).toHaveText('パスワード')

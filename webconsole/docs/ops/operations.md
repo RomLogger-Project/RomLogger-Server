@@ -37,7 +37,7 @@ networks:
 | --- | --- | --- |
 | `WEB_DATABASE_URL` | （必須） | `romlogger_web` ロールの接続 URL |
 | `WEB_DISPLAY_TZ` | 空 | 表示タイムゾーン（IANA 名）。空なら画面で設定した値（既定 `Asia/Tokyo`） |
-| `WEB_SCHEMA_VERSIONS` | `0018_vehicle_device_admin` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
+| `WEB_SCHEMA_VERSIONS` | `0019_vehicle_access` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
 | `WEB_ACCESS_TEAM_DOMAIN` / `WEB_ACCESS_AUD` | 空 | 任意の外側の層。両方設定すると Cloudflare Access JWT を全リクエスト（`/api/health` を含む）で再検証。アプリのログインの代わりにはならない |
 | `WEB_STATEMENT_TIMEOUT_MS` | 5000 | 1 問い合わせの上限 |
 | `WEB_DB_POOL_MAX` | 4 | 接続数上限（ロール側 CONNECTION LIMIT 5） |
@@ -159,6 +159,13 @@ networks:
 - **migration の後に `web-role-setup` も実行する**（`--profile ops run --rm web-role-setup`）。`romlogger_web` がこれらの列を読むため、省くと Web のデータは 503 になる。単独構成（`compose.yaml`）では自動で行う。
 - `WEB_SCHEMA_VERSIONS` を明示している場合は `0018_vehicle_device_admin` を加える。新しい Web は 0016 以前の DB では動かない。
 
+### 6.5.6 0018→0019（車両ごとの権限）の更新
+
+`0019_vehicle_access` は `v1_vehicle_access` を1表と、`v1_enrollment_codes.issued_by`・`v1_devices.registered_by` を追加する。既存の記録は変わらない。手順は §6.5.5 と同じで、`api-v1`・`product-mcp`・`admin-api`・`web` を同じ更新窓で入れ替え、`db_roles apply` と `web-role-setup` を省かない。0016 からは 0018 と続けて1回で適用できる。
+
+- **オーナー以外の利用者は、更新直後はどの車両も見えない。** オーナーが車両の詳細画面の「共有」で割り当てる。AI 接続も同じ画面で許可し直す（[車両ごとの権限 §5・§9](../../../docs/interfaces/vehicle_access_v1.md)）。
+- `WEB_SCHEMA_VERSIONS` を明示している場合は `0019_vehicle_access` を加える。旧イメージは 0019 の DB では起動しない。
+
 ### 6.6 #139 の構成（0009 稼働中・Web は loopback の閲覧のみ）からの移行（W6、別承認）
 
 #139 時点の本番は DB `0009_admin_audit`、api-v1／product-mcp は 0009 用イメージ、Web は W6 以前（アプリのログインなし）の閲覧だけを 127.0.0.1:18091 で起動、管理 API と外部公開は未設定です。W6 は **migration を追加しない**ので、DB・api-v1・product-mcp は触らず、Web（と任意で admin-api）だけを入れ替えます。取り込み・MCP は止まりません。
@@ -204,7 +211,7 @@ owner がいない間、ログイン画面は「初期設定が必要です」�
 
 | 作業 | コマンド | 備考 |
 | --- | --- | --- |
-| 閲覧者を追加 | `$W add-user --username <name> --role viewer` | `--role owner` で owner も追加できる。`--no-password` は SSO 専用（紐付けが必要） |
+| 利用者を追加（車両は画面で共有する） | `$W add-user --username <name> --role viewer` | `--role owner` で owner も追加できる。`--no-password` は SSO 専用（紐付けが必要） |
 | パスワード再設定 | `$W set-password --username <name>` | 本人の全セッション失効・ロック解除。本人は画面右上のメニューからも変更できる（現在のパスワードが必要） |
 | ロック解除 | `$W unlock --username <name>`（全員は `--all`） | 15 分で 5 回（ユーザー名）／30 回（接続元）失敗で 15 分ロック。時間経過でも解除 |
 | 無効化・再有効化 | `$W disable-user --username <name>`／`enable-user` | 無効化で全セッション失効 |

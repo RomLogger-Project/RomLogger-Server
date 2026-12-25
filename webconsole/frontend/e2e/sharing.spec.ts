@@ -55,6 +55,8 @@ test('オーナーが期限つきで共有し、変更し、やめる', async ({
   await page.locator('[data-test="share-save"]').click()
   await expect(page.locator('[data-test="share-error"]')).toContainText('見つかりません')
   await page.locator('[data-test="share-username"] input').fill(VIEWER.username)
+  await expect(page.locator('[data-test="share-error"]')).toHaveCount(0)
+  await expect(page.locator('[data-test="share-save"]')).toHaveCSS('opacity', '1')
   await page.locator('[data-test="share-until"] input').fill('2099-12-31')
   await shot(page, info.project.name, 'dialog')
   await page.locator('[data-test="share-save"]').click()
