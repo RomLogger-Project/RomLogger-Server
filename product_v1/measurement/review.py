@@ -11,8 +11,8 @@ Actor identities are never returned in full: only their origin (``mcp`` /
 ``web_admin`` / ``cli`` / ``other``) and a 12-hex non-reversible hint.
 """
 import hashlib
-import os
 
+from .. import server_settings
 from ..principal import Principal
 from . import approval, delivery
 from .errors import PlanError
@@ -201,8 +201,8 @@ def plan_detail(principal: Principal, plan_revision_id) -> dict:
         "delivery": {
             # Facts only. "simulated" is a historical name for "delivery permitted" (#151).
             "simulated_devices": devices,
-            "command_claim_enabled": os.environ.get("ROMLOGGER_ENABLE_COMMAND_CLAIM") == "true",
-            "simulated_delivery_enabled": os.environ.get(delivery.ENV_FLAG) == "true",
+            "command_claim_enabled": server_settings.claim_enabled(),
+            "simulated_delivery_enabled": server_settings.plan_flag(),
         },
     })
     return status

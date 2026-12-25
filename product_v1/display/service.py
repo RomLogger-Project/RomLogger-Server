@@ -3,12 +3,11 @@
 Same authorization, device permission and refusal style as the direct measurement change
 (``measurement.direct``). A refused request changes nothing.
 """
-import os
 from uuid import uuid4
 
 from psycopg.types.json import Jsonb
 
-from .. import store
+from .. import server_settings, store
 from ..measurement import delivery as plan_delivery
 from ..measurement._activation import pending_safety_commands
 from ..measurement.direct import MESSAGES as DIRECT_MESSAGES, _choose_device
@@ -29,9 +28,7 @@ MESSAGES = {
 }
 
 
-def delivery_enabled() -> bool:
-    return all(os.environ.get(f) == "true"
-               for f in ("ROMLOGGER_ENABLE_COMMAND_CLAIM", plan_delivery.ENV_FLAG))
+delivery_enabled = server_settings.delivery_enabled
 
 
 def _refused(reason, **facts):
@@ -98,7 +95,7 @@ def request_display_change(principal: Principal, vehicle_id, preset_id=None, wid
             if problems:
                 return _refused("validation_failed", problems=problems)
             source = "custom"
-        if not delivery_enabled():
+        if not delivery_enabled(db):
             return _refused("delivery_disabled")
         if pending_safety_commands(db, vid):
             return _refused("safety_command_pending")

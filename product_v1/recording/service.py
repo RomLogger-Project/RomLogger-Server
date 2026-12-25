@@ -33,7 +33,7 @@ def request_recording_start(principal: Principal, vehicle_id, device_id=None,
         device, refusal = _choose_device(db, vid, wanted)
         if refusal:
             return refusal
-        if not delivery_enabled():
+        if not delivery_enabled(db):
             return _refused("delivery_disabled")
         if pending_safety_commands(db, vid):
             return _refused("safety_command_pending")
