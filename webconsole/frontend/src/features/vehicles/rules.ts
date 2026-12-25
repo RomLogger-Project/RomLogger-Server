@@ -19,7 +19,7 @@ export function checkDisplayName(raw: string): { ok: true; value: string } | { o
 
 export const DEVICE_STATE: Record<DeviceState, { label: string; color: string }> = {
   active: { label: '有効', color: 'success' },
-  revoked: { label: '失効済み', color: 'grey' },
+  revoked: { label: '無効', color: 'grey' },
 }
 
 export const CODE_STATE: Record<CodeState, { label: string; color: string; note: string }> = {
@@ -32,7 +32,7 @@ export const CODE_STATE: Record<CodeState, { label: string; color: string; note:
 export const DEFINITION_STATE: Record<DefinitionState, { label: string; color: string }> = {
   current: { label: '反映済み', color: 'success' },
   different: { label: '別の定義を使用中', color: 'warning' },
-  unknown: { label: '端末から未報告', color: 'grey' },
+  unknown: { label: '端末の確認待ち', color: 'grey' },
 }
 
 export const DEFINITION_MAX_BYTES = 8 * 1024 * 1024
@@ -84,13 +84,13 @@ export function shortId(id: string): string {
 export function adminErrorMessage(e: unknown): string {
   if (!(e instanceof AdminError)) return '予期しないエラーが発生しました'
   switch (e.code) {
-    case 'unauthorized': return '認証が確認できません。再度ログインしてください'
+    case 'unauthorized': return 'もう一度ログインしてください'
     case 'forbidden': return 'この操作の権限がありません（オーナーのみ）'
     case 'not_found': return `対象が見つかりません。一覧を更新してください（${e.message}）`
     case 'conflict': return `状態が変わったため操作できません。一覧を更新してください（${e.message}）`
-    case 'enrollment_unavailable': return 'Server でペアリングが無効になっています（ペアリング用の秘密が未設定）'
-    case 'admin_unavailable': return '管理 API に接続できません。閲覧機能は引き続き使えます'
-    case 'audit_failed': return '操作は完了した可能性がありますが、監査記録に失敗しました。一覧で状態を確認してから必要なら再実行してください'
+    case 'enrollment_unavailable': return 'サーバーでペアリングが無効になっています'
+    case 'admin_unavailable': return '管理用のサーバーに接続できません'
+    case 'audit_failed': return '操作の履歴を保存できませんでした。操作自体は完了している可能性があるため、一覧で確認してください'
     case 'timeout': case 'network': return e.message
     default: return e.message || `エラー（HTTP ${e.status}）`
   }

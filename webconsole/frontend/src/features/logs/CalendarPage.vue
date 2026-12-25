@@ -4,11 +4,10 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, type CalendarDay, type RunItem } from '@/shared/api'
-import { store } from '@/shared/store'
+import { runListData, store } from '@/shared/store'
 import { localDate, monthGrid, shiftMonth } from '@/shared/time'
 import { icons } from '@/shared/icons'
 import StateBlock from '@/shared/components/StateBlock.vue'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import RunsTable from '@/shared/components/RunsTable.vue'
 
 const route = useRoute()
@@ -20,8 +19,7 @@ const today = localDate(Date.now(), store.displayTz)
 
 const month = computed(() => { const m = String(route.query.month ?? ''); return MONTH_RE.test(m) ? m : null })
 const date = computed(() => { const d = String(route.query.date ?? ''); return DATE_RE.test(d) ? d : null })
-const onlyCurrent = ref(false)   // "表示中の区分のみ"
-const dataParam = computed(() => (onlyCurrent.value ? store.dataClass : 'all'))
+const dataParam = computed(runListData)
 
 function setQuery(q: Record<string, string | undefined>) {
   router.replace({ query: { ...route.query, ...q } })
@@ -49,17 +47,23 @@ async function loadMonth() {
 function dayOf(d: string): CalendarDay | null {
   const x = days.value[d]
   if (!x || x.runs === 0) return null
-  if (onlyCurrent.value && (store.dataClass === 'real' ? x.real_observations : x.synthetic_observations) === 0) return null
-  return x
+  if (store.testData) return x
+  // Normal use: a day with test data only is empty, a day with both counts as a real one.
+  if (x.data_class === 'synthetic_only') return null
+  const gaps = x.gap_records - x.synthetic_gap_records
+  if (x.data_class === 'no_observations' && gaps === 0) return null
+  return { ...x, gap_records: gaps, data_class: x.data_class === 'mixed' ? 'real_only' : x.data_class }
 }
 function dayClass(d: string) {
   const x = dayOf(d)
   return ['cal-cell', x ? 'cal-' + x.data_class : 'cal-empty', { 'cal-selected': d === date.value, 'cal-today': d === today }]
 }
-const CLASS_LABEL: Record<string, string> = { real_only: '実測', synthetic_only: '合成のみ', mixed: '実測+合成', no_observations: '観測なし' }
+/** The number of a day with both kinds also counts test runs, so it is not shown in normal use. */
+const runCount = (d: string) => (!store.testData && days.value[d]?.data_class === 'mixed' ? null : dayOf(d)?.runs ?? null)
+const CLASS_LABEL: Record<string, string> = { real_only: '実測', synthetic_only: '試験のみ', mixed: '実測＋試験', no_observations: 'データなし' }
 function dayTitle(d: string) {
   const x = dayOf(d)
-  return x ? `${d}: run ${x.runs}件・${CLASS_LABEL[x.data_class]}${x.has_gnss ? '・GNSSあり' : ''}${x.gap_records ? `・欠測記録 ${x.gap_records}` : ''}` : `${d}: 記録なし`
+  return x ? [`${d}：記録${runCount(d) === null ? 'あり' : ` ${runCount(d)} 件`}`, store.testData && CLASS_LABEL[x.data_class], x.has_gnss && 'GNSSあり', x.gap_records && `欠測 ${x.gap_records} 件`].filter(Boolean).join('・') : `${d}：記録なし`
 }
 
 // ---- runs of the selected day
@@ -103,12 +107,12 @@ async function searchRange() {
 
 onMounted(async () => {
   if (!month.value) {
-    // Default: the month of the latest data, else the current month in the display TZ.
-    let m = (date.value ?? today).slice(0, 7)
-    if (!date.value && store.vehicleId) {
-      try { m = (await api.overview(store.vehicleId)).recent_runs[0]?.local_start_date.slice(0, 7) ?? m } catch { /* keep current month */ }
+    // Default: the day of the latest run, else the current month in the display TZ.
+    let d: string | undefined = date.value ?? undefined
+    if (!d && store.vehicleId) {
+      try { d = (await api.overview(store.vehicleId)).recent_runs.find((r) => store.testData || r.data_class !== 'synthetic_only')?.local_start_date } catch { /* keep current month */ }
     }
-    await router.replace({ query: { ...route.query, month: m } })
+    await router.replace({ query: { ...route.query, month: (d ?? today).slice(0, 7), ...(d ? { date: d } : {}) } })
   }
 })
 watch(month, loadMonth, { immediate: true })
@@ -123,16 +127,6 @@ watch(month, (m) => {
 
 <template>
   <div>
-    <div class="d-flex align-center flex-wrap ga-2 mb-2">
-      <div class="text-h6">ログカレンダー</div>
-      <v-spacer />
-      <v-switch v-model="onlyCurrent" color="primary" density="compact" hide-details data-test="cal-only-current"
-                :label="'表示中の区分のみ（' + (store.dataClass === 'real' ? '実測' : '合成') + '）'" />
-    </div>
-    <div class="text-caption text-medium-emphasis mb-3">
-      日付は表示タイムゾーン {{ store.displayTz }} の暦日です（保存はUTC）。日付をまたぐ run は開始日・終了日の両方に現れます。
-    </div>
-
     <v-row density="compact">
       <v-col cols="12" lg="5">
         <v-card>
@@ -154,70 +148,65 @@ watch(month, (m) => {
                         :data-test="'cal-day-' + d" :data-class="dayOf(d)?.data_class ?? 'none'" @click="setQuery({ date: d })">
                   <span class="cal-num">{{ Number(d.slice(8)) }}</span>
                   <template v-if="dayOf(d)">
-                    <span class="cal-runs">{{ dayOf(d)!.runs }}<small> run</small></span>
+                    <span class="cal-runs"><template v-if="runCount(d) !== null">{{ runCount(d) }}<small class="cal-unit"> 件</small></template><small v-else>あり</small></span>
                     <span class="cal-marks">
-                      <span class="cal-tag">{{ dayOf(d)!.data_class === 'real_only' ? '実' : dayOf(d)!.data_class === 'synthetic_only' ? '合' : dayOf(d)!.data_class === 'mixed' ? '実+合' : '—' }}</span>
+                      <span v-if="store.testData" class="cal-tag">{{ { real_only: '実', synthetic_only: '試', mixed: '実+試', no_observations: '—' }[dayOf(d)!.data_class] }}</span>
                       <v-icon v-if="dayOf(d)!.has_gnss" :icon="icons.trips" size="12" aria-label="GNSSあり" />
-                      <span v-if="dayOf(d)!.gap_records" class="cal-gap" aria-label="欠測記録あり">!</span>
+                      <span v-if="dayOf(d)!.gap_records" class="cal-gap" aria-label="欠測あり">!</span>
                     </span>
                   </template>
                 </button>
               </template>
             </div>
             <div class="d-flex flex-wrap align-center ga-2 mt-3 text-caption">
-              <span class="legend cal-real_only">実</span>実測のみ
-              <span class="legend cal-synthetic_only">合</span>合成のみ
-              <span class="legend cal-mixed">実+合</span>両方あり
+              <template v-if="store.testData">
+                <span class="legend cal-real_only">実</span>実測
+                <span class="legend cal-synthetic_only">試</span>試験
+                <span class="legend cal-mixed">実+試</span>両方
+              </template>
               <span class="d-inline-flex align-center ga-1"><v-icon :icon="icons.trips" size="14" />GNSSあり</span>
-              <span class="d-inline-flex align-center ga-1"><span class="cal-gap">!</span>欠測記録あり</span>
-              <span class="text-medium-emphasis">無地＝記録なし</span>
+              <span class="d-inline-flex align-center ga-1"><span class="cal-gap">!</span>欠測あり</span>
             </div>
           </v-card-text>
         </v-card>
       </v-col>
 
       <v-col cols="12" lg="7">
-        <v-card class="h-100" data-test="cal-range">
+        <v-card class="h-100" data-test="cal-day-runs">
+          <v-card-title class="text-subtitle-1 d-flex align-center flex-wrap ga-2">
+            <template v-if="date">{{ date }} の記録<span class="text-caption text-medium-emphasis">（{{ dayRuns.length }}件）</span></template>
+            <template v-else>日付を選択してください</template>
+            <v-spacer />
+            <v-btn v-if="date" size="small" variant="text" :prepend-icon="icons.trips" :to="{ path: '/trips', query: { date } }">この日の走行履歴</v-btn>
+          </v-card-title>
+          <v-card-text v-if="!date" class="text-medium-emphasis">カレンダーの日付を押すと、その日の記録を表示します。</v-card-text>
+          <template v-else>
+            <StateBlock :loading="dayLoading" :error="dayError" :empty="!dayRuns.length" empty-text="この日の記録はありません">
+              <RunsTable :items="dayRuns" cards />
+            </StateBlock>
+          </template>
+        </v-card>
+      </v-col>
+
+      <v-col cols="12">
+        <v-card data-test="cal-range">
           <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.search" size="small" />期間で検索</v-card-title>
           <v-card-text>
             <div class="d-flex flex-wrap align-center ga-2">
               <v-text-field v-model="from" type="date" label="開始日" density="compact" variant="outlined" hide-details style="max-width: 190px; min-width: 150px" data-test="range-from" />
               <v-text-field v-model="to" type="date" label="終了日" density="compact" variant="outlined" hide-details style="max-width: 190px; min-width: 150px" data-test="range-to" />
               <v-btn color="primary" :prepend-icon="icons.search" :disabled="!!rangeProblem" :loading="rangeLoading" data-test="range-search" @click="searchRange">検索</v-btn>
-              <span class="text-caption" :class="rangeProblem ? 'text-error' : 'text-medium-emphasis'">{{ rangeProblem ?? `最大 ${maxDays} 日・${store.displayTz} の暦日` }}</span>
-            </div>
-            <div class="text-caption text-medium-emphasis mt-3">
-              指定した期間（両端の日を含む）に記録のある run を一覧します。結果はこのページの下部に表示します。
-              日をまたぐ run は、開始日・終了日のどちらかが期間に入っていれば含まれます。
+              <span class="text-caption" :class="rangeProblem ? 'text-error' : 'text-medium-emphasis'">{{ rangeProblem ?? `最大 ${maxDays} 日` }}</span>
             </div>
           </v-card-text>
         </v-card>
       </v-col>
-      <v-col cols="12">
-        <v-card data-test="cal-day-runs">
-          <v-card-title class="text-subtitle-1 d-flex align-center flex-wrap ga-2">
-            <template v-if="date">{{ date }} の run<span class="text-caption text-medium-emphasis">（{{ dayRuns.length }}件）</span></template>
-            <template v-else>日付を選択してください</template>
-            <v-spacer />
-            <v-btn v-if="date" size="small" variant="text" :prepend-icon="icons.trips" :to="{ path: '/trips', query: { date } }">この日の走行履歴</v-btn>
-          </v-card-title>
-          <v-card-text v-if="!date" class="text-medium-emphasis">カレンダーの日付を押すと、その日（{{ store.displayTz }}）に記録された run を一覧します。</v-card-text>
-          <template v-else>
-            <StateBlock :loading="dayLoading" :error="dayError" :empty="!dayRuns.length"
-                        :empty-text="onlyCurrent ? 'この日に該当区分の run はありません（「表示中の区分のみ」を外すと全区分を表示します）' : 'この日に記録された run はありません'">
-              <RunsTable :items="dayRuns" />
-            </StateBlock>
-          </template>
-        </v-card>
-      </v-col>
-
       <v-col v-if="rangeLoading || rangeError || rangeRuns" cols="12">
         <v-card data-test="cal-range-results">
           <v-card-title class="text-subtitle-1">期間検索の結果<span class="text-caption text-medium-emphasis ml-2">{{ searched }}</span></v-card-title>
-            <StateBlock :loading="rangeLoading" :error="rangeError" :empty="!rangeRuns?.length" empty-text="この期間に run はありません">
+            <StateBlock :loading="rangeLoading" :error="rangeError" :empty="!rangeRuns?.length" empty-text="この期間の記録はありません">
               <div class="px-4 pb-1 text-caption text-medium-emphasis d-flex align-center ga-2">
                 {{ rangeTotal }}件<span v-if="rangeTotal > (rangeRuns?.length ?? 0)">（先頭 {{ rangeRuns?.length }} 件を表示。期間を絞ってください）</span>
-                <DataClassChip v-if="onlyCurrent" :value="store.dataClass" size="x-small" />
               </div>
               <RunsTable :items="rangeRuns ?? []" />
             </StateBlock>
@@ -241,6 +230,7 @@ watch(month, (m) => {
 .cal-today .cal-num { font-weight: 700; text-decoration: underline; }
 .cal-runs { font-size: 1rem; font-weight: 600; line-height: 1.2; }
 .cal-runs small { font-size: 0.65rem; font-weight: 400; opacity: 0.8; }
+.cal-cell .cal-gap { position: absolute; top: 4px; right: 4px; }
 .cal-marks { display: flex; align-items: center; gap: 3px; margin-top: auto; font-size: 0.68rem; white-space: nowrap; }
 .cal-real_only { background: rgba(var(--v-theme-real), 0.16); border-color: rgba(var(--v-theme-real), 0.7); }
 .cal-synthetic_only { background: rgba(var(--v-theme-synthetic), 0.14); border-color: rgba(var(--v-theme-synthetic), 0.7); border-style: dashed; }
@@ -250,5 +240,5 @@ watch(month, (m) => {
 .cal-gap { display: inline-block; min-width: 13px; text-align: center; border-radius: 7px; font-weight: 700; font-size: 0.65rem; line-height: 13px;
   background: rgb(var(--v-theme-warning)); color: rgb(var(--v-theme-on-warning)); }
 .legend { display: inline-block; padding: 0 6px; border-radius: 4px; border: 1px solid; }
-@media (max-width: 480px) { .cal-cell { min-height: 54px; padding: 2px 3px; } .cal-runs small { display: none; } }
+@media (max-width: 480px) { .cal-cell { min-height: 54px; padding: 2px 3px; } .cal-unit { display: none; } .cal-marks { font-size: 0.6rem; gap: 2px; } }
 </style>

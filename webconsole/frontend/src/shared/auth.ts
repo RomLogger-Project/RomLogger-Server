@@ -119,5 +119,5 @@ export function safeRedirect(raw: unknown): string {
 // --- labels ------------------------------------------------------------------------
 
 export const ROLE_LABEL: Record<string, string> = { owner: 'オーナー', viewer: '閲覧者' }
-export const METHOD_LABEL: Record<string, string> = { local: 'ローカル', oidc: 'SSO' }
-export const MODE_LABEL: Record<string, string> = { local: 'ローカルのみ', hybrid: 'ローカル＋SSO', sso_only: 'SSO のみ' }
+export const METHOD_LABEL: Record<string, string> = { local: 'パスワード', oidc: 'SSO' }
+export const MODE_LABEL: Record<string, string> = { local: 'パスワードのみ', hybrid: 'パスワードと SSO', sso_only: 'SSO のみ' }

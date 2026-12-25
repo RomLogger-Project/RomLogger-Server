@@ -33,7 +33,7 @@ const tokens = computed(() => targets.value.map((t) => t.token))
 const presetNote = ref<string | null>(null)
 function applyUser(p: UserPreset) {
   const miss = [p.x, p.y, ...p.parameter_ids].filter((id): id is string => !!id && !available.value.has(id))
-  presetNote.value = miss.length ? `未取得：${[...new Set(miss)].join('、')}` : null
+  presetNote.value = miss.length ? `ない項目：${[...new Set(miss)].join('、')}` : null
   patch({ x: p.x && available.value.has(p.x) ? p.x : undefined, y: p.y && available.value.has(p.y) ? p.y : undefined,
           h: p.parameter_ids.find((id) => available.value.has(id)), tol: p.tolerance_ms !== undefined ? String(p.tolerance_ms) : undefined })
 }
@@ -76,7 +76,7 @@ const targetLabel = (key: string, list: { key: string; label: string }[]) => {
   const i = list.findIndex((t) => t.key === key)
   return { i, label: `${i + 1}. ${list[i]?.label ?? key}`, color: TARGET_COLORS[i % TARGET_COLORS.length] }
 }
-const needTargets = '比較する run または日を追加してください'
+const needTargets = '比較する記録または日を追加してください'
 </script>
 
 <template>
@@ -86,7 +86,7 @@ const needTargets = '比較する run または日を追加してください'
         <TargetPicker :model-value="targets" @update:model-value="setTargets" />
         <div class="d-flex flex-wrap align-center ga-2">
           <UserPresetMenu :current="{ parameter_ids: h ? [h] : [], x, y, tolerance_ms: tol }" @apply="applyUser" />
-          <span v-if="presetNote" class="text-caption text-medium-emphasis" data-test="dist-preset-missing">{{ presetNote }}（補完しません）</span>
+          <span v-if="presetNote" class="text-caption text-medium-emphasis" data-test="dist-preset-missing">{{ presetNote }}</span>
         </div>
       </v-card-text>
     </v-card>
@@ -100,7 +100,7 @@ const needTargets = '比較する run または日を追加してください'
           <v-btn-toggle :model-value="hmode" mandatory density="compact" variant="outlined" data-test="hist-mode"
                         @update:model-value="(v: string) => patch({ hmode: v === 'ratio' ? 'ratio' : undefined })">
             <v-btn value="count" size="small">件数</v-btn>
-            <v-btn value="ratio" size="small">割合（対象ごと）</v-btn>
+            <v-btn value="ratio" size="small">割合</v-btn>
           </v-btn-toggle>
         </div>
         <v-row density="compact">
@@ -116,12 +116,11 @@ const needTargets = '比較する run または日を追加してください'
                       data-test="hist-bins" @update:model-value="(v: number) => patch({ bins: String(v) })" />
           </v-col>
         </v-row>
-        <div class="text-caption text-medium-emphasis my-2">区間は全対象で共通（同じ単位どうし）。原本の値だけを数え、欠測は含めません。「割合」は対象ごとの合計を 100% とした比較です。</div>
         <StateBlock :loading="histLoading" :error="histError" :empty="!hist" :empty-text="!tokens.length ? needTargets : '項目を選択してください'">
           <template v-if="hist">
             <v-alert v-if="hist.missing_reason" type="info" variant="tonal" density="compact">{{ MISSING_LABEL[hist.missing_reason] }}</v-alert>
             <v-alert v-if="hist.notes.length" type="warning" variant="tonal" density="compact" class="mb-2" data-test="hist-unit-conflict">
-              対象によって単位が異なるため、単位ごとに別のヒストグラムで示します（換算しません）。
+              対象によって単位が異なるため、単位ごとに分けて表示しています。
             </v-alert>
             <div v-for="c in histCharts" :key="c.key" class="mb-3" data-test="hist-chart">
               <div style="height: 300px"><VChart :option="c.option" :update-options="{ notMerge: true }" autoresize style="height: 100%; width: 100%" /></div>
@@ -134,7 +133,7 @@ const needTargets = '比較する run または日を追加してください'
               </div>
             </div>
             <div v-for="g in hist.groups.filter((g) => !g.edges.length)" :key="'e' + g.unit" class="text-body-2 text-medium-emphasis">
-              {{ g.unit ?? '単位なし' }}：この対象には値がありません
+              {{ g.unit ?? '単位なし' }}：データがありません
             </div>
           </template>
         </StateBlock>
@@ -144,7 +143,7 @@ const needTargets = '比較する run または日を追加してください'
     <v-card>
       <v-card-text>
         <div class="d-flex flex-wrap align-center ga-2 mb-2">
-          <span class="text-subtitle-2">散布図（2 項目の組）</span>
+          <span class="text-subtitle-2">散布図</span>
           <DataClassChip :value="store.dataClass" />
         </div>
         <v-row density="compact">
@@ -161,21 +160,20 @@ const needTargets = '比較する run または日を追加してください'
                           data-test="pair-tol" @change="applyTol" @keyup.enter="applyTol" />
           </v-col>
         </v-row>
-        <v-alert type="info" variant="tonal" density="compact" class="my-2 text-body-2" data-test="pair-rule">
-          時刻合わせ：x の各サンプルに、同じ run の y のうち取得時刻（captured_at）が最も近いサンプルを、差が許容差 {{ tol }} ms 以内のときだけ組にします。
-          補間・直前値の保持はしません。許容差を超えるものは「未ペア」として数え、点にしません。同じ記録の ECU 項目どうしは時刻差 0 です。
-        </v-alert>
+        <div class="text-caption text-medium-emphasis my-2" data-test="pair-rule">
+          取得時刻が最も近い x と y を組にして点にします。時刻の差が {{ tol }} ms を超えるものは点にしません。
+        </div>
         <div v-if="x && y && x === y" class="text-body-2 text-error">x と y には別の項目を選んでください</div>
         <StateBlock :loading="pairsLoading" :error="pairsError" :empty="!pairs" :empty-text="!tokens.length ? needTargets : 'x と y を選択してください'">
           <template v-if="pairs">
             <div v-if="scatterOption" style="height: 420px" data-test="pair-chart">
               <VChart :option="scatterOption" :update-options="{ notMerge: true }" autoresize style="height: 100%; width: 100%" />
             </div>
-            <v-alert v-else type="info" variant="tonal" density="compact" class="my-2" data-test="pair-empty">許容差内で組になった値がありません（値は作りません）</v-alert>
+            <v-alert v-else type="info" variant="tonal" density="compact" class="my-2" data-test="pair-empty">時刻の差が許容差に収まる組がありません</v-alert>
             <v-table density="compact" class="mt-2 pair-table" data-test="pair-stats">
               <thead>
-                <tr><th>対象</th><th class="text-right">x 件数</th><th class="text-right">y 件数</th><th class="text-right">ペア</th><th class="text-right">未ペア (x)</th>
-                  <th class="text-right">y の重複利用</th><th class="text-right">時刻差 中央値/最大</th><th>表示</th></tr>
+                <tr><th>対象</th><th class="text-right">x 件数</th><th class="text-right">y 件数</th><th class="text-right">点の数</th><th class="text-right">組にならなかった x</th>
+                  <th class="text-right">繰り返し使った y</th><th class="text-right">時刻差 中央値/最大</th><th>表示</th></tr>
               </thead>
               <tbody>
                 <tr v-for="c in pairs.by_target" :key="c.target">
@@ -194,7 +192,6 @@ const needTargets = '比較する run または日を追加してください'
                 </tr>
               </tbody>
             </v-table>
-            <div class="text-caption text-medium-emphasis mt-1">y の重複利用：y が x より低頻度のとき、同じ y のサンプルが複数の x と組になった数。相関は関係の目安で、原因や故障の判定ではありません。</div>
           </template>
         </StateBlock>
       </v-card-text>

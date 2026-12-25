@@ -106,7 +106,7 @@ test('車両登録 → コード発行（1回だけ表示）→ 模擬端末の�
   await page.locator('[data-test="revoke-understood"] input').check()
   await shot(page, info.project.name, '3-revoke-confirm')
   await page.locator('[data-test="revoke-submit"]').click()
-  await expect(page.locator('[data-test="admin-notice"]')).toContainText('失効しました')
+  await expect(page.locator('[data-test="admin-notice"]')).toContainText('端末を無効にしました')
   await expect(row).toHaveAttribute('data-state', 'revoked')
   await expect(page.locator(`[data-test="device-revoke-${device!.device_id}"]`)).toHaveCount(0)
   expect(mock.calls.find((c) => c.path.endsWith('/revoke') && c.path.startsWith('devices/'))?.body).toEqual({ confirm_device_id: device!.device_id })
@@ -128,7 +128,7 @@ test('端末一覧：状態フィルターと二重失効の扱い', async ({ pa
   await page.locator(`[data-test="device-revoke-${active.device_id}"]`).click()
   await page.locator('[data-test="revoke-understood"] input').check()
   await page.locator('[data-test="revoke-submit"]').click()
-  await expect(page.locator('[data-test="admin-notice"]')).toContainText('すでに失効済み')
+  await expect(page.locator('[data-test="admin-notice"]')).toContainText('すでに無効')
   await expect(page.locator('[data-test="state-empty"]')).toBeVisible()
 })
 
@@ -202,7 +202,7 @@ test('ペアリング無効・管理 API エラーの表示', async ({ page }) =
   await expect(page.locator(`[data-test="vehicle-issue-${mock.vehicles[0].vehicle_id}"]`)).toBeDisabled()
   mock.failNext = { match: /^GET vehicles$/, status: 503, code: 'admin_unavailable', message: 'x' }
   await page.locator('[data-test="vehicles-refresh"]').click()
-  await expect(page.locator('[data-test="state-error"]')).toContainText('閲覧機能は引き続き使えます')
+  await expect(page.locator('[data-test="state-error"]')).toContainText('管理用のサーバーに接続できません')
 })
 
 for (const admin of ['disabled', 'unavailable'] as const) {

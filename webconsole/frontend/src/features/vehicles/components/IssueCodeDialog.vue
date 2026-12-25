@@ -65,13 +65,13 @@ const expiresText = computed(() => issued.value ? fmtDateTime(issued.value.expir
 
 <template>
   <v-dialog v-model="open" max-width="520" persistent>
-    <v-card title="ペアリングコード発行" data-test="issue-dialog">
+    <v-card title="ペアリングコードを発行" data-test="issue-dialog">
       <v-card-text>
         <div class="text-body-2 mb-3">車両：<strong>{{ vehicleName }}</strong></div>
 
         <template v-if="issued">
           <v-alert type="warning" variant="tonal" density="compact" class="mb-3">
-            このコードは今だけ表示されます。閉じると二度と表示できません（保存されません）。Android アプリの登録画面で入力してください。
+            Android アプリの登録画面で入力してください。閉じると、このコードは再表示できません。
           </v-alert>
           <div class="text-center my-4">
             <div class="mono text-display-small font-weight-bold" style="letter-spacing: 0.15em; user-select: all" data-test="pairing-code" aria-label="ペアリングコード">
@@ -88,16 +88,16 @@ const expiresText = computed(() => issued.value ? fmtDateTime(issued.value.expir
 
         <template v-else-if="expired">
           <v-alert type="info" variant="tonal" data-test="pairing-expired">
-            有効期限が切れたため、コードを消去しました。必要なら新しいコードを発行してください。
+            有効期限が切れました。新しいコードを発行してください。
           </v-alert>
         </template>
 
         <template v-else>
           <p class="text-body-2 mb-3">
-            一時的なコードを発行します。端末がこのコードを入力すると、この車両の端末として登録されます。
+            端末でこのコードを入力すると、この車両の端末として登録されます。
           </p>
           <v-alert v-if="hasPending" type="info" variant="tonal" density="compact" class="mb-3" data-test="pending-replaced">
-            この車両には有効な未使用コードがあります。新しく発行すると古いコードは自動で取り消されます。
+            まだ使われていないコードがあります。新しく発行すると、前のコードは使えなくなります。
           </v-alert>
           <v-select v-model="ttl" :items="TTL_CHOICES" label="有効期限" density="comfortable" data-test="ttl-select" />
         </template>
@@ -106,7 +106,7 @@ const expiresText = computed(() => issued.value ? fmtDateTime(issued.value.expir
       </v-card-text>
       <v-card-actions>
         <v-spacer />
-        <v-btn variant="text" :disabled="busy" data-test="issue-close" @click="open = false">{{ issued ? '閉じる（コードを消去）' : '閉じる' }}</v-btn>
+        <v-btn variant="text" :disabled="busy" data-test="issue-close" @click="open = false">{{ issued ? '閉じる' : '閉じる' }}</v-btn>
         <v-btn v-if="!issued" color="primary" variant="flat" :loading="busy" data-test="issue-submit" @click="issue">
           {{ expired ? '再発行する' : '発行する' }}
         </v-btn>

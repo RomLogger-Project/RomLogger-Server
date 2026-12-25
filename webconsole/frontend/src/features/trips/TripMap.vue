@@ -20,7 +20,7 @@ const tracks = L.layerGroup()
 function pointInfo(p: [number, number, number, number | null]): HTMLElement {
   const d = document.createElement('div')
   const t = document.createElement('div'); t.textContent = fmtDateTime(p[2], props.tz)
-  const s = document.createElement('div'); s.textContent = p[3] === null ? '速度: 未取得' : `速度: ${fmtNum(kmh(p[3]), 1)} km/h`
+  const s = document.createElement('div'); s.textContent = p[3] === null ? '速度：なし' : `速度：${fmtNum(kmh(p[3]), 1)} km/h`
   d.append(t, s)
   return d
 }
@@ -97,7 +97,7 @@ watch(() => props.cursor, applyCursor)
   <div class="trip-map-wrap">
     <div ref="el" class="trip-map" :class="{ 'trip-map--plain': !tiles }" data-test="trip-map" />
     <div v-if="!tiles" class="trip-map-notice text-caption" data-test="trip-map-notice">
-      背景地図は無効（外部タイル未取得）— 情報・設定で有効化できます
+      背景地図は、上の「背景地図」で表示できます。
     </div>
   </div>
 </template>

@@ -3,6 +3,7 @@
 //   ?targets=...
 import { computed, ref, watch } from 'vue'
 import { store } from '@/shared/store'
+import { eventLabel } from '@/shared/labels'
 import { fmtDateTime, fmtNum } from '@/shared/time'
 import StateBlock from '@/shared/components/StateBlock.vue'
 import DataClassChip from '@/shared/components/DataClassChip.vue'
@@ -34,14 +35,17 @@ const items = computed(() => (resp.value?.by_target ?? []).map((b, i) => ({ ...b
   <div class="d-flex flex-column ga-3">
     <v-card><v-card-text><TargetPicker :model-value="targets" @update:model-value="setTargets" /></v-card-text></v-card>
 
-    <StateBlock :loading="loading" :error="error" :empty="!resp" empty-text="品質を確認する run または日を追加してください">
+    <StateBlock :loading="loading" :error="error" :empty="!resp" empty-text="確認する記録または日を追加してください">
       <template v-if="resp">
         <v-card variant="tonal">
           <v-card-text class="text-body-2" data-test="quality-rules">
-            <div class="d-flex align-center ga-2 mb-1"><DataClassChip :value="resp.data" /><span class="text-caption">の観測だけを対象にしています。</span></div>
-            周期は同じ run・同じセグメント内で連続する観測の間隔です。間隔が中央値の {{ resp.rules.gap_factor }} 倍（最低 {{ resp.rules.gap_min_s }} 秒）を超えたものを「途切れ」と数えます。
-            連続率＝途切れ以外の時間 ÷ その系列自身の記録時間、カバレッジ＝途切れ以外の時間 ÷ 対象の時間幅。
-            受信遅延＝received_at − captured_at（端末時計のずれを含み、負の値は件数で示します）。これらは記録の状態であり、車両の故障・安全性を判定するものではありません。
+            <DataClassChip :value="resp.data" />
+            <ul class="pl-4">
+              <li>途切れ：データの間隔が、中央値の {{ resp.rules.gap_factor }} 倍（{{ resp.rules.gap_min_s }} 秒未満は除く）を超えた回数</li>
+              <li>連続率：その系列の記録時間のうち、途切れていない時間の割合</li>
+              <li>カバー率：対象の時間全体のうち、データがある時間の割合</li>
+              <li>受信遅延：取得から受信までの時間</li>
+            </ul>
           </v-card-text>
         </v-card>
 
@@ -58,8 +62,8 @@ const items = computed(() => (resp.value?.by_target ?? []).map((b, i) => ({ ...b
             <template v-else>
               <v-table density="compact" class="q-table" data-test="quality-streams">
                 <thead>
-                  <tr><th>系列</th><th class="text-right">観測</th><th class="text-right">周期（中央値）</th><th class="text-right">p95 / 最大</th>
-                    <th class="text-right">途切れ</th><th class="text-right">連続率</th><th class="text-right">カバレッジ</th><th class="text-right">受信遅延 中央値 / p95 / 最大</th><th>メモ</th></tr>
+                  <tr><th>系列</th><th class="text-right">データ数</th><th class="text-right">周期（中央値）</th><th class="text-right">95%点 / 最大</th>
+                    <th class="text-right">途切れ</th><th class="text-right">連続率</th><th class="text-right">カバー率</th><th class="text-right">受信遅延 中央値 / 95%点 / 最大</th><th>メモ</th></tr>
                 </thead>
                 <tbody>
                   <tr v-for="s in t.streams" :key="s.sensor_kind" :data-test="'quality-stream-' + s.sensor_kind">
@@ -81,10 +85,10 @@ const items = computed(() => (resp.value?.by_target ?? []).map((b, i) => ({ ...b
               </v-table>
 
               <div class="d-flex flex-wrap align-center ga-2 mt-3">
-                <span class="text-subtitle-2">gap／event の記録</span>
+                <span class="text-subtitle-2">欠測・イベント</span>
                 <span v-if="!t.markers.length" class="text-body-2 text-medium-emphasis">なし</span>
                 <v-chip v-for="m in t.markers" :key="m.kind + m.event_type" size="small" label :color="m.kind === 'gap' ? 'error' : undefined" variant="tonal" data-test="quality-marker">
-                  {{ m.kind }}：{{ m.event_type ?? '—' }} × {{ m.count }}<span v-if="m.unknown_class">（区分不明 {{ m.unknown_class }}）</span>
+                  {{ m.kind === 'gap' ? '欠測' : 'イベント' }}：{{ eventLabel(m.event_type) }} × {{ m.count }}<span v-if="store.testData && m.unknown_class">（区分不明 {{ m.unknown_class }}）</span>
                 </v-chip>
                 <span v-if="t.markers_truncated" class="text-caption text-warning">件数が多いため一部のみ集計</span>
               </div>
@@ -95,7 +99,7 @@ const items = computed(() => (resp.value?.by_target ?? []).map((b, i) => ({ ...b
                 <v-switch v-model="showAll" density="compact" hide-details label="欠測のない項目も表示" color="primary" />
               </div>
               <v-table density="compact" class="q-table" data-test="quality-params">
-                <thead><tr><th>項目</th><th>ID</th><th>単位</th><th>系列</th><th class="text-right">宣言された観測</th><th class="text-right">値あり</th><th class="text-right">欠測</th><th class="text-right">欠測率</th></tr></thead>
+                <thead><tr><th>項目</th><th>ID</th><th>単位</th><th>系列</th><th class="text-right">計測回数</th><th class="text-right">値あり</th><th class="text-right">欠測</th><th class="text-right">欠測率</th></tr></thead>
                 <tbody>
                   <tr v-for="p in t.parameters.filter((p) => showAll || p.missing)" :key="p.parameter_id + '|' + p.unit">
                     <td>{{ p.name ?? '—' }}</td><td class="mono">{{ p.parameter_id }}</td><td>{{ p.unit ?? '—' }}</td><td>{{ SENSOR_LABEL[p.sensor_kind] ?? p.sensor_kind }}</td>

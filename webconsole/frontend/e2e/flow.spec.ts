@@ -24,11 +24,11 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   await expect(page.getByText('オンライン')).toHaveCount(0)
   await shot('1-dashboard')
 
-  // 2. Calendar: day classes, midnight run on both days, synthetic-only day
+  // 2. Calendar: midnight run on both days; a day with test data only looks empty
   await page.goto('/calendar?month=2026-12')
   await expect(page.locator('[data-test="cal-day-2026-12-10"]')).toHaveAttribute('data-class', 'real_only')
-  await expect(page.locator('[data-test="cal-day-2026-12-12"]')).toHaveAttribute('data-class', 'mixed')
-  await expect(page.locator('[data-test="cal-day-2026-12-15"]')).toHaveAttribute('data-class', 'synthetic_only')
+  await expect(page.locator('[data-test="cal-day-2026-12-12"]')).toHaveAttribute('data-class', 'real_only')
+  await expect(page.locator('[data-test="cal-day-2026-12-15"]')).toHaveAttribute('data-class', 'none')
   await expect(page.locator('[data-test="cal-day-2026-12-13"]')).toHaveAttribute('data-class', 'none')
   await page.locator('[data-test="cal-day-2026-12-11"]').click()
   await expect(page.locator('[data-test="cal-day-runs"] [data-test="badge-midnight"]').first()).toBeVisible()
@@ -48,7 +48,7 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   await page.locator('[data-test="preset-knock_fuel"]').click()
   await expect(page.locator('[data-test="analysis-stats"]')).toContainText('720') // P58 missing count
   await page.locator('[data-test="preset-motion"]').click()
-  await expect(page.locator('[data-test="preset-note"]')).toContainText('横G')
+  await expect(page.locator('[data-test="preset-note"]')).toContainText('重力')
   await shot('3-analysis')
   const runId = new URL(page.url()).searchParams.get('run')!
 
@@ -102,15 +102,53 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   expect(cspErrors).toEqual([])
 })
 
-test('合成のみの日は実測表示で混ざらない', async ({ page }) => {
+test('試験データは通常の画面に出ず、開発用の切替で表示できる', async ({ page }) => {
+  // Normal use: no switch, no label, and a day with test data only has no runs.
+  for (const p of ['/', '/calendar?month=2026-12&date=2026-12-15', '/analysis', '/trips?date=2026-12-12', '/export', '/info']) {
+    await page.goto(p)
+    await expect(page.locator('.v-main .v-card').first()).toBeVisible()
+    await expect(page.locator('[data-test="data-class"], [data-test="export-data-class"], [data-test="info-test-data"]')).toHaveCount(0)
+    const text = (await page.locator('body').innerText()).replaceAll('合成車両', '') // the fictional vehicle name of the test DB
+    expect(text, p).not.toMatch(/合成|試験データ|実測/)
+  }
   await page.goto('/calendar?month=2026-12&date=2026-12-15')
-  await expect(page.locator('[data-test="cal-day-runs"]')).toContainText('合成のみ')
-  await page.locator('[data-test="cal-only-current"] input').check()
-  await expect(page.locator('[data-test="cal-day-2026-12-15"]')).not.toHaveAttribute('data-class', 'synthetic_only')
+  await expect(page.locator('[data-test="cal-day-runs"]')).toContainText('この日の記録はありません')
+  // Development: turn it on, the test-only day and the switch appear; turning it off restores real data.
+  await page.goto('/info?dev=1')
+  await page.locator('[data-test="info-test-data"] input').check()
+  await expect(page.locator('[data-test="data-class"]')).toBeVisible()
+  await page.locator('[data-test="data-class"] button[value="synthetic"]').click()
+  await page.goto('/calendar?month=2026-12&date=2026-12-15')
+  await expect(page.locator('[data-test="cal-day-2026-12-15"]')).toHaveAttribute('data-class', 'synthetic_only')
+  await expect(page.locator('[data-test="cal-day-runs"]')).toContainText('試験のみ')
+  await page.goto('/info')
+  await page.locator('[data-test="info-test-data"] input').click() // the switch itself disappears
+  await expect(page.locator('[data-test="data-class"]')).toHaveCount(0)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('romlogger-web:ui:v1')!).dataClass)).toBe('real')
 })
 
 test('情報ページは契約状態と地図タイル既定OFFを示す', async ({ page }) => {
   await page.goto('/info')
   await expect(page.getByText('0009_admin_audit').first()).toBeVisible()
-  await expect(page.getByText(/OpenStreetMap|外部タイル/).first()).toBeVisible()
+  await expect(page.getByText('OpenStreetMap').first()).toBeVisible()
+})
+
+test('メニューから開いた画面は最新の記録から始められる', async ({ page }) => {
+  // The page title is readable next to the vehicle selection (phones included).
+  await page.goto('/calendar')
+  const title = page.locator('.v-app-bar-title')
+  await expect(title).toContainText('ログカレンダー')
+  expect(await title.evaluate((e) => { const t = e.querySelector('.v-toolbar-title__placeholder') ?? e; return t.scrollWidth <= t.clientWidth })).toBe(true)
+  await expect(page.locator('[data-test="vehicle-select"]')).toBeInViewport({ ratio: 1 })
+  // Calendar: the day of the latest run is already open.
+  await expect(page).toHaveURL(/month=2026-12&date=2026-12-16/)
+  await expect(page.locator('[data-test="cal-day-runs"] [data-test="run-card"]')).toHaveCount(1)
+  // Analysis: one click shows the latest run.
+  await page.goto('/analysis')
+  await page.locator('[data-test="show-latest"]').click()
+  await expect(page).toHaveURL(/run=.+preset=engine|preset=engine.+run=/)
+  await expect(page.locator('[data-test="analysis-chart"] canvas').first()).toBeVisible({ timeout: 20_000 })
+  // Small print is really smaller than the body text (Vuetify 4 has no text-caption of its own).
+  const px = await page.locator('.text-caption').first().evaluate((e) => getComputedStyle(e).fontSize)
+  expect(px).toBe('12px')
 })

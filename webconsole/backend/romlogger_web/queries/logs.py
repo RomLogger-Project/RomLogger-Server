@@ -147,7 +147,7 @@ def _run_item(a: dict, device_id, tz) -> dict:
         "real_observations": a["real_obs"], "synthetic_observations": a["synth_obs"],
         "ecu_observations": a["ecu_obs"], "gnss_observations": a["gnss_obs"],
         "imu_observations": a["imu_obs"], "gap_records": a["gaps"], "event_records": a["events"],
-        "source_kinds": sorted(a["sources"] or []), "data_class": cls, "overlaps_with": [],
+        "source_kinds": sorted(a["sources"] or []), "data_class": cls, "overlaps_with": [], "real_overlaps_with": [],
     }
 
 
@@ -174,8 +174,10 @@ def runs(conn, vid: UUID, lo: datetime | None, hi: datetime | None, data: str, t
     for i, a in enumerate(items):
         for b in items[i + 1:]:
             if a["first_captured_at"] <= b["last_captured_at"] and b["first_captured_at"] <= a["last_captured_at"]:
-                a["overlaps_with"].append(b["run_id"])
-                b["overlaps_with"].append(a["run_id"])
+                for x, y in ((a, b), (b, a)):
+                    x["overlaps_with"].append(y["run_id"])
+                    if y["data_class"] != "synthetic_only":
+                        x["real_overlaps_with"].append(y["run_id"])
     if data == REAL:
         items = [x for x in items if x["data_class"] != "synthetic_only"]
     elif data == SYNTH:
@@ -197,8 +199,9 @@ def run_detail(conn, vid: UUID, run_id: UUID, tz: str) -> dict | None:
     item = _run_item(agg, dev["device_id"], tz)
     # Same overlap rule as the run list: other runs with records inside this run's span.
     others = runs(conn, vid, agg["first"], agg["last"] + timedelta(microseconds=1), "all", tz, 200, 0)
-    item["overlaps_with"] = next((x["overlaps_with"] for x in others["items"]
-                                  if x["run_id"] == str(run_id)), [])
+    same = next((x for x in others["items"] if x["run_id"] == str(run_id)), None)
+    if same:
+        item["overlaps_with"], item["real_overlaps_with"] = same["overlaps_with"], same["real_overlaps_with"]
     profs = profiles(conn, vid)
     segs = conn.execute(
         """SELECT s.segment_id, s.profile_revision_id, min(r.captured_at) AS first,

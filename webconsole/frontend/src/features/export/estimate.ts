@@ -65,18 +65,18 @@ export function exportAdvice(e: ExportEstimate, ctx: { target: ExportTarget; sel
   if (e.rows === 0 && ctx.format === 'romraider') {
     return { level: 'empty', summary: 'この対象には ECU の記録がありません。データ区分・対象を確認してください。', hints: [] }
   }
-  if (e.rows === 0) return { level: 'empty', summary: '条件に合う行がありません。データ区分・対象・項目を確認してください。', hints: [] }
+  if (e.rows === 0) return { level: 'empty', summary: '条件に合うデータがありません。', hints: [] }
   const rows = e.rows.toLocaleString('ja-JP')
   if (ctx.target === 'all' || ctx.format === 'romraider') {
     return { level: e.rows > LARGE_ROWS ? 'large' : 'ok', hints: [],
       summary: `最大 ${rows} 行・ZIP 約 ${fmtBytes(e.estimated_gzip_bytes)}（展開すると約 ${fmtBytes(e.estimated_bytes)}）。`
         + (e.rows > LARGE_ROWS ? '完了まで数分かかることがあります。' : '') }
   }
-  const size = `約 ${fmtBytes(e.estimated_bytes)}（転送は圧縮され約 ${fmtBytes(e.estimated_gzip_bytes)}）`
+  const size = `約 ${fmtBytes(e.estimated_bytes)}（通信量は約 ${fmtBytes(e.estimated_gzip_bytes)}）`
   const hints: string[] = []
-  if (ctx.selectedParams === 0) hints.push('必要な項目だけを選ぶと行数が大きく減ります（IMU は 1 項目でも行数が多い）。')
+  if (ctx.selectedParams === 0) hints.push('項目を絞ると行数が減ります。IMU は 1 項目でも行数が多くなります。')
   if (e.over_limit) {
-    hints.push('すべての記録が必要な場合は、対象で「すべて」を選ぶと ZIP で出力できます。')
+    hints.push('対象で「すべて」を選ぶと、行数の上限なしで出力できます。')
     return { level: 'over', summary: `出力行数（最大 ${rows} 行）が上限 ${(e.max_rows ?? 0).toLocaleString('ja-JP')} 行を超えるため出力できません。`, hints }
   }
   if (e.rows > SHEET_ROWS) hints.push('Excel は 1 ファイル約 104 万行までしか開けません。対象で「すべて」を選ぶと、100 万行ごとに分けて出力します。')

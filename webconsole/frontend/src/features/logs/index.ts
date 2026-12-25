@@ -5,6 +5,6 @@ export default {
   nav: { to: '/calendar', title: 'ログカレンダー', icon: 'calendar', order: 20 },
   routes: [
     { path: '/calendar', component: () => import('./CalendarPage.vue'), meta: { title: 'ログカレンダー' } },
-    { path: '/runs/:runId', component: () => import('./RunDetailPage.vue'), meta: { title: 'run 詳細' } },
+    { path: '/runs/:runId', component: () => import('./RunDetailPage.vue'), meta: { title: '記録の詳細' } },
   ],
 } satisfies FeatureDef

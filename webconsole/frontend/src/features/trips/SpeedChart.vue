@@ -28,7 +28,7 @@ const option = computed<EChartsOption>(() => {
         const p = (Array.isArray(params) ? params[0] : params) as { axisValue?: number | string } | undefined
         const hit = nearestByTime(props.trips, Number(p?.axisValue))
         if (!hit) return '位置情報なし'
-        return `${fmtTime(hit.point[2], props.tz)}　${hit.point[3] === null ? '速度未取得' : fmtNum(kmh(hit.point[3]), 1) + ' km/h'}`
+        return `${fmtTime(hit.point[2], props.tz)}　${hit.point[3] === null ? '速度なし' : fmtNum(kmh(hit.point[3]), 1) + ' km/h'}`
       },
     },
     xAxis: {

@@ -4,7 +4,7 @@ import type { FeatureDef } from '@/app/feature'
 // enforces the role on /api/auth/settings*. MCP settings/grants are NOT managed here.
 export default {
   id: 'access',
-  nav: { to: '/settings/access', title: 'アクセス設定', icon: 'access', order: 95 },
+  nav: { to: '/settings/access', title: 'アクセス設定', icon: 'access', order: 95, group: 'settings' },
   requiresOwner: true,
   routes: [{ path: '/settings/access', component: () => import('./AccessSettingsPage.vue'), meta: { title: 'アクセス設定' } }],
 } satisfies FeatureDef

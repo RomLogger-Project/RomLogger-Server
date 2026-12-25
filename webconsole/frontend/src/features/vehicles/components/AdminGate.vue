@@ -6,15 +6,15 @@ import { store } from '@/shared/store'
 
 const state = computed(() => store.status?.admin ?? null)
 const MESSAGE: Record<string, string> = {
-  disabled: '管理機能はこの Web Console で有効になっていません（管理 API 未設定）。閲覧機能はそのまま使えます。',
-  unavailable: '管理 API に接続できないため、車両・端末の管理操作を停止しています。閲覧機能はそのまま使えます。',
+  disabled: '車両・端末の管理は、このサーバーでは無効です。',
+  unavailable: '管理用のサーバーに接続できないため、車両・端末の管理は使えません。',
 }
 </script>
 
 <template>
   <slot v-if="state === 'ok'" />
   <v-alert v-else-if="store.statusError" type="error" variant="tonal" data-test="admin-gate">
-    サーバー状態を取得できないため、管理操作を表示しません。
+    サーバーの状態を取得できません。
   </v-alert>
   <v-alert v-else type="warning" variant="tonal" data-test="admin-gate" :data-admin="state ?? 'unknown'">
     {{ MESSAGE[state ?? ''] ?? '管理機能の状態を確認できません。' }}

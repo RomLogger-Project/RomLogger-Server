@@ -76,7 +76,7 @@ web コンテナ（1個, 127.0.0.1 のみ bind）
 
 | 場所 | 内容 |
 | --- | --- |
-| `app/` | シェル（`App.vue`：ナビ・車両選択・実測/合成切替・テーマ）、`router.ts`、`guard.ts`（未ログインは `/login`、役割で画面を制限。表示の制御だけで、認可はサーバー）、`UserMenu.vue`・`PasswordDialog.vue`（ログイン中の利用者・役割、パスワード変更、ログアウト）、`features.ts`（機能の登録一覧）、`feature.ts`（`FeatureDef` 型）、`nav.ts`、`vuetify.ts` |
+| `app/` | シェル（`App.vue`：ナビ・車両選択・実測/試験切替（`store.testData` がオンのときだけ）・テーマ）、`router.ts`、`guard.ts`（未ログインは `/login`、役割で画面を制限。表示の制御だけで、認可はサーバー）、`UserMenu.vue`・`PasswordDialog.vue`（ログイン中の利用者・役割、パスワード変更、ログアウト）、`features.ts`（機能の登録一覧）、`feature.ts`（`FeatureDef` 型）、`nav.ts`、`vuetify.ts` |
 | `shared/` | 機能をまたぐものだけ：ログイン状態（`auth.ts`、メモリだけに保持し localStorage へ書かない）と認証 API クライアント（`authApi.ts`）、読み取り API クライアントと型（`api.ts`、401 で再ログインへ）、管理 API クライアント（`adminClient.ts`）、UI 状態（`store.ts`）、時刻（`time.ts`・`datetime.ts`）、アイコン、ECharts 登録（`charts/`）、共通部品（`components/`：区分チップ、状態表示、run 表、パラメーター表） |
 | `features/dashboard` | 概況 |
 | `features/logs` | ログカレンダー、run 詳細 |

@@ -25,7 +25,7 @@ const ERR: Record<string, string> = {
   too_many_attempts: '失敗が続いたため、一時的に変更できません。しばらく待ってから再度お試しください。',
   password_not_set: 'このアカウントにはパスワードがありません（SSO 専用）。',
   weak_password: '新しいパスワードが条件を満たしていません（12〜256 文字）。',
-  csrf_rejected: '安全確認に失敗しました。ページを再読み込みしてからやり直してください。',
+  csrf_rejected: 'ページを再読み込みしてから、もう一度お試しください。',
 }
 
 async function submit() {
@@ -58,7 +58,7 @@ async function submit() {
             <div v-for="p in problems" :key="p">{{ p }}</div>
           </v-alert>
           <v-alert v-if="error" type="error" variant="tonal" density="compact" class="mb-2" data-test="pw-error">{{ error }}</v-alert>
-          <div class="text-caption text-medium-emphasis">変更すると、ほかの端末・ブラウザのログインはすべて解除されます。</div>
+          <div class="text-caption text-medium-emphasis">変更すると、ほかの端末・ブラウザーのログインはすべて解除されます。</div>
           <button type="submit" hidden />
         </v-form>
       </v-card-text>

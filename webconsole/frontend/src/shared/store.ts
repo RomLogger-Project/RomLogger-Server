@@ -1,14 +1,18 @@
 // Small global state (no Pinia needed). Persisted keys hold UI choices only — never data.
 import { reactive, watch } from 'vue'
-import { api, type DataClass, type Status, type Vehicle } from '@/shared/api'
+import { api, type DataClass, type RunItem, type Status, type Vehicle } from '@/shared/api'
 
 const KEY = 'romlogger-web:ui:v1'
 
-interface Persisted { vehicleId: string | null; dataClass: DataClass; tilesConsent: boolean; theme: 'light' | 'dark' | 'system'; layout: string }
+/** testData: show test (synthetic) data. Off for normal use; every screen then shows real data only. */
+interface Persisted { vehicleId: string | null; testData: boolean; dataClass: DataClass; tilesConsent: boolean; theme: 'light' | 'dark' | 'system'; layout: string }
 
 function loadPersisted(): Persisted {
-  const d: Persisted = { vehicleId: null, dataClass: 'real', tilesConsent: false, theme: 'system', layout: 'stack' }
-  try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { return d }
+  const d: Persisted = { vehicleId: null, testData: false, dataClass: 'real', tilesConsent: false, theme: 'system', layout: 'stack' }
+  try {
+    const p: Persisted = { ...d, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }
+    return p.testData ? p : { ...p, dataClass: 'real' }
+  } catch { return d }
 }
 
 export const store = reactive({
@@ -21,8 +25,16 @@ export const store = reactive({
   loaded: false,
 })
 
-watch(() => ({ vehicleId: store.vehicleId, dataClass: store.dataClass, tilesConsent: store.tilesConsent, theme: store.theme, layout: store.layout }),
+watch(() => ({ vehicleId: store.vehicleId, testData: store.testData, dataClass: store.dataClass, tilesConsent: store.tilesConsent, theme: store.theme, layout: store.layout }),
   (v) => { try { localStorage.setItem(KEY, JSON.stringify(v)) } catch { /* private mode */ } }, { deep: true })
+
+watch(() => store.testData, (on) => { if (!on) store.dataClass = 'real' }, { flush: 'sync' })
+
+/** `data` filter for run lists: runs that hold only test data are left out in normal use. */
+export const runListData = (): DataClass | 'all' => (store.testData ? 'all' : 'real')
+
+/** Runs in the same time span, without test runs in normal use. */
+export const overlapsOf = (r: RunItem): string[] => (store.testData ? r.overlaps_with : r.real_overlaps_with)
 
 let generation = 0
 

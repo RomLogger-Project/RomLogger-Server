@@ -51,7 +51,7 @@ test('表示を要求し、保留を確認して取り消す', async ({ page }, 
   }
 
   await page.goto('/display')
-  await expect(page.getByText('まだ要求はありません')).toBeVisible()
+  await expect(page.getByText('まだ変更はありません')).toBeVisible()
   await pick('display-choice', 'Engine')
   await page.locator('[data-test="display-submit"]').click()
   await expect(page.locator('[data-test="display-notice"]')).toContainText('変更していません')
@@ -65,7 +65,7 @@ test('表示を要求し、保留を確認して取り消す', async ({ page }, 
   await page.keyboard.press('Escape')
   await pick('display-after', '過給圧の計測')
   await page.locator('[data-test="display-submit"]').click()
-  await expect(page.locator('[data-test="display-notice"]')).toContainText('端末が反映するまで表示は変わりません')
+  await expect(page.locator('[data-test="display-notice"]')).toContainText('端末が受け取ると表示が変わります')
   await expect(page.locator('[data-test="display-row"]')).toContainText('停車を確認できない')
   expect(posted[1].body).toEqual({ vehicle_id: vehicle, name: '過給圧', widgets: [{ parameterId: 'ecu.boost' }], after_plan_revision_id: PLAN, device_id: null })
   if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/display-${info.project.name}.png`, fullPage: true }) }

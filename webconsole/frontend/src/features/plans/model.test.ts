@@ -73,7 +73,7 @@ describe('lifecycle keeps approval, queue, device report and observation separat
   it('queued is not applied', () => {
     const s = lifecycle(plan({ state: 'approved', approval: approved, commands: [cmd('pending', 'not_started', 'not_applicable')] }))
     expect(by(s)).toMatchObject({ queued: 'current', device: 'todo', observed: 'na' })
-    expect(s[2].text).toContain('配送待ち')
+    expect(s[2].text).toContain('送信待ち')
     const w = lifecycle(plan({ state: 'approved', approval: approved, outcome: 'waiting_for_recording', commands: [cmd('pending', 'not_started', 'not_applicable')] }))
     expect(w[2]).toMatchObject({ state: 'current', text: expect.stringContaining('記録待ち') })
   })
@@ -82,7 +82,7 @@ describe('lifecycle keeps approval, queue, device report and observation separat
       .toMatchObject({ queued: 'done', device: 'current' })
     const s = lifecycle(plan({ state: 'approved', approval: approved, commands: [cmd('delivered', 'applied_unverified', 'awaiting_observations', true)] }))
     expect(by(s)).toMatchObject({ device: 'done', observed: 'current' })
-    expect(s[4].text).toContain('合成データ')
+    expect(s[4].text).toContain('試験データ')
   })
   it('rejected and revoked stop', () => {
     expect(by(lifecycle(plan({ state: 'rejected', history: [{ decision: 'rejected', decided_at: '', decided_by: null, reason: null, approval_expires_at: null }] }))))

@@ -27,7 +27,7 @@ const summary = (p: UserPreset) => [p.parameter_ids.join(', '), p.x && p.y ? `�
         <v-btn v-bind="ap" size="small" variant="tonal" data-test="user-presets">保存したプリセット（{{ list.length }}）</v-btn>
       </template>
       <v-list density="compact" max-width="420" data-test="user-preset-list">
-        <v-list-item v-if="!list.length" title="保存したプリセットはありません" subtitle="このブラウザーにだけ保存されます" />
+        <v-list-item v-if="!list.length" title="保存したプリセットはありません" />
         <v-list-item v-for="p in list" :key="p.id" :title="p.name" :subtitle="summary(p)" data-test="user-preset-item" @click="emit('apply', p)">
           <template #append>
             <v-btn size="x-small" variant="text" color="error" :data-test="'user-preset-delete'" @click.stop="remove(p.id)">削除</v-btn>
@@ -41,7 +41,7 @@ const summary = (p: UserPreset) => [p.parameter_ids.join(', '), p.x && p.y ? `�
         <v-card-text>
           <v-text-field v-model="name" label="名前" :counter="MAX_NAME" :error-messages="err ?? undefined" autofocus data-test="user-preset-name" @keyup.enter="doSave" />
           <div class="text-caption text-medium-emphasis">{{ summary({ ...current, id: '', name: '', created_at: '' }) }}</div>
-          <div class="text-caption text-medium-emphasis mt-1">項目の選択だけをこのブラウザー（localStorage）に保存します。データやサーバーには保存しません。同じ名前は上書きします。</div>
+          <div class="text-caption text-medium-emphasis mt-1">このブラウザーに保存します。同じ名前のプリセットは上書きします。</div>
         </v-card-text>
         <v-card-actions>
           <v-spacer />

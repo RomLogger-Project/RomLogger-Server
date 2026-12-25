@@ -1,6 +1,8 @@
 // Builds the ECharts option of the analysis chart from a SeriesResponse.
 // Pure (no DOM) so it can be unit-tested. Rules: nulls stay breaks, units are never
 // converted or merged, times are formatted in the display TZ (ECharts would use the browser TZ).
+import { eventLabel } from '@/shared/labels'
+import { store } from '@/shared/store'
 import type { EChartsOption } from 'echarts'
 import type { Marker, Series } from '@/shared/api'
 import { fmtDateTime, fmtNum, fmtTime } from '@/shared/time'
@@ -76,7 +78,7 @@ export function buildChart(inp: ChartInput): ChartBuild {
     data: inp.markers.map((m) => ({
       xAxis: m.t,
       lineStyle: { color: m.kind === 'gap' ? '#d1242f' : '#8b949e', type: 'dashed' as const, width: 1 },
-      label: { formatter: (m.event_type ?? m.kind) + (m.data === 'unknown' ? '（区分不明）' : ''), color: m.kind === 'gap' ? '#d1242f' : '#8b949e', fontSize: 10, position: 'insideEndBottom' as const },
+      label: { formatter: eventLabel(m.event_type, m.kind) + (store.testData && m.data === 'unknown' ? '（区分不明）' : ''), color: m.kind === 'gap' ? '#d1242f' : '#8b949e', fontSize: 10, position: 'insideEndBottom' as const },
     })),
   }
 
@@ -138,12 +140,12 @@ export function buildChart(inp: ChartInput): ChartBuild {
       ...(i === 0 ? { markLine } : {}),
     }))
   } else {
-    const gh = inp.compact ? 110 : 130, gap = 34, top0 = 26
+    const gh = inp.compact ? 110 : 130, gap = 42, top0 = 32
     const n = Math.max(1, plotted.length)
     height = top0 + n * gh + (n - 1) * gap + bottomPad
     const top = (i: number) => top0 + i * (gh + gap)
     option.title = plotted.map((s, i) => ({
-      text: seriesLabel(s), left: 8, top: top(i) - 20, textStyle: { color: colorOf(s), fontSize: 12, fontWeight: 'normal' as const },
+      text: seriesLabel(s), left: 8, top: top(i) - 27, textStyle: { color: colorOf(s), fontSize: 12, fontWeight: 'normal' as const },
     }))
     option.grid = plotted.map((_, i) => ({ left: 8 + axisW, right: 16, top: top(i), height: gh }))
     option.xAxis = plotted.map((_, i) => ({

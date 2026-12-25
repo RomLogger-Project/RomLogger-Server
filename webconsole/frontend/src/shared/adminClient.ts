@@ -27,7 +27,7 @@ async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, tim
     })
   } catch (e) {
     throw new AdminError(0, (e as Error).name === 'AbortError' ? 'timeout' : 'network',
-      (e as Error).name === 'AbortError' ? '管理APIが時間内に応答しません' : '管理APIに接続できません')
+      (e as Error).name === 'AbortError' ? '管理用のサーバーが応答しません' : '管理用のサーバーに接続できません')
   } finally {
     clearTimeout(timer)
   }

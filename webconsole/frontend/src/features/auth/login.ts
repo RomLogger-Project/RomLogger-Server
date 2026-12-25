@@ -34,10 +34,10 @@ export const RECOVERY_COMMAND = 'python -m romlogger_web.auth.cli set-mode local
 const LOGIN_ERRORS: Record<string, string> = {
   invalid_credentials: 'ユーザー名またはパスワードが正しくありません。',
   too_many_attempts: 'ログインの失敗が続いたため、一時的にログインできません。15 分ほど待ってから再度お試しください。',
-  local_disabled: 'このサーバーはパスワードでのログインを無効にしています（SSO のみ）。SSO でログインしてください。',
-  sso_unavailable: 'SSO の設定が無効か、IdP に接続できません。サーバー管理者に連絡してください。',
-  sso_disabled: 'このサーバーでは SSO ログインが有効になっていません。',
-  csrf_rejected: '安全確認に失敗しました。ページを再読み込みしてからやり直してください。',
+  local_disabled: 'パスワードではログインできません。SSO でログインしてください。',
+  sso_unavailable: 'SSO を利用できません。サーバー管理者に連絡してください。',
+  sso_disabled: 'SSO ではログインできません。',
+  csrf_rejected: 'ページを再読み込みしてから、もう一度お試しください。',
   network: 'サーバーに接続できません。',
 }
 
@@ -48,9 +48,9 @@ export function loginErrorMessage(code: string): string {
 /** Messages for /login?error=… (OIDC callback failures). Unknown values are not echoed. */
 const CALLBACK_ERRORS: Record<string, string> = {
   sso_failed: 'SSO でのログインに失敗しました。もう一度お試しください。続く場合はサーバー管理者に連絡してください。',
-  sso_not_registered: 'この SSO アカウントはまだ利用者に紐付けられていません。管理者（オーナー）に SSO アカウントの紐付けを依頼してください。',
-  sso_disabled: '現在の認証モードでは SSO ログインを利用できません。',
-  sso_expired: 'SSO のログイン手続きの有効期限が切れました。もう一度ログインしてください。',
+  sso_not_registered: 'この SSO アカウントは利用者と連携していません。オーナーに連絡してください。',
+  sso_disabled: 'SSO ではログインできません。',
+  sso_expired: '時間切れになりました。もう一度ログインしてください。',
 }
 
 export function callbackErrorMessage(raw: unknown): string | null {
