@@ -2,6 +2,7 @@
 // choices only — parameter IDs and an optional tolerance — never data. Like the
 // built-in presets, it is resolved against the parameters that exist; anything
 // absent is shown as 未取得 and never synthesised.
+import { tx } from '@/shared/i18n'
 export interface UserPreset {
   id: string; name: string; parameter_ids: string[]
   /** scatter axes and pairing tolerance, when saved from the distribution view */
@@ -45,14 +46,14 @@ export class PresetError extends Error {}
 /** Add or replace (same name) a preset. Returns the new list. */
 export function savePreset(input: Omit<UserPreset, 'id' | 'created_at'>, st: Storage | null = ls(), now = new Date()): UserPreset[] {
   const name = input.name.trim()
-  if (!name) throw new PresetError('名前を入力してください')
-  if (name.length > MAX_NAME) throw new PresetError(`名前は ${MAX_NAME} 文字以内にしてください`)
+  if (!name) throw new PresetError(tx('analysis.enterAName'))
+  if (name.length > MAX_NAME) throw new PresetError(tx('analysis.theNameCanBeUp', { max: MAX_NAME }))
   const ids = [...new Set(input.parameter_ids)]
-  if (!ids.length && !input.x) throw new PresetError('保存する項目がありません')
+  if (!ids.length && !input.x) throw new PresetError(tx('analysis.thereAreNoParametersTo'))
   const list = loadPresets(st).filter((p) => p.name !== name)
-  if (list.length >= MAX_PRESETS) throw new PresetError(`保存できるのは ${MAX_PRESETS} 件までです`)
+  if (list.length >= MAX_PRESETS) throw new PresetError(tx('analysis.upToCanBeSaved', { max: MAX_PRESETS }))
   const p: UserPreset = { ...input, name, parameter_ids: ids, id: `${now.getTime().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, created_at: now.toISOString() }
-  if (!valid(p)) throw new PresetError('保存できない項目が含まれています')
+  if (!valid(p)) throw new PresetError(tx('analysis.containsParametersThatCannotBe'))
   const next = [p, ...list]
   save(next, st)
   return next

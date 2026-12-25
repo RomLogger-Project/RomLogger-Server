@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tx } from '@/shared/i18n'
 import { computed, ref, watch } from 'vue'
 import { useDisplay, useTheme } from 'vuetify'
 import { useRoute } from 'vue-router'
@@ -15,10 +16,10 @@ const drawer = ref<boolean | null>(null)
 const theme = useTheme()
 watch(() => store.theme, (t) => theme.change(t), { immediate: true })
 function cycleTheme() { store.theme = store.theme === 'light' ? 'dark' : store.theme === 'dark' ? 'system' : 'light' }
-const themeLabel = computed(() => ({ light: 'ライト', dark: 'ダーク', system: 'OS設定' })[store.theme])
+const themeLabel = computed(() => ({ light: tx('common.light'), dark: tx('common.dark'), system: tx('common.system') })[store.theme])
 const contractBad = computed(() => store.status && !store.status.contract.ok)
 const nav = computed(() => navItems({ adminOk: store.status?.admin === 'ok', owner: isOwner.value }))
-const GROUP_LABEL = { admin: '管理', settings: '設定' } as const
+const GROUP_LABEL = { admin: tx('common.management'), settings: tx('common.settings') } as const
 /** Heading shown above the first entry of a menu group. */
 const groupHeading = (i: number) => { const g = nav.value[i].group; return g && g !== nav.value[i - 1]?.group ? GROUP_LABEL[g] : null }
 const route = useRoute()
@@ -48,10 +49,10 @@ watch(() => auth.session?.user.id ?? null, (id, prev) => {
     </v-navigation-drawer>
 
     <v-app-bar density="comfortable" flat color="bar" class="app-bar">
-      <v-app-bar-nav-icon v-if="!mdAndUp" aria-label="メニュー" @click="drawer = !drawer" />
+      <v-app-bar-nav-icon v-if="!mdAndUp" :aria-label="tx('common.menu')" @click="drawer = !drawer" />
       <v-app-bar-title class="text-subtitle-1">{{ $route.meta.title }}</v-app-bar-title>
       <div v-if="mdAndUp" class="d-flex align-center ga-2 mr-2 scope-bar"><ScopeControls /></div>
-      <v-btn v-if="smAndUp" icon variant="text" :title="'テーマ: ' + themeLabel" aria-label="テーマ切替" @click="cycleTheme"><v-icon :icon="icons.theme" /></v-btn>
+      <v-btn v-if="smAndUp" icon variant="text" :title="tx('common.theme') + themeLabel" :aria-label="tx('common.switchTheme')" @click="cycleTheme"><v-icon :icon="icons.theme" /></v-btn>
       <!-- on phones the theme switch lives in the account menu to keep the bar from overflowing -->
       <UserMenu :theme-label="smAndUp ? null : themeLabel" @cycle-theme="cycleTheme" />
       <!-- narrow screens: the selection gets its own row so that the page title stays readable -->
@@ -63,13 +64,13 @@ watch(() => auth.session?.user.id ?? null, (id, prev) => {
     <v-main>
       <v-container fluid class="pa-3 pa-md-4">
         <v-alert v-if="store.statusError" type="error" variant="tonal" class="mb-3" data-test="global-error">
-          サーバーの状態を取得できません：{{ store.statusError }}
+          {{ tx('common.cannotGetTheServerStatus', { statusError: store.statusError }) }}
         </v-alert>
         <v-alert v-else-if="contractBad" type="error" variant="tonal" class="mb-3" data-test="contract-error">
-          データベースの構成がこのバージョンに合わないため、データを表示できません。詳細は「情報・設定」で確認できます。
+          {{ tx('common.theDatabaseDoesNotMatch') }}
         </v-alert>
         <v-alert v-if="store.loaded && !store.vehicles.length && !store.vehiclesError && !contractBad" type="info" variant="tonal" class="mb-3">
-          表示できる車両がありません。
+          {{ tx('common.thereAreNoVehiclesTo') }}
         </v-alert>
         <router-view v-if="store.loaded" :key="String(store.vehicleId)" />
         <div v-else class="pa-6"><v-progress-circular indeterminate /></div>

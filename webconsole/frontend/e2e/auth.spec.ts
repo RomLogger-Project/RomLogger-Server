@@ -98,7 +98,7 @@ test('初期設定が必要なら CLI の案内だけ（フォームなし）', 
   await installAuthMock(page, { setupRequired: true })
   await page.goto('/login')
   await expect(page.locator('[data-test="login-setup-command"]')).toHaveText('python -m romlogger_web.auth.cli create-owner --username <name>')
-  await expect(page.locator('input')).toHaveCount(0)
+  await expect(page.locator('.v-main input:not([data-test="language-select"] input)')).toHaveCount(0)
   await shot(page, info.project.name, 'login-setup')
 })
 

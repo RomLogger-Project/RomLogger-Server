@@ -2,6 +2,7 @@
 // 解析ワークスペース. All state that defines "what is shown" lives in the URL query:
 //   ?run=ID | ?from=ISO&to=ISO (UTC), &params=P8,P25, &preset=engine, &basis=captured|received
 // (run + from/to = a zoomed part of that run.)
+import { tx } from '@/shared/i18n'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { REAL, api, type Parameter, type RunItem, type Series, type SeriesResponse } from '@/shared/api'
@@ -58,7 +59,7 @@ watch(runsDate, loadRuns, { immediate: true })
 
 const runItems = computed(() => {
   const items = runs.value.map((r) => ({ title: runTitle(r, store.displayTz), value: r.run_id }))
-  if (q.value.run && !items.some((i) => i.value === q.value.run)) items.unshift({ title: `${q.value.run.slice(0, 8)}…（一覧の期間外）`, value: q.value.run })
+  if (q.value.run && !items.some((i) => i.value === q.value.run)) items.unshift({ title: tx('analysis.outsideTheListPeriod', { run: q.value.run.slice(0, 8) }), value: q.value.run })
   return items
 })
 function pickRun(id: string | null) { patch({ run: id ?? undefined, from: undefined, to: undefined }) }
@@ -72,10 +73,10 @@ watch(() => [q.value.from, q.value.to], ([f, t]) => {
 }, { immediate: true })
 function applyRange() {
   const f = localInputToUtcIso(fromLocal.value, store.displayTz), t = localInputToUtcIso(toLocal.value, store.displayTz)
-  if (!f || !t) { rangeError.value = '開始と終了の日時を入力してください'; return }
+  if (!f || !t) { rangeError.value = tx('analysis.enterTheStartAndEnd'); return }
   const span = Date.parse(t) - Date.parse(f)
-  if (span <= 0) { rangeError.value = '終了は開始より後にしてください'; return }
-  if (span > maxSpanH.value * 3600_000) { rangeError.value = `時間範囲は最大 ${maxSpanH.value} 時間です`; return }
+  if (span <= 0) { rangeError.value = tx('analysis.theEndMustBeAfter'); return }
+  if (span > maxSpanH.value * 3600_000) { rangeError.value = tx('analysis.theTimeRangeCanBe', { hours: maxSpanH.value }); return }
   rangeError.value = null
   patch({ run: undefined, from: f, to: t })
 }
@@ -120,9 +121,9 @@ watch([resolvedIds, activePreset, paramsLoading], () => {
 const paramItems = computed(() => {
   const items = plottable.value.map((p) => ({
     value: p.parameter_id, title: `${p.parameter_id}  ${p.name ?? ''}`.trim(),
-    sub: `${p.unit_conflict ? p.units_seen.map((u) => u ?? '単位なし').join(' / ') + '（単位が複数）' : p.unit ?? '単位なし'} ・ ${p.sensor_kind}`,
+    sub: tx('common.joinUnitKind', { unit: p.unit_conflict ? p.units_seen.map((u) => u ?? tx('analysis.noUnit')).join(' / ') + tx('analysis.multipleUnits') : p.unit ?? tx('analysis.noUnit'), kind: p.sensor_kind }),
   }))
-  for (const id of q.value.params) if (!items.some((i) => i.value === id)) items.push({ value: id, title: id, sub: 'この記録にはありません' })
+  for (const id of q.value.params) if (!items.some((i) => i.value === id)) items.push({ value: id, title: id, sub: tx('analysis.notInThisRecording') })
   return items
 })
 const tooMany = ref(false)
@@ -164,10 +165,10 @@ async function load() {
 watch(() => [q.value.run, q.value.from, q.value.to, q.value.params.join(','), q.value.basis], load, { immediate: true })
 
 const emptyText = computed(() => {
-  if (!hasTarget.value) return '記録または時間範囲を選んでください'
-  if (!q.value.params.length) return activePreset.value && !paramsLoading.value ? 'この記録には、このプリセットの項目がありません' : '表示する項目を選んでください'
-  if (resp.value?.notes.includes('empty_run')) return 'この記録にはデータがありません'
-  return 'この範囲にデータがありません'
+  if (!hasTarget.value) return tx('analysis.selectARecordingOrA')
+  if (!q.value.params.length) return activePreset.value && !paramsLoading.value ? tx('analysis.thisRecordingHasNoneOf') : tx('analysis.selectParametersToShow')
+  if (resp.value?.notes.includes('empty_run')) return tx('analysis.thisRecordingHasNoData')
+  return tx('analysis.noDataInThisRange')
 })
 const hasPoints = computed(() => Boolean(resp.value?.series.some((s) => s.points.some(Boolean))))
 const downsampled = computed(() => resp.value?.series.filter((s) => s.downsampled) ?? [])
@@ -187,7 +188,7 @@ function showLatest() {
   mode.value = 'run'
   patch({ run: latestRun.value.run_id, from: undefined, to: undefined, ...(q.value.params.length || q.value.preset ? {} : { preset: 'engine' }) })
 }
-const MISSING: Record<string, string> = { not_defined: '計測していません', no_values_in_range: 'この範囲にデータなし' }
+const MISSING: Record<string, string> = { not_defined: tx('analysis.notMeasured'), no_values_in_range: tx('analysis.noDataInThisRange2') }
 
 // ---- layout / zoom -----------------------------------------------------------------------
 const layout = computed<Layout>({
@@ -207,74 +208,74 @@ const partialRun = computed(() => Boolean(q.value.run && (q.value.from || q.valu
     <v-card>
       <v-card-text class="d-flex flex-column ga-3">
         <div class="d-flex flex-wrap align-center ga-2">
-          <span class="text-subtitle-2">対象</span>
+          <span class="text-subtitle-2">{{ tx('common.target') }}</span>
           <v-btn-toggle :model-value="mode" mandatory density="compact" variant="outlined" @update:model-value="setMode">
-            <v-btn value="run" size="small" data-test="mode-run">記録</v-btn>
-            <v-btn value="range" size="small" data-test="mode-range">時間範囲</v-btn>
+            <v-btn value="run" size="small" data-test="mode-run">{{ tx('common.recording') }}</v-btn>
+            <v-btn value="range" size="small" data-test="mode-range">{{ tx('analysis.timeRange') }}</v-btn>
           </v-btn-toggle>
         </div>
 
         <v-row v-if="mode === 'run'" density="compact">
           <v-col cols="12" md="8">
-            <v-autocomplete :model-value="q.run ?? null" :items="runItems" :loading="runsLoading" label="記録を選ぶ"
-                            :hint="runsDate ? `${runsDate} の記録` : `直近 ${limits.runs_max_days ?? 92} 日の記録（新しい順）`" persistent-hint
-                            :error-messages="runsError ?? undefined" no-data-text="この期間の記録はありません"
+            <v-autocomplete :model-value="q.run ?? null" :items="runItems" :loading="runsLoading" :label="tx('analysis.selectARecording')"
+                            :hint="runsDate ? tx('common.recordingsOn', { date: runsDate }) : tx('analysis.recordingsInTheLastDays', { days: limits.runs_max_days ?? 92 })" persistent-hint
+                            :error-messages="runsError ?? undefined" :no-data-text="tx('common.noRecordingsInThisPeriod')"
                             density="compact" variant="outlined" clearable data-test="run-select" @update:model-value="pickRun" />
           </v-col>
           <v-col cols="12" md="4">
-            <v-text-field v-model="runsDate" type="date" label="日付で絞り込む" density="compact" variant="outlined" clearable
+            <v-text-field v-model="runsDate" type="date" :label="tx('analysis.filterByDate')" density="compact" variant="outlined" clearable
                           hide-details data-test="run-date" />
           </v-col>
         </v-row>
         <v-row v-else density="compact">
           <v-col cols="12" sm="5">
-            <v-text-field v-model="fromLocal" type="datetime-local" step="1" :label="'開始'" density="compact" variant="outlined" hide-details data-test="range-from" />
+            <v-text-field v-model="fromLocal" type="datetime-local" step="1" :label="tx('common.start')" density="compact" variant="outlined" hide-details data-test="range-from" />
           </v-col>
           <v-col cols="12" sm="5">
-            <v-text-field v-model="toLocal" type="datetime-local" step="1" :label="'終了'" density="compact" variant="outlined" hide-details data-test="range-to" />
+            <v-text-field v-model="toLocal" type="datetime-local" step="1" :label="tx('common.end')" density="compact" variant="outlined" hide-details data-test="range-to" />
           </v-col>
-          <v-col cols="12" sm="2"><v-btn block color="primary" data-test="range-apply" @click="applyRange">適用</v-btn></v-col>
+          <v-col cols="12" sm="2"><v-btn block color="primary" data-test="range-apply" @click="applyRange">{{ tx('analysis.apply') }}</v-btn></v-col>
           <v-col cols="12" class="text-caption" :class="rangeError ? 'text-error' : 'text-medium-emphasis'">
-            {{ rangeError ?? `最大 ${maxSpanH} 時間` }}
+            {{ rangeError ?? tx('analysis.upToHours', { hours: maxSpanH }) }}
           </v-col>
         </v-row>
         <div v-if="partialRun" class="d-flex flex-wrap align-center ga-2 text-body-2">
-          <v-chip size="small" color="info" variant="tonal" label>記録の一部を表示中</v-chip>
+          <v-chip size="small" color="info" variant="tonal" label>{{ tx('analysis.showingPartOfTheRecording') }}</v-chip>
           <span>{{ fmtDateTime(resp?.window?.from ?? q.from, store.displayTz) }} – {{ fmtTime(resp?.window?.to ?? q.to, store.displayTz) }}</span>
-          <v-btn size="small" data-test="zoom-reset" @click="patch({ from: undefined, to: undefined })">全体に戻す</v-btn>
+          <v-btn size="small" data-test="zoom-reset" @click="patch({ from: undefined, to: undefined })">{{ tx('analysis.showAll') }}</v-btn>
         </div>
 
         <v-divider />
 
         <div>
-          <div class="text-subtitle-2 mb-1">項目</div>
+          <div class="text-subtitle-2 mb-1">{{ tx('common.parameters') }}</div>
           <div class="d-flex flex-wrap ga-2 mb-2">
             <v-btn v-for="p in PRESETS" :key="p.key" size="small" :title="p.description" :data-test="'preset-' + p.key"
                    :color="q.preset === p.key ? 'primary' : undefined" :variant="q.preset === p.key ? 'flat' : 'tonal'" @click="setPreset(p.key)">
               {{ p.title }}
             </v-btn>
             <v-btn size="small" data-test="preset-custom" :color="!q.preset ? 'primary' : undefined" :variant="!q.preset ? 'flat' : 'tonal'"
-                   @click="setPreset(null)">カスタム</v-btn>
+                   @click="setPreset(null)">{{ tx('analysis.custom') }}</v-btn>
             <UserPresetMenu :current="{ parameter_ids: q.params }" @apply="applyUserPreset" />
           </div>
           <div v-if="userPresetMissing.length" class="text-caption text-medium-emphasis mb-1" data-test="user-preset-missing">
-            この記録にない項目：{{ userPresetMissing.join('、') }}
+            {{ tx('analysis.notInThisRecording2', { names: userPresetMissing.join(tx('common.separator')) }) }}
           </div>
           <v-autocomplete :model-value="q.params" :items="paramItems" :loading="paramsLoading" multiple chips closable-chips
-                          label="項目を検索（ID・名称）" density="compact" variant="outlined" :prepend-inner-icon="icons.search"
-                          :error-messages="paramsError ?? (tooMany ? `一度に表示できるのは最大 ${maxParams} 項目です` : undefined)"
-                          :hint="`最大 ${maxParams} 項目`"
-                          persistent-hint no-data-text="該当する項目がありません" data-test="param-select" @update:model-value="setParams">
+                          :label="tx('analysis.searchParametersIdOrName')" density="compact" variant="outlined" :prepend-inner-icon="icons.search"
+                          :error-messages="paramsError ?? (tooMany ? tx('analysis.upToParametersCanBe', { max: maxParams }) : undefined)"
+                          :hint="tx('common.upToParameters', { max: maxParams })"
+                          persistent-hint :no-data-text="tx('analysis.noMatchingParameters')" data-test="param-select" @update:model-value="setParams">
             <template #item="{ props: ip, item }">
               <v-list-item v-bind="ip" :subtitle="item.sub" />
             </template>
           </v-autocomplete>
 
           <div v-if="activePreset" class="mt-2" data-test="preset-items">
-            <div class="text-caption text-medium-emphasis mb-1">{{ activePreset.title }}：{{ activePreset.description }}</div>
+            <div class="text-caption text-medium-emphasis mb-1">{{ tx('common.joinTitleDescription', { title: activePreset.title, description: activePreset.description }) }}</div>
             <!-- found items are already shown as chips in the field above -->
             <div v-if="missingItems.length" class="text-caption text-medium-emphasis" data-test="preset-item-missing">
-              この記録にない項目：{{ missingItems.join('、') }}
+              {{ tx('analysis.notInThisRecording2', { names: missingItems.join(tx('common.separator')) }) }}
             </div>
             <v-alert v-if="activePreset.note" type="info" variant="tonal" density="compact" class="mt-2 text-body-2" data-test="preset-note">
               {{ activePreset.note }}
@@ -288,24 +289,24 @@ const partialRun = computed(() => Boolean(q.value.run && (q.value.from || q.valu
       <v-card-text>
         <div class="d-flex flex-wrap align-center ga-2 mb-1">
           <v-chip v-if="downsampled.length" size="small" color="warning" variant="tonal" label data-test="downsampled-badge"
-                  :title="downsampled.map((s) => `${s.parameter_id}: 元データ ${s.raw_count} 点`).join(' / ')">
-            間引き表示（元データ {{ fmtNum(Math.max(...downsampled.map((s) => s.raw_count)), 0) }} 点）
+                  :title="downsampled.map((s) => tx('analysis.originalPoints', { id: s.parameter_id, count: s.raw_count })).join(' / ')">
+            {{ tx('analysis.downsampledOriginalPoints', { count: fmtNum(Math.max(...downsampled.map((s) => s.raw_count)), 0) }) }}
           </v-chip>
           <v-spacer />
           <v-btn-toggle :model-value="q.basis" mandatory density="compact" variant="outlined" data-test="basis"
                         @update:model-value="(v: string) => patch({ basis: v === 'received' ? 'received' : undefined })">
-            <v-btn value="captured" size="small">取得時刻</v-btn>
-            <v-btn value="received" size="small">受信時刻</v-btn>
+            <v-btn value="captured" size="small">{{ tx('analysis.captureTime') }}</v-btn>
+            <v-btn value="received" size="small">{{ tx('analysis.receiveTime') }}</v-btn>
           </v-btn-toggle>
           <v-btn-toggle v-model="layout" mandatory density="compact" variant="outlined" data-test="layout">
-            <v-btn value="overlay" size="small" title="単位ごとの軸で重ねる">重ねる</v-btn>
-            <v-btn value="stack" size="small" title="項目ごとに縦に並べる">縦に並べる</v-btn>
+            <v-btn value="overlay" size="small" :title="tx('analysis.overlayWithOneAxisPer')">{{ tx('analysis.overlay') }}</v-btn>
+            <v-btn value="stack" size="small" :title="tx('analysis.stackOneChartPerParameter')">{{ tx('analysis.stack') }}</v-btn>
           </v-btn-toggle>
         </div>
-        <div v-if="hasPoints && layout === 'overlay' && shownLayout === 'stack'" class="text-caption text-medium-emphasis mb-2">単位の種類が多いため、縦に並べて表示しています。</div>
+        <div v-if="hasPoints && layout === 'overlay' && shownLayout === 'stack'" class="text-caption text-medium-emphasis mb-2">{{ tx('analysis.chartsAreStackedBecauseThere') }}</div>
 
         <v-btn v-if="!hasTarget && latestRun" color="primary" :prepend-icon="icons.analysis" class="my-1" data-test="show-latest" @click="showLatest">
-          最新の記録を表示（{{ fmtDateTime(latestRun.first_captured_at, store.displayTz, false) }}）
+          {{ tx('analysis.showTheLatestRecording', { time: fmtDateTime(latestRun.first_captured_at, store.displayTz, false) }) }}
         </v-btn>
         <StateBlock :loading="loading" :error="error" :empty="!hasPoints && !(resp && resp.series.length)" :empty-text="emptyText">
           <template v-if="resp">
@@ -315,11 +316,11 @@ const partialRun = computed(() => Boolean(q.value.run && (q.value.from || q.valu
                            @zoom="(z) => (zoom = z)" @layout="(l) => (shownLayout = l)" />
               <div class="d-flex flex-wrap align-center ga-2 mt-1 text-caption text-medium-emphasis">
                 <v-btn size="small" :prepend-icon="icons.refresh" :disabled="!zoom || q.basis === 'received'" data-test="refetch-zoom" @click="refetchZoom">
-                  この範囲を再取得
+                  {{ tx('analysis.reloadThisRange') }}
                 </v-btn>
-                <span v-if="zoom">{{ fmtTime(zoom[0], store.displayTz) }} – {{ fmtTime(zoom[1], store.displayTz) }}を細かく表示します</span>
-                <span v-else>ドラッグ・ホイール・下のスライダーで拡大と移動ができます。線の切れ目は欠測、縦の破線は欠測やイベントの発生時刻です。</span>
-                <span v-if="zoom && q.basis === 'received'">再取得は「取得時刻」の表示で使えます。</span>
+                <span v-if="zoom">{{ tx('analysis.showsInMoreDetail', { from: fmtTime(zoom[0], store.displayTz), to: fmtTime(zoom[1], store.displayTz) }) }}</span>
+                <span v-else>{{ tx('analysis.dragUseTheWheelOr') }}</span>
+                <span v-if="zoom && q.basis === 'received'">{{ tx('analysis.reloadingIsAvailableWhenShowing') }}</span>
               </div>
             </template>
           </template>
@@ -329,15 +330,15 @@ const partialRun = computed(() => Boolean(q.value.run && (q.value.from || q.valu
 
     <v-card v-if="resp && resp.series.length && !loading && !error">
       <v-card-text>
-        <div class="text-subtitle-2 mb-2">統計</div>
+        <div class="text-subtitle-2 mb-2">{{ tx('analysis.statistics') }}</div>
         <v-alert v-for="pid in conflicts" :key="pid" type="warning" variant="tonal" density="compact" class="mb-2 text-body-2" data-test="unit-conflict">
-          <span class="mono">{{ pid }}</span> は記録によって単位が異なるため、単位ごとに分けて表示しています。
+          <span class="mono">{{ pid }}</span> {{ tx('analysis.unitsDifferBetweenRecordingsSo') }}
         </v-alert>
         <v-table density="compact" class="stats-table" data-test="analysis-stats">
           <thead>
             <tr>
-              <th>項目</th><th>ID</th><th>単位</th><th>種別</th><th class="text-right">件数</th><th class="text-right">欠測</th>
-              <th class="text-right">最小</th><th class="text-right">最大</th><th class="text-right">平均</th><th>最初</th><th>最後</th><th>表示点</th>
+              <th>{{ tx('common.parameters') }}</th><th>ID</th><th>{{ tx('common.unit') }}</th><th>{{ tx('common.type') }}</th><th class="text-right">{{ tx('common.count') }}</th><th class="text-right">{{ tx('common.missing') }}</th>
+              <th class="text-right">{{ tx('analysis.min') }}</th><th class="text-right">{{ tx('common.max') }}</th><th class="text-right">{{ tx('analysis.mean') }}</th><th>{{ tx('common.first') }}</th><th>{{ tx('common.last') }}</th><th>{{ tx('analysis.pointsShown') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -358,7 +359,7 @@ const partialRun = computed(() => Boolean(q.value.run && (q.value.from || q.valu
                 <td :title="fmtDateTime(s.stats?.first, store.displayTz)">{{ statTime(s.stats?.first) }}</td>
                 <td :title="fmtDateTime(s.stats?.last, store.displayTz)">{{ statTime(s.stats?.last) }}</td>
                 <td class="text-no-wrap">
-                  {{ fmtNum(shownPoints(s), 0) }}<span v-if="s.downsampled" class="text-warning" :title="`元データ ${fmtNum(s.raw_count, 0)} 点`">（間引き）</span>
+                  {{ fmtNum(shownPoints(s), 0) }}<span v-if="s.downsampled" class="text-warning" :title="tx('analysis.originalPoints2', { count: fmtNum(s.raw_count, 0) })">{{ tx('analysis.downsampled') }}</span>
                 </td>
               </template>
             </tr>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Run list shared by the dashboard, the calendar day list and the range search.
 // A table where there is room, cards on phones or when `cards` is set (narrow columns).
+import { tx } from '@/shared/i18n'
 import { useDisplay } from 'vuetify'
 import type { RunItem } from '@/shared/api'
 import { store } from '@/shared/store'
@@ -13,12 +14,12 @@ defineProps<{ items: RunItem[]; loading?: boolean; cards?: boolean }>()
 const { mdAndUp } = useDisplay()
 
 const headers = [
-  { title: '日時', key: 'first_captured_at' },
-  { title: '長さ', key: 'duration_s', align: 'end' as const },
+  { title: tx('common.dateAndTime'), key: 'first_captured_at' },
+  { title: tx('common.length'), key: 'duration_s', align: 'end' as const },
   { title: 'ECU', key: 'ecu_observations', align: 'end' as const },
   { title: 'GNSS', key: 'gnss_observations', align: 'end' as const },
   { title: 'IMU', key: 'imu_observations', align: 'end' as const },
-  { title: '欠測', key: 'gap_records', align: 'end' as const },
+  { title: tx('common.gapCount'), key: 'gap_records', align: 'end' as const },
   { title: '', key: 'badges', sortable: false },
   { title: '', key: 'actions', sortable: false },
 ]
@@ -41,7 +42,7 @@ const headers = [
     </template>
     <template #item.badges="{ item }"><RunBadges :run="item" /></template>
     <template #item.actions="{ item }"><RunActions :run-id="item.run_id" size="x-small" class="py-1 flex-nowrap" /></template>
-    <template #no-data>記録はありません</template>
+    <template #no-data>{{ tx('common.noRecordings2') }}</template>
   </v-data-table>
 </template>
 

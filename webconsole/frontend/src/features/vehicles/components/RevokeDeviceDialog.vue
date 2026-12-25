@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Device revocation with an explicit confirmation. The server checks the same ID
 // again (confirm_device_id), so a stale dialog cannot revoke a different device.
+import { tx } from '@/shared/i18n'
 import { ref, watch } from 'vue'
 import { vehiclesApi, type AdminDevice, type RevokeDeviceResult } from '../api'
 import { adminErrorMessage } from '../rules'
@@ -30,27 +31,26 @@ async function revoke() {
 
 <template>
   <v-dialog v-model="open" max-width="520" :persistent="busy">
-    <v-card v-if="device" title="端末を無効にする" data-test="revoke-dialog">
+    <v-card v-if="device" :title="tx('vehicles.disableDevice')" data-test="revoke-dialog">
       <v-card-text>
         <v-table density="compact" class="mb-3">
           <tbody>
-            <tr><th class="text-left text-no-wrap">車両</th><td>{{ device.vehicle_display_name }}</td></tr>
-            <tr><th class="text-left text-no-wrap">端末 ID</th><td class="mono text-caption" data-test="revoke-device-id">{{ device.device_id }}</td></tr>
-            <tr><th class="text-left text-no-wrap">登録日時</th><td>{{ fmtDateTime(device.created_at, store.displayTz) }}</td></tr>
+            <tr><th class="text-left text-no-wrap">{{ tx('common.vehicle') }}</th><td>{{ device.vehicle_display_name }}</td></tr>
+            <tr><th class="text-left text-no-wrap">{{ tx('vehicles.deviceId') }}</th><td class="mono text-caption" data-test="revoke-device-id">{{ device.device_id }}</td></tr>
+            <tr><th class="text-left text-no-wrap">{{ tx('vehicles.registeredAt') }}</th><td>{{ fmtDateTime(device.created_at, store.displayTz) }}</td></tr>
           </tbody>
         </v-table>
         <v-alert type="warning" variant="tonal" density="compact" class="mb-2">
-          この端末からは送信できなくなります。元には戻せません。記録済みのデータは残ります。
-          同じ端末をまた使うには、新しいペアリングコードで登録し直してください。
+          {{ tx('vehicles.thisDeviceWillNoLonger') }}
         </v-alert>
-        <v-checkbox v-model="understood" density="compact" hide-details label="元に戻せないことを理解しました"
+        <v-checkbox v-model="understood" density="compact" hide-details :label="tx('vehicles.iUnderstandThatThisCannot')"
                     data-test="revoke-understood" />
         <ErrorAlert :message="error" @close="error = null" />
       </v-card-text>
       <v-card-actions>
         <v-spacer />
-        <v-btn variant="text" :disabled="busy" @click="open = false">キャンセル</v-btn>
-        <v-btn color="error" variant="flat" :loading="busy" :disabled="!understood" data-test="revoke-submit" @click="revoke">無効にする</v-btn>
+        <v-btn variant="text" :disabled="busy" @click="open = false">{{ tx('common.cancel') }}</v-btn>
+        <v-btn color="error" variant="flat" :loading="busy" :disabled="!understood" data-test="revoke-submit" @click="revoke">{{ tx('vehicles.disable') }}</v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

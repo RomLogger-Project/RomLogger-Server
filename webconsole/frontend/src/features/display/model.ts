@@ -1,4 +1,6 @@
 // Types and labels of the display delivery API (docs/interfaces/display_delivery_v1.md §8).
+import { tx } from '@/shared/i18n'
+import { serverMessage } from '@/shared/serverMessage'
 import type { Actor } from '@/features/plans/types'
 
 export interface DisplayWidget { parameterId: string; label: string; unit: string; style: string }
@@ -24,30 +26,30 @@ export interface DisplayBody {
 
 type Tone = 'success' | 'warning' | 'error' | 'info' | 'grey'
 const OUTCOME: Record<string, { text: string; tone: Tone }> = {
-  waiting_for_measurement: { text: '計測の変更待ち', tone: 'info' },
-  waiting_for_device: { text: '端末の受信待ち', tone: 'info' },
-  fetched_by_device: { text: '端末が受信済み', tone: 'info' },
-  held: { text: '保留（停車待ち）', tone: 'warning' },
-  applied: { text: '反映済み', tone: 'success' },
-  rejected: { text: '端末が拒否', tone: 'error' },
-  failed: { text: '端末で失敗', tone: 'error' },
-  expired: { text: '期限切れ', tone: 'grey' },
-  superseded: { text: '新しい変更に置き換え', tone: 'grey' },
-  cancelled: { text: '取消', tone: 'grey' },
+  waiting_for_measurement: { text: tx('display.waitingForTheMeasurementChange'), tone: 'info' },
+  waiting_for_device: { text: tx('display.waitingForTheDevice'), tone: 'info' },
+  fetched_by_device: { text: tx('display.receivedByTheDevice'), tone: 'info' },
+  held: { text: tx('display.onHoldUntilParked'), tone: 'warning' },
+  applied: { text: tx('common.applied'), tone: 'success' },
+  rejected: { text: tx('common.rejectedByTheDevice'), tone: 'error' },
+  failed: { text: tx('common.failedOnTheDevice'), tone: 'error' },
+  expired: { text: tx('common.expired'), tone: 'grey' },
+  superseded: { text: tx('display.replacedByANewerChange'), tone: 'grey' },
+  cancelled: { text: tx('common.canceled'), tone: 'grey' },
 }
 export const outcomeLabel = (o: string) => OUTCOME[o] ?? { text: o, tone: 'grey' as Tone }
 
 const REASON: Record<string, string> = {
-  vehicle_moving: '走行中のため、停車を待っています',
-  stop_state_unknown: '停車を確認できないため、待っています',
-  already_active: 'すでに同じ表示でした',
-  measurement_not_applied: '計測の変更が成功しなかったため、表示も変えていません',
-  measurement_replaced: '合わせる計測計画が別の計画に置き換わりました',
-  linked_plan_not_applied: '合わせる計測計画が端末で有効ではありません',
-  remote_changes_not_permitted: '端末で遠隔変更が許可されていません',
-  'local_safety_gate:remote_changes_paused_by_user': '端末で遠隔変更が停止されています',
-  'local_safety_gate:logging_stopped_by_user': '端末が記録を止めているため、変えていません',
-  'local_safety_gate:ai_changes_suspended': '停止の指示により、変更が止められています',
+  vehicle_moving: tx('display.waitingForTheVehicleTo'),
+  stop_state_unknown: tx('display.waitingBecauseItCannotBe'),
+  already_active: tx('display.theDisplayWasAlreadyThe'),
+  measurement_not_applied: tx('display.theDisplayWasNotChanged'),
+  measurement_replaced: tx('display.theLinkedMeasurementPlanWas'),
+  linked_plan_not_applied: tx('display.theLinkedMeasurementPlanIs'),
+  remote_changes_not_permitted: tx('display.remoteChangesAreNotAllowed'),
+  'local_safety_gate:remote_changes_paused_by_user': tx('display.remoteChangesAreSuspendedOn'),
+  'local_safety_gate:logging_stopped_by_user': tx('display.notChangedBecauseTheDevice'),
+  'local_safety_gate:ai_changes_suspended': tx('display.changesAreBlockedByA'),
 }
 /** Known reasons in Japanese; an unknown one is shown as the device sent it. */
 export function reasonText(r: DisplayRequestView): string {
@@ -56,23 +58,23 @@ export function reasonText(r: DisplayRequestView): string {
 }
 
 const REFUSAL: Record<string, string> = {
-  validation_failed: 'この内容では表示できません',
-  delivery_disabled: 'サーバーで遠隔変更が無効になっています',
-  no_permitted_device: 'この車両に、遠隔変更を許可した端末がありません',
-  device_not_permitted: '選んだ端末は遠隔変更が許可されていません',
-  device_ambiguous: '端末を選んでください',
-  safety_command_pending: '停止の指示がまだ終わっていません',
-  linked_plan_not_available: '選んだ計測計画は、この端末で有効ではありません',
+  validation_failed: tx('display.thisCannotBeDisplayed'),
+  delivery_disabled: tx('common.remoteChangesAreDisabledOn'),
+  no_permitted_device: tx('display.thisVehicleHasNoDevice'),
+  device_not_permitted: tx('common.theSelectedDeviceDoesNot'),
+  device_ambiguous: tx('common.selectADevice'),
+  safety_command_pending: tx('common.aStopRequestIsStill'),
+  linked_plan_not_available: tx('display.theSelectedMeasurementPlanIs'),
 }
 export function refusalText(r: Extract<DisplayResponse, { accepted: false }>): string {
-  const list = (r.problems ?? []).map((p) => (p.parameter_id ? `${p.parameter_id}: ` : '') + p.code).join('、')
-  return `変更していません。${REFUSAL[r.reason] ?? r.message}${list ? `（${list}）` : ''}`
+  const list = (r.problems ?? []).map((p) => (p.parameter_id ? `${p.parameter_id}: ` : '') + p.code).join(tx('common.separator'))
+  return tx('display.notChanged', { reason: REFUSAL[r.reason] ?? serverMessage(r.reason, r.message), detail: list ? tx('display.joinNames', { names: list }) : '' })
 }
 
 /** null: the Server decides (1 hour, or as long as the linked measurement change may wait). */
 export const EXPIRY_OPTIONS: { value: number | null; title: string }[] = [
-  { value: null, title: '自動（1時間。計測の変更に合わせるときは、その期限まで）' },
-  { value: 900, title: '15分' }, { value: 3600, title: '1時間' }, { value: 6 * 3600, title: '6時間' }, { value: 86400, title: '24時間' },
+  { value: null, title: tx('display.automatic1HourOrThe') },
+  { value: 900, title: tx('common.n15Min') }, { value: 3600, title: tx('common.n1Hour') }, { value: 6 * 3600, title: tx('common.n6Hours') }, { value: 86400, title: tx('common.n24Hours') },
 ]
 
 export interface DisplayForm { choice: string; items: string[]; name: string; after: string | null; device: string | null; expires: number | null }

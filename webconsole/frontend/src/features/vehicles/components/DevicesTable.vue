@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tx } from '@/shared/i18n'
 import type { AdminDevice } from '../api'
 import { DEVICE_STATE, shortId } from '../rules'
 import { fmtAge, fmtDateTime } from '@/shared/time'
@@ -12,13 +13,13 @@ defineEmits<{ revoke: [device: AdminDevice] }>()
   <v-table density="comfortable" data-test="devices-table">
     <thead class="text-no-wrap">
       <tr>
-        <th>端末 ID</th>
-        <th v-if="showVehicle">車両</th>
-        <th>状態</th>
-        <th>登録</th>
-        <th>最終通信</th>
-        <th>最後の記録</th>
-        <th>遠隔変更</th>
+        <th>{{ tx('vehicles.deviceId') }}</th>
+        <th v-if="showVehicle">{{ tx('common.vehicle') }}</th>
+        <th>{{ tx('common.status') }}</th>
+        <th>{{ tx('common.registered') }}</th>
+        <th>{{ tx('vehicles.lastContact') }}</th>
+        <th>{{ tx('vehicles.lastRecording') }}</th>
+        <th>{{ tx('vehicles.remoteChanges') }}</th>
         <th />
       </tr>
     </thead>
@@ -33,16 +34,16 @@ defineEmits<{ revoke: [device: AdminDevice] }>()
         <td class="text-no-wrap">{{ fmtDateTime(d.created_at, store.displayTz, false) }}</td>
         <td class="text-no-wrap">
           <template v-if="d.last_status_at">{{ fmtDateTime(d.last_status_at, store.displayTz, false) }}<div class="text-caption text-medium-emphasis">{{ fmtAge(d.last_status_at) }}</div></template>
-          <span v-else class="text-medium-emphasis">未受信</span>
+          <span v-else class="text-medium-emphasis">{{ tx('vehicles.never') }}</span>
         </td>
         <td class="text-no-wrap">
           <template v-if="d.last_run_at">{{ fmtDateTime(d.last_run_at, store.displayTz, false) }}</template>
-          <span v-else class="text-medium-emphasis">なし</span>
+          <span v-else class="text-medium-emphasis">{{ tx('common.no') }}</span>
         </td>
-        <td>{{ d.plan_delivery === 'simulated' ? '許可' : '未許可' }}</td>
+        <td>{{ d.plan_delivery === 'simulated' ? tx('vehicles.allowed') : tx('vehicles.notAllowed') }}</td>
         <td class="text-right">
           <v-btn v-if="d.state === 'active'" size="small" color="error" variant="text" :data-test="'device-revoke-' + d.device_id"
-                 @click="$emit('revoke', d)">無効にする</v-btn>
+                 @click="$emit('revoke', d)">{{ tx('vehicles.disable') }}</v-btn>
         </td>
       </tr>
     </tbody>

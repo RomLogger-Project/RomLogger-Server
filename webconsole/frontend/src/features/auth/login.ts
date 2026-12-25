@@ -1,5 +1,6 @@
 // Pure logic of the login page (unit-tested): what to show for GET /api/auth/config and
 // which message to show for an error code.
+import { tx } from '@/shared/i18n'
 import type { AuthConfig } from '@/shared/auth'
 
 export interface LoginView {
@@ -25,47 +26,47 @@ export function loginView(c: AuthConfig): LoginView {
   return { setup: false, showForm, showSso: usesSso && available, ssoUnavailable: usesSso && !available, ssoLabel: label }
 }
 
-export const SSO_UNAVAILABLE_NOTE = 'SSO 設定が無効です。サーバー管理者に連絡してください。'
-export const EXPIRED_MESSAGE = 'セッションが切れました。再度ログインしてください。'
+export const SSO_UNAVAILABLE_NOTE = tx('auth.theSsoSettingsAreInvalid')
+export const EXPIRED_MESSAGE = tx('auth.yourSessionHasExpiredPlease')
 export const SETUP_COMMAND = 'python -m romlogger_web.auth.cli create-owner --username <name>'
 export const RECOVERY_COMMAND = 'python -m romlogger_web.auth.cli set-mode local'
 
 /** Messages for POST /api/auth/login, /api/auth/oidc/start errors. One message for all bad credentials. */
 const LOGIN_ERRORS: Record<string, string> = {
-  invalid_credentials: 'ユーザー名またはパスワードが正しくありません。',
-  too_many_attempts: 'ログインの失敗が続いたため、一時的にログインできません。15 分ほど待ってから再度お試しください。',
-  local_disabled: 'パスワードではログインできません。SSO でログインしてください。',
-  sso_unavailable: 'SSO を利用できません。サーバー管理者に連絡してください。',
-  sso_disabled: 'SSO ではログインできません。',
-  csrf_rejected: 'ページを再読み込みしてから、もう一度お試しください。',
-  network: 'サーバーに接続できません。',
+  invalid_credentials: tx('auth.theUsernameOrPasswordIs'),
+  too_many_attempts: tx('auth.tooManyFailedAttemptsPlease'),
+  local_disabled: tx('auth.passwordLoginIsNotAllowed'),
+  sso_unavailable: tx('auth.ssoIsUnavailableContactThe'),
+  sso_disabled: tx('auth.ssoLoginIsNotAllowed'),
+  csrf_rejected: tx('common.reloadThePageAndTry'),
+  network: tx('common.cannotConnectToTheServer'),
 }
 
 export function loginErrorMessage(code: string): string {
-  return LOGIN_ERRORS[code] ?? 'ログインできませんでした。時間をおいて再度お試しください。'
+  return LOGIN_ERRORS[code] ?? tx('auth.couldNotLogInPlease')
 }
 
 /** Messages for /login?error=… (OIDC callback failures). Unknown values are not echoed. */
 const CALLBACK_ERRORS: Record<string, string> = {
-  sso_failed: 'SSO でのログインに失敗しました。もう一度お試しください。続く場合はサーバー管理者に連絡してください。',
-  sso_not_registered: 'この SSO アカウントは利用者と連携していません。オーナーに連絡してください。',
-  sso_disabled: 'SSO ではログインできません。',
-  sso_expired: '時間切れになりました。もう一度ログインしてください。',
+  sso_failed: tx('auth.ssoLoginFailedPleaseTry'),
+  sso_not_registered: tx('auth.thisSsoAccountIsNot'),
+  sso_disabled: tx('auth.ssoLoginIsNotAllowed'),
+  sso_expired: tx('auth.timedOutPleaseLogIn'),
 }
 
 export function callbackErrorMessage(raw: unknown): string | null {
   const code = Array.isArray(raw) ? raw[0] : raw
   if (typeof code !== 'string' || !code) return null
-  return CALLBACK_ERRORS[code] ?? 'ログインに失敗しました。もう一度お試しください。'
+  return CALLBACK_ERRORS[code] ?? tx('auth.loginFailedPleaseTryAgain')
 }
 
 /** Client-side check of the password-change form (server re-checks). */
 export function passwordProblems(current: string, next: string, confirm: string): string[] {
   const p: string[] = []
-  if (!current) p.push('現在のパスワードを入力してください。')
-  if ([...next].length < 12) p.push('新しいパスワードは 12 文字以上にしてください。')
-  if ([...next].length > 256) p.push('新しいパスワードは 256 文字以内にしてください。')
-  if (next !== confirm) p.push('確認用のパスワードが一致しません。')
-  if (current && next && current === next) p.push('新しいパスワードは現在のものと別にしてください。')
+  if (!current) p.push(tx('auth.enterYourCurrentPassword'))
+  if ([...next].length < 12) p.push(tx('auth.theNewPasswordMustBe'))
+  if ([...next].length > 256) p.push(tx('auth.theNewPasswordCanBe'))
+  if (next !== confirm) p.push(tx('auth.thePasswordsDoNotMatch'))
+  if (current && next && current === next) p.push(tx('auth.theNewPasswordMustDiffer'))
   return p
 }

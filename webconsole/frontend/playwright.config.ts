@@ -12,6 +12,7 @@ export default defineConfig({
     baseURL: process.env.E2E_BASE_URL ?? 'http://127.0.0.1:8091',
     trace: 'off',
     launchOptions: exe ? { executablePath: exe } : {},
+    locale: 'ja-JP',
     timezoneId: 'UTC', // browser TZ differs from display TZ on purpose
   },
   projects: [

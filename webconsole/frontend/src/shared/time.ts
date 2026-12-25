@@ -1,10 +1,11 @@
 // Display helpers. Stored times are UTC ISO strings; everything shown uses the display TZ.
+import { LANGUAGES, language, tx } from '@/shared/i18n'
 
 const fmtCache = new Map<string, Intl.DateTimeFormat>()
 function fmt(tz: string, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   const k = tz + JSON.stringify(opts)
   let f = fmtCache.get(k)
-  if (!f) { f = new Intl.DateTimeFormat('ja-JP', { timeZone: tz, hourCycle: 'h23', ...opts }); fmtCache.set(k, f) }
+  if (!f) { f = new Intl.DateTimeFormat(LANGUAGES[language()].date, { timeZone: tz, hourCycle: 'h23', ...opts }); fmtCache.set(k, f) }
   return f
 }
 
@@ -39,24 +40,24 @@ export function fmtDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return '—'
   const s = Math.round(seconds)
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60
-  if (h) return `${h}時間${String(m).padStart(2, '0')}分`
-  if (m) return `${m}分${String(r).padStart(2, '0')}秒`
-  return `${r}秒`
+  if (h) return tx('common.hMin', { h, m: String(m).padStart(2, '0') })
+  if (m) return tx('common.minS', { m, s: String(r).padStart(2, '0') })
+  return tx('common.s', { s: r })
 }
 
 /** Age in a human form, e.g. "3日前". Used for freshness, never as an "online" claim. */
 export function fmtAge(t: string | null | undefined, now: number = Date.now()): string {
   if (!t) return '—'
   const sec = Math.max(0, (now - new Date(t).getTime()) / 1000)
-  if (sec < 90) return `${Math.round(sec)}秒前`
-  if (sec < 5400) return `${Math.round(sec / 60)}分前`
-  if (sec < 129600) return `${Math.round(sec / 3600)}時間前`
-  return `${Math.round(sec / 86400)}日前`
+  if (sec < 90) return tx('common.sAgo', { n: Math.round(sec) })
+  if (sec < 5400) return tx('common.minAgo', { n: Math.round(sec / 60) })
+  if (sec < 129600) return tx('common.hAgo', { n: Math.round(sec / 3600) })
+  return tx('common.daysAgo', { n: Math.round(sec / 86400) })
 }
 
 export function fmtNum(v: number | null | undefined, digits = 2): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return '—'
-  return v.toLocaleString('ja-JP', { maximumFractionDigits: digits })
+  return v.toLocaleString(LANGUAGES[language()].number, { maximumFractionDigits: digits })
 }
 
 export function monthOf(dateStr: string): string { return dateStr.slice(0, 7) }

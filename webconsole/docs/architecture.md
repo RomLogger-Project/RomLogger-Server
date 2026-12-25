@@ -78,6 +78,7 @@ web コンテナ（1個, 127.0.0.1 のみ bind）
 | --- | --- |
 | `app/` | シェル（`App.vue`：ナビ・車両選択・テーマ）、`router.ts`、`guard.ts`（未ログインは `/login`、役割で画面を制限。表示の制御だけで、認可はサーバー）、`UserMenu.vue`・`PasswordDialog.vue`（ログイン中の利用者・役割、パスワード変更、ログアウト）、`features.ts`（機能の登録一覧）、`feature.ts`（`FeatureDef` 型）、`nav.ts`、`vuetify.ts`（配色）、`chrome.css`（メニュー・上部バー・カードの塗り分け）、`BrandMark.vue`（アイコンと名称） |
 | `shared/` | 機能をまたぐものだけ：ログイン状態（`auth.ts`、メモリだけに保持し localStorage へ書かない）と認証 API クライアント（`authApi.ts`）、読み取り API クライアントと型（`api.ts`、401 で再ログインへ）、管理 API クライアント（`adminClient.ts`）、UI 状態（`store.ts`）、時刻（`time.ts`・`datetime.ts`）、アイコン、ECharts 登録（`charts/`）、共通部品（`components/`：区分チップ、状態表示、run 表、パラメーター表） |
+| `locales/`・`shared/i18n.ts` | 言語ごとの文言と `tx()`（vue-i18n、MIT）。`main.ts` が 1 言語分だけ読み込んでから `start.ts` でアプリを起動するので、モジュール直下の表（メニュー名など）でも `tx()` を使える。サーバーのエラー文は日本語なので、ほかの言語ではエラーコードから表示する（`shared/serverMessage.ts`） |
 | `features/dashboard` | 概況 |
 | `features/logs` | ログカレンダー、run 詳細 |
 | `features/analysis` | 解析（系列グラフ、比較・統計、分布・散布図、データ品質、プリセット。詳細は [analysis.md](analysis.md)） |

@@ -1,6 +1,7 @@
 // Builds the ECharts option of the analysis chart from a SeriesResponse.
 // Pure (no DOM) so it can be unit-tested. Rules: nulls stay breaks, units are never
 // converted or merged, times are formatted in the display TZ (ECharts would use the browser TZ).
+import { tx } from '@/shared/i18n'
 import { CHART_FONT } from '@/shared/charts/font'
 import { eventLabel } from '@/shared/labels'
 import { store } from '@/shared/store'
@@ -130,7 +131,7 @@ export function buildChart(inp: ChartInput): ChartBuild {
       const own = plotted.filter((s) => (s.unit ?? '') === u)
       const c = own.length === 1 ? colorOf(own[0]) : fg
       return {
-        type: 'value' as const, scale: true, name: u || '(単位なし)', position: i % 2 ? 'right' as const : 'left' as const, offset: Math.floor(i / 2) * axisW,
+        type: 'value' as const, scale: true, name: u || tx('analysis.noUnit2'), position: i % 2 ? 'right' as const : 'left' as const, offset: Math.floor(i / 2) * axisW,
         nameTextStyle: { color: c, fontSize: 11 }, axisLine: { show: true, lineStyle: { color: c } },
         axisLabel: yLabel, splitLine: { show: i === 0, lineStyle: { color: split } },
       }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tx } from '@/shared/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { vehiclesApi, type AdminDevice, type AdminVehicle, type CodeStatus, type RevokeDeviceResult } from '../api'
 import { adminErrorMessage } from '../rules'
@@ -60,48 +61,48 @@ async function revokePending() {
   busyRevokeCodes.value = true; opError.value = null
   try {
     const r = await vehiclesApi.revokePendingCodes(props.vehicleId)
-    notice.value = r.revoked_codes ? `未使用のコード ${r.revoked_codes} 件を取り消しました。` : '取り消す未使用コードはありませんでした。'
+    notice.value = r.revoked_codes ? tx('vehicles.canceledUnusedCodes', { count: r.revoked_codes }) : tx('vehicles.thereWereNoUnusedCodes')
     await load()
   } catch (e) { opError.value = adminErrorMessage(e) } finally { busyRevokeCodes.value = false }
 }
-function onRenamed(v: AdminVehicle) { vehicle.value = v; notice.value = '表示名を変更しました。'; void loadDevices() }
+function onRenamed(v: AdminVehicle) { vehicle.value = v; notice.value = tx('vehicles.theNameWasChanged'); void loadDevices() }
 function openRevoke(d: AdminDevice) { revokeTarget.value = d; revokeOpen.value = true }
 function onRevoked(r: RevokeDeviceResult) {
-  notice.value = r.newly_revoked ? '端末を無効にしました。' : 'この端末はすでに無効でした。'
+  notice.value = r.newly_revoked ? tx('vehicles.theDeviceWasDisabled') : tx('vehicles.thisDeviceWasAlreadyDisabled')
   void load()
 }
 </script>
 
 <template>
   <div>
-    <v-btn variant="text" size="small" :prepend-icon="icons.prev" to="/vehicles" class="mb-2">車両一覧</v-btn>
+    <v-btn variant="text" size="small" :prepend-icon="icons.prev" to="/vehicles" class="mb-2">{{ tx('vehicles.vehicles') }}</v-btn>
     <AdminGate>
       <StateBlock :loading="loading && !vehicle" :error="loadError">
         <template v-if="vehicle">
           <div class="d-flex flex-wrap align-center ga-2 mb-1">
             <h2 class="text-title-large" data-test="vehicle-title">{{ vehicle.display_name }}</h2>
-            <v-btn size="small" variant="text" data-test="vehicle-rename" @click="renameOpen = true">表示名を変更</v-btn>
+            <v-btn size="small" variant="text" data-test="vehicle-rename" @click="renameOpen = true">{{ tx('vehicles.rename') }}</v-btn>
             <v-spacer />
-            <v-btn variant="text" :prepend-icon="icons.refresh" :loading="loading" @click="load">更新</v-btn>
+            <v-btn variant="text" :prepend-icon="icons.refresh" :loading="loading" @click="load">{{ tx('vehicles.refresh') }}</v-btn>
           </div>
           <div class="text-caption text-medium-emphasis mb-3">
-            車両 ID <span class="mono">{{ vehicle.vehicle_id }}</span>・登録 {{ fmtDateTime(vehicle.created_at, store.displayTz, false) }}・最終受信
-            <template v-if="vehicle.last_received_at">{{ fmtDateTime(vehicle.last_received_at, store.displayTz, false) }}（{{ fmtAge(vehicle.last_received_at) }}）</template>
-            <template v-else>未受信</template>
+            {{ tx('vehicles.vehicleId') }} <span class="mono">{{ vehicle.vehicle_id }}</span>{{ tx('vehicles.registeredLastReceived', { time: fmtDateTime(vehicle.created_at, store.displayTz, false) }) }}
+            <template v-if="vehicle.last_received_at">{{ tx('common.joinNameId', { name: fmtDateTime(vehicle.last_received_at, store.displayTz, false), id: fmtAge(vehicle.last_received_at) }) }}</template>
+            <template v-else>{{ tx('vehicles.never') }}</template>
           </div>
           <v-alert v-if="notice" type="success" variant="tonal" density="compact" closable class="mb-2" data-test="admin-notice" @click:close="notice = null">{{ notice }}</v-alert>
           <ErrorAlert :message="opError" @close="opError = null" />
 
           <v-card class="mb-4">
-            <v-card-title class="text-title-medium">ペアリングコード</v-card-title>
+            <v-card-title class="text-title-medium">{{ tx('vehicles.pairingCode') }}</v-card-title>
             <v-card-text>
               <div class="d-flex flex-wrap align-center ga-2 mb-2">
-                <v-btn color="primary" variant="flat" :disabled="!enrollmentEnabled" data-test="detail-issue" @click="issueOpen = true">コードを発行</v-btn>
-                <v-btn variant="tonal" color="warning" :disabled="!vehicle.pending_code" :loading="busyRevokeCodes" data-test="detail-revoke-codes" @click="revokePending">未使用コードを取消</v-btn>
-                <span v-if="vehicle.pending_code" class="text-body-2" data-test="detail-pending">有効なコードあり（期限 {{ fmtDateTime(vehicle.pending_code.expires_at, store.displayTz) }}）</span>
+                <v-btn color="primary" variant="flat" :disabled="!enrollmentEnabled" data-test="detail-issue" @click="issueOpen = true">{{ tx('vehicles.issueCode') }}</v-btn>
+                <v-btn variant="tonal" color="warning" :disabled="!vehicle.pending_code" :loading="busyRevokeCodes" data-test="detail-revoke-codes" @click="revokePending">{{ tx('vehicles.cancelUnusedCodes') }}</v-btn>
+                <span v-if="vehicle.pending_code" class="text-body-2" data-test="detail-pending">{{ tx('vehicles.hasAnActiveCodeExpires', { time: fmtDateTime(vehicle.pending_code.expires_at, store.displayTz) }) }}</span>
               </div>
-              <p v-if="me && !enrollmentEnabled" class="text-body-2 text-medium-emphasis mb-2" data-test="enrollment-disabled">サーバーでペアリングが無効になっているため、コードを発行できません。</p>
-              <StateBlock :error="codesError" :empty="!codes.length" empty-text="発行履歴はありません">
+              <p v-if="me && !enrollmentEnabled" class="text-body-2 text-medium-emphasis mb-2" data-test="enrollment-disabled">{{ tx('vehicles.pairingIsDisabledOnThe') }}</p>
+              <StateBlock :error="codesError" :empty="!codes.length" :empty-text="tx('vehicles.noCodesIssuedYet')">
                 <CodeHistoryTable :codes="codes" />
               </StateBlock>
             </v-card-text>
@@ -110,9 +111,9 @@ function onRevoked(r: RevokeDeviceResult) {
           <LoggerDefinitionCard :key="definitionKey" :vehicle-id="vehicle.vehicle_id" class="mb-4" />
 
           <v-card>
-            <v-card-title class="text-title-medium">端末</v-card-title>
+            <v-card-title class="text-title-medium">{{ tx('common.device') }}</v-card-title>
             <v-card-text>
-              <StateBlock :error="devicesError" :empty="!devices.length" empty-text="端末がありません。ペアリングコードで登録してください。">
+              <StateBlock :error="devicesError" :empty="!devices.length" :empty-text="tx('vehicles.noDevicesRegisterOneWith')">
                 <DevicesTable :devices="devices" @revoke="openRevoke" />
               </StateBlock>
             </v-card-text>

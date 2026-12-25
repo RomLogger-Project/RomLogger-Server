@@ -1,4 +1,6 @@
 // Typed client for the auth endpoints (docs/interfaces/web_auth_v1.md §4).
+import { tx } from '@/shared/i18n'
+import { serverMessage } from '@/shared/serverMessage'
 import { ApiError, type ApiErrorBody } from '@/shared/api'
 import { noteResponse, postHeaders, sessionExpired, type AuthConfig, type AuthMode, type Role, type Session } from '@/shared/auth'
 
@@ -19,7 +21,7 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
   let headers: Record<string, string> = { Accept: 'application/json' }
   if (method === 'POST') {
     const h = postHeaders(path, body)
-    if (!h) { sessionExpired(); throw new ApiError(401, 'unauthenticated', 'ログインが必要です') }
+    if (!h) { sessionExpired(); throw new ApiError(401, 'unauthenticated', tx('common.pleaseLogIn')) }
     headers = h
   }
   let res: Response
@@ -29,14 +31,14 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
       body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined,
     })
   } catch {
-    throw new ApiError(0, 'network', 'サーバーに接続できません')
+    throw new ApiError(0, 'network', tx('common.cannotConnectToTheServer2'))
   }
   const data = res.status === 204 ? null : await res.json().catch(() => null)
   if (!res.ok) {
     const e = (data as ApiErrorBody | null)?.error
     const code = e?.code ?? 'http_' + res.status
     noteResponse(res.status, path, code)
-    throw new ApiError(res.status, code, e?.message ?? `エラー (${res.status})`)
+    throw new ApiError(res.status, code, serverMessage(e?.code, e?.message, res.status))
   }
   return data as T
 }
@@ -70,7 +72,7 @@ export function safeAuthorizationUrl(raw: unknown): string | null {
 export async function startSso(purpose: 'login' | 'link'): Promise<void> {
   const r = await authApi.oidcStart(purpose)
   const url = safeAuthorizationUrl(r.authorization_url)
-  if (!url) throw new ApiError(502, 'sso_failed', 'SSO の開始に失敗しました')
+  if (!url) throw new ApiError(502, 'sso_failed', tx('common.couldNotStartSso'))
   window.location.assign(url)
 }
 
