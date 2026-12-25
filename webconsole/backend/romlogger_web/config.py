@@ -12,8 +12,7 @@ from dataclasses import dataclass, field
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Alembic heads of the Server whose read contract was verified. Older schemas do not have the
-# columns of 0019 (vehicle access), so they cannot be listed here. 0020 only
-# adds a table that the web role cannot read.
+# tables of 0020 (ten-second summaries) and 0021 (segment summary), so they cannot be listed here.
 KNOWN_SCHEMA_VERSIONS = ("0022_run_time_index",)
 
 

@@ -9,7 +9,10 @@ export default {
   routes: [{
     path: '/analysis', component: () => import('./AnalysisLayout.vue'),
     children: [
-      { path: '', component: () => import('./AnalysisPage.vue'), meta: { title: tx('common.analysis') } },
+      // Links made before the check view existed point here with the parameters of a chart.
+      { path: '', component: () => import('./CheckPage.vue'), meta: { title: tx('common.analysis') },
+        beforeEnter: (to) => (['params', 'preset', 'from'].some((k) => to.query[k]) ? { path: '/analysis/series', query: to.query } : true) },
+      { path: 'series', component: () => import('./AnalysisPage.vue'), meta: { title: tx('analysis.analysisSeries') } },
       { path: 'compare', component: () => import('./ComparePage.vue'), meta: { title: tx('analysis.analysisCompare') } },
       { path: 'distribution', component: () => import('./DistributionPage.vue'), meta: { title: tx('analysis.analysisDistribution') } },
       { path: 'quality', component: () => import('./QualityPage.vue'), meta: { title: tx('analysis.analysisDataQuality') } },

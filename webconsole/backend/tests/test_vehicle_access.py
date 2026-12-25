@@ -55,8 +55,9 @@ def test_every_vehicle_route_hides_other_vehicles(app, member, va, vb):
     assert len(found) >= 15
     for p in found:
         url = re.sub(r"\{run_id\}", vb, p)
-        assert c.get(url.replace("{vid}", va), params=QUERY).status_code in (200, 404), p
-        r = c.get(url.replace("{vid}", vb), params=QUERY)
+        query = {**QUERY, "run_id": vb} if p.endswith("/checks") else QUERY
+        assert c.get(url.replace("{vid}", va), params=query).status_code in (200, 404), p
+        r = c.get(url.replace("{vid}", vb), params=query)
         assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", (p, r.text[:200])
         assert r.json()["error"]["message"] == "車両が見つかりません", p
 

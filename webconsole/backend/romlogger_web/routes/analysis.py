@@ -18,6 +18,7 @@ from fastapi import Query, Request
 
 from .. import queries as q
 from ..db import DataError
+from ..drive_checks import check_run
 from ..http import DataQ, Ctx, _parse_date, _parse_dt, _pids, bad, local_day_bounds
 from ..queries import analysis as qa
 from ..queries import pairing as qp
@@ -155,6 +156,16 @@ def register(app, c: Ctx) -> None:
         with database.read() as conn:
             vehicle_scope(conn, vid, request)
             return qp.pairs(conn, vid, px, py, parse_targets(conn, c, vid, targets, z), data, tolerance_ms)
+
+    @app.get("/api/vehicles/{vid}/analysis/checks")
+    def checks(request: Request, vid: UUID, run_id: UUID, data: DataQ = "real"):
+        checker.require()
+        with database.read() as conn:
+            vehicle_scope(conn, vid, request)
+            win = _window(conn, vid, run_id, None, None, s.series_max_span_hours)
+            return {"run_id": str(run_id), "data": data,
+                    "window": None if win is None else {"from": q._iso(win[0]), "to": q._iso(win[1])},
+                    **check_run(conn, vid, run_id, q.profiles(conn, vid), data == "synthetic")}
 
     @app.get("/api/vehicles/{vid}/analysis/quality")
     def quality(request: Request, vid: UUID, targets: str, data: DataQ = "real", tz: str | None = None):

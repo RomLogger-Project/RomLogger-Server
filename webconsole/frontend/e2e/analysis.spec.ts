@@ -73,8 +73,8 @@ test('比較・分布・品質・プリセット保存（合成データ）', as
   await shot('3-quality')
 
   // 5. the 解析 menu entry stays active on sub views; time series tab still works
-  await page.locator('[data-test="tab-analysis"]').click()
-  await expect(page).toHaveURL(/\/analysis(\?|$)/)
+  await page.locator('[data-test="tab-series"]').click()
+  await expect(page).toHaveURL(/\/analysis\/series(\?|$)/)
   expect(external).toEqual([])
 })
 
@@ -83,4 +83,24 @@ test('試験データだけの日は値を作らない（品質・比較）', as
   await expect(page.locator('[data-test="quality-target"]')).toContainText('データなし')
   await page.goto('/analysis/compare?targets=day:2026-12-15&params=P8')
   await expect(page.locator('[data-test="cmp-row"]')).toContainText('データなし')
+})
+
+test('点検：外れた値を文とグラフで示し、判定できないものを分ける', async ({ page }, info) => {
+  await page.goto('/analysis')
+  const finding = page.locator('[data-test="check-finding"]')
+  await expect(finding).toHaveCount(1, { timeout: 20_000 })
+  await expect(finding).toContainText('ノック補正のあと、点火時期の学習値（IAM）が下がった')
+  await expect(finding.locator('[data-test="check-big"]')).toHaveText('1 → 0.5')
+  await expect(finding.locator('[data-test="check-chart"] canvas').first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[data-test="check-row-knock"]')).toContainText('確認が必要')
+  await expect(page.locator('[data-test="check-row-coolant"]')).toContainText('範囲内')
+  await expect(page.locator('[data-test="check-skipped"]')).toContainText('目標過給圧との差')
+  await expect(page.locator('[data-test="check-flow"] canvas').first()).toBeVisible({ timeout: 20_000 })
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+  expect(wide).toBeLessThanOrEqual(0)
+  if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/check-${info.project.name}.png`, fullPage: true }) }
+  // The chart of the time series opens with the same parameters and time.
+  await page.locator('[data-test="check-open-series"]').click()
+  await expect(page).toHaveURL(/\/analysis\/series\?run=.+params=E1/)
+  await expect(page.locator('[data-test="analysis-chart"] canvas').first()).toBeVisible({ timeout: 20_000 })
 })

@@ -69,6 +69,28 @@ def _scope(principal, args: dict, now: datetime) -> dict:
             "include_synthetic": c.parse_bool(args.get("include_synthetic"), "include_synthetic")}
 
 
+# ---- drive checks (drive_checks.py) ------------------------------------------------
+NOTE_CHECKS = ("fixed rules from published reference values for US Subaru EJ engines, not a diagnosis; "
+               "whether they fit this car is not confirmed")
+
+
+def parse_check(principal, args: dict) -> dict:
+    vid = c.authorize_vehicle(principal, args.get("vehicle_id"))
+    c.check_keys(args, {"vehicle_id", "run_id", "include_synthetic"})
+    raw = args.get("run_id")
+    return {"vehicle_id": vid, "run_id": None if raw is None else c.parse_uuid(raw, "run_id"),
+            "include_synthetic": c.parse_bool(args.get("include_synthetic"), "include_synthetic")}
+
+
+def build_check(run: dict | None, result: dict | None) -> dict:
+    """run: {run_id, first, last, synthetic}. No run: nothing was measured (yet)."""
+    if run is None:
+        return {"run": None, "findings": [], "checks": [], "not_judged": [], "wrong_readings": [],
+                "truncated": False, "notes": [NOTE_CHECKS]}
+    return {"run": {"run_id": str(run["run_id"]), "from": c.iso(run["first"]), "to": c.iso(run["last"]),
+                    "synthetic": run["synthetic"]}, **result, "notes": [NOTE_CHECKS]}
+
+
 # ---- drive report ---------------------------------------------------------------
 def parse_report(principal, args: dict, now: datetime) -> dict:
     q = _scope(principal, args, now)

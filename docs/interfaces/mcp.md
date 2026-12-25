@@ -42,6 +42,7 @@
 | `list_measurement_runs` | 参照 / reader | vehicle_id、session_id、時間範囲 | 計測実行・セグメント・プロファイル版 |
 | `query_telemetry` | 参照 / reader | **行・列・条件・ソート・ページ** | 生サンプル、欠測・品質、next_cursor |
 | `get_telemetry_stats` | 参照 / reader | queryと同じ対象範囲／対象列 | 集計値＋品質上の制約 |
+| `check_drive` | 参照 / reader | run（省略時は最新） | 目安の範囲から外れた値と、判定できなかった項目（[drive_checks_v1](drive_checks_v1.md)） |
 | `get_drive_report` | 参照 / reader | run または期間（省略時は最新の run） | 走行全体の要約と時間ごとの推移（[read_model_v1 §8](read_model_v1.md)） |
 | `find_moments` | 参照 / reader | 条件、一緒に見る項目 | 条件に合う場面と、その前後の値（同上） |
 | `list_events` | 参照 / reader | vehicle_id、時刻、重大度、unread、cursor | 監視・取得・操作イベント |

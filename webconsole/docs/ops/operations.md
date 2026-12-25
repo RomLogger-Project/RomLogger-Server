@@ -190,6 +190,10 @@ networks:
 - `WEB_SCHEMA_VERSIONS` を明示している場合は `0022_run_time_index` を加える。
 - 更新直後に `VACUUM (ANALYZE) v1_records, v1_values` を1回実行すると、すぐに速くなる。実行しなくても autovacuum が後から行う。
 
+### 6.5.10 「点検」の追加（DB の版は変わらない）
+
+Web の「点検」は `v1_value_buckets` も読む。DB が `0022_run_time_index` のままでも、**新しい `web` に入れ替える前に、新しいコードの `web-role-setup` を実行する**。省くと Web のデータは 503 になる。旧 `web` は、この権限が付くと契約の検査で止まるので、続けて `web` を入れ替え、戻すときは旧コードの `web-role-setup` も実行する。`product-mcp` も入れ替える（`check_drive`）。
+
 ### 6.6 #139 の構成（0009 稼働中・Web は loopback の閲覧のみ）からの移行（W6、別承認）
 
 #139 時点の本番は DB `0009_admin_audit`、api-v1／product-mcp は 0009 用イメージ、Web は W6 以前（アプリのログインなし）の閲覧だけを 127.0.0.1:18091 で起動、管理 API と外部公開は未設定です。W6 は **migration を追加しない**ので、DB・api-v1・product-mcp は触らず、Web（と任意で admin-api）だけを入れ替えます。取り込み・MCP は止まりません。

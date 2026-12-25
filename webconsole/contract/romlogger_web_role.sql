@@ -4,7 +4,7 @@
 --                (alembic head 0008_device_enrollment). Also valid at 0009_admin_audit:
 --                0009 only adds v1_admin_audit, which this role deliberately cannot read
 --                (management data goes through the admin API, never this role).
--- Needs 0021_segment_summary or later (v1_segment_summary).
+-- Needs 0021_segment_summary or later (v1_value_buckets, v1_segment_summary).
 -- Applying this to the production database is a SEPARATE, owner-approved change.
 -- See docs/db-read-contract.md for the column list, the reasons, and the
 -- privileges this role must NOT have (the app verifies them at runtime and
@@ -67,6 +67,9 @@ GRANT SELECT (record_id, device_id, vehicle_id, run_id, segment_id, kind, sequen
   captured_at, source_kind, sensor_kind, profile_revision_id, payload, received_at)
   ON public.v1_records TO romlogger_web;
 GRANT SELECT (record_id, parameter_id, value) ON public.v1_values TO romlogger_web;
+-- Ten-second summaries: the drive checks decide from these which records to read (0020).
+GRANT SELECT (segment_id, parameter_id, synthetic, bucket_start, run_id, profile_revision_id, n, lo, hi,
+  first_at, last_at) ON public.v1_value_buckets TO romlogger_web;
 GRANT SELECT (snapshot_id, device_id, vehicle_id, logger_version, observed_at, created_at)
   ON public.v1_capability_snapshots TO romlogger_web;
 GRANT SELECT (snapshot_id, parameter_id, name, unit, availability)

@@ -2,6 +2,14 @@
 
 設計と実装の両方を追跡する。GitHub PRとCI結果、未着手の機能の正本は[実装進捗](../docs/implementation_progress.md)。
 
+## [点検] 目安の範囲から外れた値をサーバー側で検出する（2026-12-25、未反映）
+
+### Added
+- MCP `check_drive` と Web「解析 → 点検」：1回の記録を、公開の目安と走行条件に当てはめ、確認が必要な項目・範囲内の項目・判定できなかった項目・正しく読み取れていない値に分ける。AI は使わない。契約は [drive_checks_v1](../docs/interfaces/drive_checks_v1.md)
+
+### Changed
+- Web の時系列は `/analysis/series` に移した。Web のロールは `v1_value_buckets` も読む（migration はない。`web-role-setup` が必要）
+
 ## [解析グラフ] しばらく使わなかった後の1回目が時間切れになる不具合を修正（2026-12-25）
 
 ### Fixed
