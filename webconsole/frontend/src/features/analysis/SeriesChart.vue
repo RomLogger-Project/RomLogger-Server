@@ -3,17 +3,17 @@
 // only renders it and reports the zoomed time range.
 import { computed, watch } from 'vue'
 import { useDisplay, useTheme } from 'vuetify'
-import type { Marker, Series } from '@/shared/api'
+import type { Series } from '@/shared/api'
 import { VChart } from '@/shared/charts/echarts'
 import { buildChart, type Layout } from '@/features/analysis/seriesChart'
 
-const props = defineProps<{ series: Series[]; markers: Marker[]; layout: Layout; tz: string }>()
+const props = defineProps<{ series: Series[]; layout: Layout; tz: string }>()
 const emit = defineEmits<{ zoom: [range: [number, number] | null]; layout: [effective: Layout] }>()
 
 const theme = useTheme()
 const { smAndDown } = useDisplay()
 const built = computed(() => buildChart({
-  series: props.series, markers: props.markers, layout: props.layout, tz: props.tz, dark: theme.current.value.dark, compact: smAndDown.value,
+  series: props.series, layout: props.layout, tz: props.tz, dark: theme.current.value.dark, compact: smAndDown.value,
 }))
 // A rebuilt chart starts unzoomed.
 watch(built, (b) => { emit('layout', b.layout); emit('zoom', null) }, { immediate: true })

@@ -2,6 +2,7 @@
 import csv
 import io
 
+import psycopg
 import pytest
 
 from authutil import logged_in, make_settings
@@ -149,6 +150,42 @@ def test_series_missing_breaks_and_stats(client, va, run_ids):
     assert [m["event_type"] for m in r.json()["markers"]] == ["logger_started", "gnss_unavailable"]
     pts = [p for p in s["P8"]["points"] if p]
     assert all(a[0] <= b[0] for a, b in zip(pts, pts[1:]))
+
+
+def test_series_together_equals_one_by_one_without_more_queries(pg, va, monkeypatch):
+    p = {"from": "2026-12-10T00:00:00Z", "to": "2026-12-12T12:00:00Z", "max_points": 1000}
+    pids = ["P8", "P58", "gnss.speed", "P25", "NOPE"]           # P25: two units, two revisions
+    calls = []
+    execute = psycopg.Connection.execute
+
+    def counted(self, query, *a, **kw):
+        calls.append(query)
+        return execute(self, query, *a, **kw)
+
+    monkeypatch.setattr(psycopg.Connection, "execute", counted)
+
+    db = Database(make_settings(pg["web_url"], series_max_span_hours=72))
+    with logged_in(create_app(db.settings, db), "viewer") as c:
+        def get(ids):
+            calls.clear()
+            r = c.get(f"/api/vehicles/{va}/series", params={**p, "parameter_ids": ",".join(ids)})
+            assert r.status_code == 200, r.text
+            return r.json(), sum("v1_records r" in q for q in calls)
+
+        together, queries = get(pids)
+        alone = [get([x]) for x in pids]
+    db.close()
+    assert queries <= max(n for _, n in alone)                  # the cost of one parameter
+    key = ("parameter_id", "unit", "name", "raw_count", "downsampled", "stats", "missing_reason")
+    single = [s for r, _ in alone for s in r["series"]]
+    for a, b in zip(together["series"], single, strict=True):
+        for st in filter(None, (a["stats"], b["stats"])):
+            st["mean"] = round(st["mean"], 6)                   # the order of a float sum varies
+        assert [a[k] for k in key] == [b[k] for k in key]
+    raw = {s["parameter_id"]: s["points"] for s in together["series"] if not s["downsampled"]}
+    assert all(raw[s["parameter_id"]] == s["points"] for s in single
+               if s["parameter_id"] in raw and not s["downsampled"])
+    assert together["notes"] == ["unit_conflict:P25"]
 
 
 def test_series_never_mixes_real_and_synthetic(client, va, run_ids):
