@@ -1,6 +1,6 @@
 # 旧PoC README（legacy、2026-10 時点の内容を保存）
 
-> **このページは履歴資料です。** 2026-12-20（S6）まで本リポジトリのルート README だった旧PoC（`compose.yaml`／Caddy／静的 Bearer `/mcp`／匿名 `voice-demo`／X270 模擬エージェント）の説明を、内容を変えずに移したものです。旧PoCのコード・Compose は削除も無効化もしていませんが、**製品の推奨手順ではありません**。匿名 `voice-demo` は合成値専用で、製品の利用方法として使わないでください。現行の製品版は [ルート README](../../README.md) と [ドキュメント一覧](../README.md) から辿ってください。
+> **このページは履歴資料です。** 2026-12-20（S6）まで本リポジトリのルート README だった旧PoC（`compose.poc.yaml`／Caddy／静的 Bearer `/mcp`／匿名 `voice-demo`／X270 模擬エージェント）の説明を、内容を変えずに移したものです。旧PoCのコード・Compose は削除も無効化もしていませんが、**製品の推奨手順ではありません**。匿名 `voice-demo` は合成値専用で、製品の利用方法として使わないでください。現行の製品版は [ルート README](../../README.md) と [ドキュメント一覧](../README.md) から辿ってください。
 
 ---
 
@@ -14,13 +14,13 @@ ChatGPT's custom MCP registration UI offers OAuth, No authentication, or OAuth/N
 
 For a **temporary proof of concept only**, enable a separate public demo MCP that reads a single synthetic test row already loaded into the database (`poc_001`, `segment=1`, `seq=1`; only `TEST_RPM` and `TEST_ECT`). It has **no executable command submission, SQL access, access to other sessions, or ECU control tool**. Optional tools may store short-lived proposals but cannot dispatch them without interactive server-admin approval and X270 local arming. Do not change it to return live vehicle data without introducing user authentication.
 
-This is an optional Compose overlay so it does not overwrite local `compose.yaml` edits (such as the host port changed to `18767`).
+This is an optional Compose overlay so it does not overwrite local `compose.poc.yaml` edits (such as the host port changed to `18767`).
 
 ```bash
 git pull --ff-only
-docker compose -f compose.yaml -f compose.voice-demo.yaml up -d --build voice-demo
-docker compose -f compose.yaml -f compose.voice-demo.yaml restart proxy
-docker compose -f compose.yaml -f compose.voice-demo.yaml ps
+docker compose -f compose.poc.yaml -f compose.voice-demo.yaml up -d --build voice-demo
+docker compose -f compose.poc.yaml -f compose.voice-demo.yaml restart proxy
+docker compose -f compose.poc.yaml -f compose.voice-demo.yaml ps
 ```
 
 On the current test host where the proxy binds to `127.0.0.1:18767`:
@@ -62,7 +62,7 @@ After pushing new code to the repository:
 
 ```bash
 git pull --ff-only
-docker compose -f compose.yaml -f compose.voice-demo.yaml up -d --build voice-demo
+docker compose -f compose.poc.yaml -f compose.voice-demo.yaml up -d --build voice-demo
 ```
 
 Only the `voice-demo` container is recreated. In the ChatGPT custom MCP UI,

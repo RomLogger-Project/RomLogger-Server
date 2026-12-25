@@ -94,10 +94,10 @@ jobs:
           MCP_BACKEND=mock
           ENV
       - name: Validate Compose overlay
-        run: docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml config -q
+        run: docker compose -f compose.poc.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml config -q
       - name: Start product MCP + PostgreSQL (loopback only)
         run: |
-          docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d --build db product-mcp
+          docker compose -f compose.poc.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d --build db product-mcp
           for i in $(seq 1 40); do
             if curl --fail --silent http://127.0.0.1:18090/healthz; then echo; echo "healthz: PASS"; break; fi
             sleep 2
@@ -116,11 +116,11 @@ jobs:
           print("metadata: PASS")'
       - name: Grant CLI works in the container against 0007
         run: |
-          docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml exec -T product-mcp \
+          docker compose -f compose.poc.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml exec -T product-mcp \
             python -m product_mcp.admin add-subject --subject 'https://issuer.ci.invalid|ci-user' --actor ci
       - name: Logs on failure
         if: failure()
-        run: docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml logs --tail=100 db product-v1-migrate product-mcp
+        run: docker compose -f compose.poc.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml logs --tail=100 db product-v1-migrate product-mcp
       - name: Stop disposable containers
         if: always()
-        run: docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml down -v
+        run: docker compose -f compose.poc.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml down -v

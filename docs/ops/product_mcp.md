@@ -67,7 +67,7 @@ ChatGPT/Claude ──HTTPS──> Cloudflare＋cloudflared＋nginx（deploy/ingr
 
 ```bash
 python -m product_v1.migrate upgrade          # 0007_mcp_authz を含む
-docker compose -f compose.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d --build product-mcp
+docker compose -f compose.poc.yaml -f compose.product-v1.yaml -f compose.product-mcp.yaml up -d --build product-mcp
 curl -s http://127.0.0.1:18090/healthz        # {"status":"ok",...}（DB/付与表に到達できなければ 503）
 ```
 

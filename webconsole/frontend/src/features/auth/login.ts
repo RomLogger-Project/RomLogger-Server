@@ -29,6 +29,7 @@ export function loginView(c: AuthConfig): LoginView {
 export const SSO_UNAVAILABLE_NOTE = tx('auth.theSsoSettingsAreInvalid')
 export const EXPIRED_MESSAGE = tx('auth.yourSessionHasExpiredPlease')
 export const SETUP_COMMAND = 'python -m romlogger_web.auth.cli create-owner --username <name>'
+export const SETUP_LOG_COMMAND = 'docker compose logs web'
 export const RECOVERY_COMMAND = 'python -m romlogger_web.auth.cli set-mode local'
 
 /** Messages for POST /api/auth/login, /api/auth/oidc/start errors. One message for all bad credentials. */
@@ -60,12 +61,29 @@ export function callbackErrorMessage(raw: unknown): string | null {
   return CALLBACK_ERRORS[code] ?? tx('auth.loginFailedPleaseTryAgain')
 }
 
+export function newPasswordProblems(password: string): string[] {
+  const n = [...password].length
+  return n < 12 ? [tx('auth.theNewPasswordMustBe')] : n > 256 ? [tx('auth.theNewPasswordCanBe')] : []
+}
+
+const SETUP_ERRORS: Record<string, string> = {
+  invalid_setup_code: tx('auth.theSetupCodeIsWrong'),
+  invalid_username: tx('access.invalidUsername'),
+  weak_password: tx('common.theNewPasswordDoesNot'),
+  already_set_up: tx('auth.setupIsAlreadyDone'),
+  unauthenticated: tx('auth.setupIsAlreadyDone'),
+  csrf_rejected: tx('common.reloadThePageAndTry'),
+  network: tx('common.cannotConnectToTheServer'),
+}
+export function setupErrorMessage(code: string): string {
+  return SETUP_ERRORS[code] ?? tx('common.couldNotSave')
+}
+
 /** Client-side check of the password-change form (server re-checks). */
 export function passwordProblems(current: string, next: string, confirm: string): string[] {
   const p: string[] = []
   if (!current) p.push(tx('auth.enterYourCurrentPassword'))
-  if ([...next].length < 12) p.push(tx('auth.theNewPasswordMustBe'))
-  if ([...next].length > 256) p.push(tx('auth.theNewPasswordCanBe'))
+  p.push(...newPasswordProblems(next))
   if (next !== confirm) p.push(tx('auth.thePasswordsDoNotMatch'))
   if (current && next && current === next) p.push(tx('auth.theNewPasswordMustDiffer'))
   return p

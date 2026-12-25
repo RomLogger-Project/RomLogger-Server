@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { modeOptions, settingsErrorMessage, switchEffect } from './access'
 
-const oidc = (configured: boolean) => ({ configured, issuer: null, client_id: null, redirect_uri: null, scopes: null, client_secret_set: false, label: null })
+const oidc = (configured: boolean) => ({ configured, issuer: null, client_id: null, redirect_uri: null, scopes: null, client_secret_set: false, label: null, locked: false })
 const opt = (r: ReturnType<typeof modeOptions>, m: string) => r.find((o) => o.mode === m)!
 
 describe('modeOptions', () => {

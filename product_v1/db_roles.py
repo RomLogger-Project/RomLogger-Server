@@ -156,7 +156,8 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "admin": {
         "v1_vehicles": ("display_name",),        # rename; also enables SELECT ... FOR UPDATE
-        "v1_devices": ("revoked_at",),           # credentials.revoke_device
+        # credentials.revoke_device; which device may receive remote changes (Web Console)
+        "v1_devices": ("revoked_at", "plan_delivery_mode"),
         "v1_enrollment_codes": ("revoked_at",),  # supersede/revoke pending codes
         "v1_tasks": ("state",),                  # measurement.approval (W4)
         "v1_approval_scopes": ("revoked_at",),

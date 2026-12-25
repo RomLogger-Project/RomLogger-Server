@@ -32,8 +32,8 @@ jobs:
           EOF
       - name: Validate compose and build
         run: |
-          docker compose -f compose.yaml -f compose.voice-demo.yaml config -q
-          docker compose -f compose.yaml -f compose.voice-demo.yaml up -d --build
+          docker compose -f compose.poc.yaml -f compose.voice-demo.yaml config -q
+          docker compose -f compose.poc.yaml -f compose.voice-demo.yaml up -d --build
       - name: Check health, authorization and demo MCP
         run: |
           for i in $(seq 1 20); do
@@ -51,7 +51,7 @@ jobs:
             | python -c 'import sys,json; d=json.load(sys.stdin); n={x["name"] for x in d["result"]["tools"]}; assert {"get_demo_vehicle_status","propose_demo_profile_switch","get_demo_request_status"} <= n'
       - name: Exercise PostgreSQL command and voice approval round trip
         run: |
-          docker compose -f compose.yaml -f compose.voice-demo.yaml exec -T api python - <<'PY'
+          docker compose -f compose.poc.yaml -f compose.voice-demo.yaml exec -T api python - <<'PY'
           import subprocess
           import sys
           from app import store
@@ -84,7 +84,7 @@ jobs:
           PY
       - name: Verify selftest-only filtering and block real ECU leakage
         run: |
-          docker compose -f compose.yaml -f compose.voice-demo.yaml exec -T api python - <<'PY'
+          docker compose -f compose.poc.yaml -f compose.voice-demo.yaml exec -T api python - <<'PY'
           from app import store
           import time
           store.init()
@@ -119,7 +119,7 @@ jobs:
             | python -c 'import sys,json; d=json.load(sys.stdin); p=json.loads(d["result"]["content"][0]["text"]); assert not d["result"]["isError"] and p["available"] and p["engine_rpm"]==3233 and not p["live"]'
       - name: Capture compose logs on failure
         if: failure()
-        run: docker compose -f compose.yaml -f compose.voice-demo.yaml logs --tail=120
+        run: docker compose -f compose.poc.yaml -f compose.voice-demo.yaml logs --tail=120
       - name: Shutdown
         if: always()
-        run: docker compose -f compose.yaml -f compose.voice-demo.yaml down -v
+        run: docker compose -f compose.poc.yaml -f compose.voice-demo.yaml down -v

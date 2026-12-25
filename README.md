@@ -36,12 +36,12 @@ flowchart LR
 | 製品 Agent API | `product_v1.api:app`（FastAPI）。端末 Bearer 認証、原子的 ACK | [product_v1/](product_v1/README.md) |
 | 製品 MCP | `python -m product_mcp`（FastMCP の OAuth プロキシ＋Entra ID）。付与表による reader／planner と車両スコープ | [product_mcp/](product_mcp/README.md) |
 | DB | PostgreSQL 16、Alembic（`python -m product_v1.migrate`）。現行 head は `0014_latest_values` | `product_v1/migrations/` |
-| 本番 Compose | `compose.production.yaml`（`--env-file .env.production`、単体で使う。旧 `compose.yaml` と重ねない） | [本番運用の最小準備](docs/ops/production_readiness.md) |
+| 本番 Compose | `compose.production.yaml`（`--env-file .env.production`、単体で使う。旧 `compose.poc.yaml` と重ねない） | [本番運用の最小準備](docs/ops/production_readiness.md) |
 | 入口 | nginx と Cloudflare named tunnel（`deploy/ingress/compose.ingress.yaml`、製品 Compose とは独立） | [入口 README](deploy/ingress/README.md) |
 | Web Console（任意） | `webconsole/`（閲覧 SPA＋API、読み取り専用ロール `romlogger_web`）と管理 API `product_v1/admin_api`（専用ロール `romlogger_admin`、内部 network のみ）。本番 Compose への任意 overlay `compose.webconsole.yaml`（例、適用はオーナー承認後）。既定の本番構成には含まれません。Web はアプリ自身のログインが必須（既定はユーザー名・パスワード、汎用 OIDC SSO は任意、Cloudflare Access は不要で任意の外側の層）。最初の owner は `docker compose ... exec web python -m romlogger_web.auth.cli create-owner --username <name>` で作成。管理 API へは Web が署名する owner assertion で接続 | [webconsole/README.md](webconsole/README.md)、[認証の運用](webconsole/docs/ops/operations.md)（§7）、[Web 認証契約](docs/interfaces/web_auth_v1.md) |
-| ローカル開発用 | `compose.yaml` + `compose.product-v1.yaml` + `compose.product-mcp.yaml`（loopback のみ） | [Server runbook](docs/ops/server_runbook.md) |
+| ローカル開発用 | `compose.poc.yaml` + `compose.product-v1.yaml` + `compose.product-mcp.yaml`（loopback のみ） | [Server runbook](docs/ops/server_runbook.md) |
 
-Traefik や Authentik などは使っていません。旧PoC の Caddy（`Caddyfile`）は旧 `compose.yaml` 専用です。
+Traefik や Authentik などは使っていません。旧PoC の Caddy（`Caddyfile`）は旧 `compose.poc.yaml` 専用です。
 
 ## できること（現行実装の範囲）
 
@@ -91,7 +91,7 @@ docker compose -f compose.production.yaml --env-file .env.production --profile o
 
 ## 旧PoC について
 
-2026年10月の旧PoC（`app/`、`compose.yaml`、静的 Bearer の `/mcp`、匿名の `voice-demo`、X270 模擬エージェント）はリポジトリに残っていますが、製品の手順ではありません。説明は [旧PoC README](docs/legacy/poc_readme.md) に移しました。
+2026年10月の旧PoC（`app/`、`compose.poc.yaml`、静的 Bearer の `/mcp`、匿名の `voice-demo`、X270 模擬エージェント）はリポジトリに残っていますが、製品の手順ではありません。説明は [旧PoC README](docs/legacy/poc_readme.md) に移しました。
 
 ## ライセンス
 

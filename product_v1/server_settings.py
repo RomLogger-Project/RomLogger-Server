@@ -42,7 +42,9 @@ DEFAULTS = {
     "ai_enabled": True,
     "ai_clients": ["chatgpt", "claude"],
 }
-ENV = {"public_url": (PUBLIC_URL_ENV,), "plan_delivery": (CLAIM_ENV, PLAN_ENV), "announce_gzip": (GZIP_ENV,)}
+# A server whose MCP is configured by environment variables has all of its MCP settings there.
+ENV = {"public_url": (PUBLIC_URL_ENV,), "ai_enabled": (PUBLIC_URL_ENV,), "ai_clients": (PUBLIC_URL_ENV,),
+       "plan_delivery": (CLAIM_ENV, PLAN_ENV), "announce_gzip": (GZIP_ENV,)}
 _HOST = re.compile(r"^(?=.{1,253}$)[a-z0-9]([a-z0-9.-]*[a-z0-9])?$|^[0-9a-f:]+$")
 
 

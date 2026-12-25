@@ -1,41 +1,156 @@
+# RomLogger, complete: device API, AI connection (MCP), Web Console and database.
+#
+#   docker compose up -d --build
+#   docker compose logs web            # shows the setup code
+#
+# Open http://localhost:8080 (or http://<this server>:8080), enter the code and create the first
+# user. Everything else is set in the browser; there is no .env file to write. Passwords and keys
+# are created on the first start and kept in the volume "secrets".
+#
+# One port and one domain serve everything (deploy/standalone/nginx.conf). To use a phone or an
+# AI application, put any HTTPS entrance (Cloudflare Tunnel, Caddy, ...) in front of that port.
+# Optional: ROMLOGGER_PORT=9000, or ROMLOGGER_PORT=127.0.0.1:8080 when the HTTPS entrance runs
+# on this computer.
+#
+# Guide: docs/ops/standalone.md. Never run `docker compose down -v`: it deletes all data.
+# compose.production.yaml is the older layout configured with .env.production.
+
+name: romlogger
+
+x-service: &service
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: &logging
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-server-image: &server-image
+  build: .
+  image: romlogger-server
+
 services:
+  secrets:
+    <<: [*server-image, *service]
+    command: ["python", "-m", "product_v1.standalone", "init-secrets"]
+    user: "0"
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    network_mode: none
+    volumes:
+      - secrets:/secrets
+      - secrets-db:/share/db
+      - secrets-api:/share/api
+      - secrets-admin:/share/admin
+      - secrets-web:/share/web
+      - secrets-mcp:/share/mcp
+    restart: "no"
+
   db:
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: romlogger
       POSTGRES_USER: romlogger
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD_FILE: /run/romlogger/password
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - secrets-db:/run/romlogger:ro
+    depends_on:
+      secrets: { condition: service_completed_successfully }
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U romlogger"]
+      # Over TCP: the temporary server of the first start listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "romlogger", "-d", "romlogger"]
+      interval: 3s
+      retries: 40
+    logging: *logging
+    restart: unless-stopped
+
+  db-setup:
+    <<: [*server-image, *service]
+    command: ["python", "-m", "product_v1.standalone", "init-db"]
+    volumes:
+      - secrets:/secrets:ro
+      - ./webconsole/contract/romlogger_web_role.sql:/setup/romlogger_web_role.sql:ro
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
+  api-v1:
+    <<: [*server-image, *service]
+    command: ["sh", "-c", "set -a; . /run/romlogger/env; exec uvicorn product_v1.api:app --host 0.0.0.0 --port 8003 --no-server-header --no-access-log"]
+    environment:
+      # Only the gateway below reaches this container.
+      ROMLOGGER_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    volumes:
+      - secrets-api:/run/romlogger:ro
+    depends_on: &after-setup
+      db-setup: { condition: service_completed_successfully }
+
+  admin-api:
+    <<: [*server-image, *service]
+    command: ["sh", "-c", "set -a; . /run/romlogger/env; exec uvicorn --factory product_v1.admin_api.app:create_app --host 0.0.0.0 --port 8095 --no-server-header --no-access-log"]
+    environment:
+      ROMLOGGER_ADMIN_API_ENABLED: "true"
+    volumes:
+      - secrets-admin:/run/romlogger:ro
+    depends_on: *after-setup
+
+  web:
+    <<: *service
+    build: ./webconsole
+    image: romlogger-web
+    command: ["sh", "-c", "set -a; . /run/romlogger/env; exec uvicorn --factory romlogger_web.app:create_app --host 0.0.0.0 --port 8080 --no-access-log --no-server-header"]
+    environment:
+      WEB_ADMIN_API_URL: http://admin-api:8095
+      WEB_SETUP: browser
+      WEB_COOKIE_SECURE: auto
+      # The gateway sends this header only when it knows the visitor's own address.
+      WEB_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      WEB_CLIENT_IP_HEADER: X-Client-IP
+    volumes:
+      - web-auth:/data
+      - secrets-web:/run/romlogger:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=4)"]
       interval: 5s
       retries: 12
-    restart: unless-stopped
-  api:
-    build: .
-    command: uvicorn app.api:app --host 0.0.0.0 --port 8000
-    env_file: .env
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
-  mcp:
-    build: .
-    command: python -m app.mcp_server
-    env_file: .env
-    depends_on:
-      db:
-        condition: service_healthy
-    restart: unless-stopped
-  proxy:
-    image: caddy:2-alpine
-    env_file: .env
-    ports:
-      - "127.0.0.1:8080:80"
+    depends_on: *after-setup
+
+  product-mcp:
+    <<: *service
+    build: { context: ., dockerfile: Dockerfile.product-mcp }
+    image: romlogger-mcp
+    command: ["sh", "-c", "set -a; . /run/romlogger/env; exec python -m product_mcp"]
+    environment:
+      MCP_SETTINGS: db               # public URL, on/off and allowed applications: Web Console
+      MCP_AUTH_PROVIDER: local       # log in with the accounts of the Web Console
+      MCP_WEB_URL: http://web:8080
+      MCP_BACKEND: product
+      MCP_GRANTS: db
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-    depends_on: [api, mcp]
-    restart: unless-stopped
+      - mcp-store:/data/mcp-store
+      - secrets-mcp:/run/romlogger:ro
+    depends_on: *after-setup
+
+  gateway:
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce  # 1.30.9
+    <<: *service
+    user: "101:101"
+    ports:
+      - "${ROMLOGGER_PORT:-8080}:8080"
+    volumes:
+      - ./deploy/standalone/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      web: { condition: service_healthy }
+
 volumes:
   pgdata:
+  web-auth:
+  mcp-store:
+  secrets:
+  secrets-db:
+  secrets-api:
+  secrets-admin:
+  secrets-web:
+  secrets-mcp:

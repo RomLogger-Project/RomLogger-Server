@@ -280,14 +280,14 @@ class AuthService:
         try:
             new = webconfig.candidate(self.s, body, origin)
         except webconfig.ConfigError as exc:
-            raise AuthError(422, exc.code, "SSO の設定を確認してください") from None
+            raise AuthError(422, exc.code, exc.message) from None
         if self.mode == "sso_only" and oidc_fingerprint(new) != oidc_fingerprint(self.s):
             raise AuthError(409, "would_lock_out", "SSO のみのときは接続先を変更できません")
         try:
             OidcClient(new).discovery()
         except OidcError as exc:
             code = "oidc_issuer_mismatch" if "issuer does not match" in exc.reason else "oidc_unreachable"
-            raise AuthError(422, code, "SSO の接続先を確認できませんでした") from None
+            raise AuthError(422, code, webconfig.MESSAGES[code]) from None
         with self.store.tx() as c:
             webconfig.save_oidc(self.store, c, new)
             self.store.audit("oidc_settings", "ok", actor.user_id, detail="saved", conn=c)
@@ -310,7 +310,7 @@ class AuthService:
         try:
             tz = webconfig.check_tz(value)
         except webconfig.ConfigError as exc:
-            raise AuthError(422, exc.code, "タイムゾーンが不正です") from None
+            raise AuthError(422, exc.code, exc.message) from None
         with self.store.tx() as c:
             self.store.set_setting(c, "display_tz", tz)
             self.store.audit("display_tz", "ok", actor.user_id, conn=c)

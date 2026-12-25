@@ -22,10 +22,20 @@ log = logging.getLogger("romlogger_web")
 CALLBACK_PATH = "/api/auth/oidc/callback"
 
 
+MESSAGES = {
+    "invalid_request": "入力を確認してください",
+    "https_required": "SSO を使うには、https のアドレスで Web Console を開いてください",
+    "invalid_issuer": "Issuer は https:// で始まる URL を入力してください",
+    "oidc_unreachable": "Issuer に接続できません。URL を確認してください",
+    "oidc_issuer_mismatch": "Issuer の URL が接続先の設定と一致しません。末尾の / の有無も確認してください",
+    "invalid_timezone": "タイムゾーンが不正です",
+}
+
+
 class ConfigError(Exception):
     def __init__(self, code: str):
         super().__init__(code)
-        self.code = code
+        self.code, self.message = code, MESSAGES[code]
 
 
 def oidc_locked(base: Settings) -> bool:

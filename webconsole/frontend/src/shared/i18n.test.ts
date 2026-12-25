@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import en from '@/locales/en'
 import ja from '@/locales/ja'
-import { detectLanguage, loadLanguage, tx } from './i18n'
+import { detectLanguage, loadLanguage, tx, type MessageKey } from './i18n'
 import { serverMessage } from './serverMessage'
 import { fmtAge, fmtDateTime, fmtNum } from './time'
 
@@ -18,6 +18,18 @@ describe('language files', () => {
   })
   it('have no Japanese left in English', () => {
     for (const [k, v] of flat(en)) expect(v, k).not.toMatch(/[ぁ-んァ-ヶ一-龠、。（）：]/)
+  })
+})
+
+describe('every text', () => {
+  it('can be shown (@ and | need {\'@\'} and {\'|\'})', async () => {
+    for (const [l, texts] of [['ja', ja], ['en', en]] as const) {
+      await loadLanguage(l)
+      for (const [k, v] of flat(texts)) {
+        expect(v.replace(/\{'[@|]'\}/g, ''), k).not.toContain('|')
+        expect(() => tx(k as MessageKey), k).not.toThrow()
+      }
+    }
   })
 })
 

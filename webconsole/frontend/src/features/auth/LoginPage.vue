@@ -6,9 +6,10 @@ import { tx } from '@/shared/i18n'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError } from '@/shared/api'
-import { auth, safeRedirect, setSession, type AuthConfig } from '@/shared/auth'
+import { auth, isServerPage, safeRedirect, setSession, type AuthConfig, type Session } from '@/shared/auth'
 import { authApi, startSso } from '@/shared/authApi'
 import { ensureSession } from '@/app/router'
+import SetupForm from './SetupForm.vue'
 import BrandMark from '@/app/BrandMark.vue'
 import LanguageSelect from '@/shared/components/LanguageSelect.vue'
 import { icons } from '@/shared/icons'
@@ -33,6 +34,13 @@ const callbackError = computed(() => callbackErrorMessage(route.query.error))
 const target = computed(() => safeRedirect(route.query.redirect))
 const canSubmit = computed(() => !!username.value.trim() && !!password.value && !busy.value)
 
+async function proceed() {
+  // Not a route of this app: leave it, so the server answers.
+  if (isServerPage(target.value)) window.location.assign(target.value)
+  else await router.replace(target.value)
+}
+async function setupDone(s: Session) { setSession(s); await proceed() }
+
 async function loadConfig() {
   configError.value = null
   try { config.value = await authApi.config() } catch (e) {
@@ -43,7 +51,7 @@ async function loadConfig() {
 onMounted(async () => {
   await ensureSession()
   // Already logged in and nothing to report: continue to the requested page.
-  if (auth.session && !callbackError.value && !expired.value) { await router.replace(target.value); return }
+  if (auth.session && !callbackError.value && !expired.value) { await proceed(); return }
   await loadConfig()
 })
 
@@ -54,7 +62,7 @@ async function submit() {
     const s = await authApi.login(username.value.trim(), password.value)
     password.value = ''
     setSession(s)
-    await router.replace(target.value)
+    await proceed()
   } catch (e) {
     password.value = ''
     error.value = loginErrorMessage(e instanceof ApiError ? e.code : 'unknown')
@@ -65,7 +73,7 @@ async function submit() {
 
 async function sso() {
   ssoBusy.value = true; error.value = null
-  try { await startSso('login') } catch (e) {
+  try { await startSso('login', target.value) } catch (e) {
     error.value = loginErrorMessage(e instanceof ApiError ? e.code : 'unknown')
     ssoBusy.value = false
   }
@@ -89,7 +97,7 @@ async function sso() {
           </v-alert>
           <v-alert v-if="auth.session" type="info" variant="tonal" density="compact" class="mb-3" data-test="login-already">
             {{ tx('auth.youAreLoggedInAs', { username: auth.session.user.username }) }}
-            <div class="mt-2"><v-btn size="small" variant="outlined" :to="target">{{ tx('auth.continue') }}</v-btn></div>
+            <div class="mt-2"><v-btn size="small" variant="outlined" @click="proceed">{{ tx('auth.continue') }}</v-btn></div>
           </v-alert>
 
           <v-alert v-if="configError" type="error" variant="tonal" density="compact" data-test="login-config-error">
@@ -99,8 +107,9 @@ async function sso() {
           <div v-else-if="!view && !auth.session" class="d-flex justify-center pa-6"><v-progress-circular indeterminate /></div>
 
           <template v-else-if="view && !auth.session">
-            <!-- no owner yet: CLI guidance only, no form, no setup endpoint -->
-            <div v-if="view.setup" data-test="login-setup">
+            <SetupForm v-if="view.setup && config?.browser_setup" @done="setupDone" />
+            <!-- no owner yet and no setup in the browser: CLI guidance only -->
+            <div v-else-if="view.setup" data-test="login-setup">
               <v-alert type="info" variant="tonal" density="compact" class="mb-3">{{ tx('auth.noUsersAreRegisteredYet') }}</v-alert>
               <p class="text-body-2 mb-2">{{ tx('auth.runThisCommandOnThe') }}</p>
               <pre class="cmd mono" data-test="login-setup-command">{{ SETUP_COMMAND }}</pre>

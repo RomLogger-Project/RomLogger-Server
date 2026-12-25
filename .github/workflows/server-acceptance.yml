@@ -14,7 +14,7 @@ on:
       - '.github/workflows/server-acceptance.yml'
       - 'requirements.txt'
       - 'Dockerfile'
-      - 'compose.yaml'
+      - 'compose.poc.yaml'
       - 'compose.product-v1.yaml'
       - 'compose.production.yaml'
       - '.env.production.example'
@@ -30,7 +30,7 @@ on:
       - '.github/workflows/server-acceptance.yml'
       - 'requirements.txt'
       - 'Dockerfile'
-      - 'compose.yaml'
+      - 'compose.poc.yaml'
       - 'compose.product-v1.yaml'
       - 'compose.production.yaml'
       - '.env.production.example'
@@ -111,7 +111,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      COMPOSE: docker compose -p rlacc -f compose.yaml -f compose.product-v1.yaml
+      COMPOSE: docker compose -p rlacc -f compose.poc.yaml -f compose.product-v1.yaml
     steps:
       - uses: actions/checkout@v4
       - name: Disposable CI-only configuration (never real credentials)

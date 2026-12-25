@@ -10,6 +10,8 @@ const BY_CODE: Record<string, MessageKey> = {
   too_many_attempts: 'server.tooManyAttempts', busy: 'server.busy', db_busy: 'server.busy',
   db_timeout: 'server.timeout', db_unavailable: 'server.dbUnavailable', unavailable: 'server.dbUnavailable', not_configured: 'server.dbUnavailable',
   schema_mismatch: 'server.schemaMismatch', admin_unavailable: 'server.adminUnavailable', audit_failed: 'server.auditFailed',
+  invalid_public_url: 'server.invalidPublicUrl', public_url_needs_https: 'server.publicUrlNeedsHttps', setting_locked: 'server_settings.fixed',
+  invalid_value: 'server.invalidInput', invalid_subject: 'server.invalidSubject', unknown_vehicle: 'server.notFound', invalid_timezone: 'server.invalidInput',
   enrollment_unavailable: 'server.enrollmentUnavailable',
 }
 const JAPANESE = /[ぁ-んァ-ヶ一-龠]/
