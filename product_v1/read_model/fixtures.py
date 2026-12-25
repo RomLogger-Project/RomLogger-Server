@@ -15,6 +15,7 @@ from uuid import UUID
 
 from . import _common as c
 from . import analysis as a
+from . import drive_checks
 
 T0 = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
 MOCK_NOW = T0 + timedelta(seconds=125)
@@ -322,6 +323,35 @@ class MockReadModel:
         return [r for r in rows if (not runs or r["run_id"] in runs)
                 and (lo is None or r["captured_at"] >= lo)
                 and (q["to"] is None or a.floor_bucket(r["captured_at"]) < q["to"])]
+
+    def check_drive(self, principal, **args):
+        q = a.parse_check(principal, args)
+        self._vehicle(principal, args.get("vehicle_id"))
+        rows = sorted(self._obs(q["vehicle_id"], q["include_synthetic"]),
+                      key=lambda r: (r["captured_at"], str(r["record_id"])))
+        rows = [r for r in rows if r["run_id"] == (q["run_id"] or rows[-1]["run_id"])]
+        synthetic = all(r["source_kind"] == "synthetic" for r in rows)
+        rows = [r for r in rows if (r["source_kind"] == "synthetic") == synthetic]
+        if not rows:
+            return a.build_check(None, None)
+        profiles, cells = self.data["profiles"], {}
+        for r in rows:
+            for pid, x in r["values"].items():
+                k = cells.setdefault((a.floor_bucket(r["captured_at"]), r["segment_id"], pid), {
+                    "segment_id": r["segment_id"], "profile_revision_id": r["profile_revision_id"],
+                    "parameter_id": pid, "bucket_start": a.floor_bucket(r["captured_at"]), "n": 0,
+                    "lo": x, "hi": x, "first_at": r["captured_at"]})
+                k.update(n=k["n"] + 1, lo=min(k["lo"], x), hi=max(k["hi"], x), last_at=r["captured_at"])
+        known = drive_checks.resolve(profiles)
+
+        def read(steps):
+            return [{**r, "parameter_id": pid, "value": x} for r in rows
+                    if (r["segment_id"], a.floor_bucket(r["captured_at"])) in set(steps)
+                    for pid, x in r["values"].items() if pid in known]
+        result = drive_checks.evaluate(profiles, [x for _, x in sorted(cells.items(), key=lambda kv: (
+            kv[0][0], str(kv[0][1]), kv[0][2])) if x["parameter_id"] in known], read)
+        return a.build_check({"run_id": rows[0]["run_id"], "first": rows[0]["captured_at"],
+                              "last": rows[-1]["captured_at"], "synthetic": synthetic}, result)
 
     def get_drive_report(self, principal, **args):
         q = a.parse_report(principal, args, self.now)

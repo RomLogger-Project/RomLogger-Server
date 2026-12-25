@@ -1,6 +1,6 @@
 # API（読み取り専用、v0.1.0）
 
-> 解析 API（`/api/vehicles/{vid}/analysis/{compare,histogram,pairs,quality}`）は [analysis.md](analysis.md)、管理 API の中継（`/api/admin/*`）は [admin-boundary.md](admin-boundary.md) を参照してください。安全上限は `/api/status` の `limits`（解析は `limits.analysis`）で確認できます。
+> 解析 API（`/api/vehicles/{vid}/analysis/{checks,compare,histogram,pairs,quality}`）は [analysis.md](analysis.md)、管理 API の中継（`/api/admin/*`）は [admin-boundary.md](admin-boundary.md) を参照してください。安全上限は `/api/status` の `limits`（解析は `limits.analysis`）で確認できます。
 
 **認証（W6）**：`/api/health`・`/api/auth/config`・`POST /api/auth/login`・`POST /api/auth/oidc/start`・`GET /api/auth/oidc/callback` 以外の `/api/*` はすべてセッションが必要です（未認証は `401 unauthenticated`）。`/api/status` もセッション必須になり、`auth: {mode, insecure_cookie}` を返します。認証 API は下の「認証 API」を参照。
 

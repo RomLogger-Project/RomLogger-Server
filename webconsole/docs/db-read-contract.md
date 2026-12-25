@@ -21,6 +21,7 @@
 | v1_segments | segment_id, run_id, profile_revision_id, created_at | run 内のプロファイル |
 | v1_records | record_id, device_id, vehicle_id, run_id, segment_id, kind, sequence, captured_at, source_kind, sensor_kind, profile_revision_id, payload, received_at | 観測・gap・event（payload は gap/event の `event_type` を読むためだけ。event の data は表示・出力しない） |
 | v1_values | record_id, parameter_id, value | 値 |
+| v1_value_buckets | segment_id, parameter_id, synthetic, bucket_start, run_id, profile_revision_id, n, lo, hi, first_at, last_at | 10 秒ごとの集計。点検でどの記録を読むかを決める |
 | v1_capability_snapshots | snapshot_id, device_id, vehicle_id, logger_version, observed_at, created_at | 取得可能性の最新スナップショット |
 | v1_capability_parameters | snapshot_id, parameter_id, name, unit, availability | 取得可能性 |
 
@@ -31,7 +32,7 @@
 - 上表にない表の列（例：`v1_enrollment_codes`、`v1_enrollment_attempts`、`v1_mcp_*`、`v1_tasks`、`v1_measurement_plans`、`v1_plan_*`、`v1_approval_scopes`、`v1_command_*`、`v1_reconciliations`）と、上表の表でも一覧にない列（例：`v1_records.content_hash`、`ingest_seq`、`v1_devices.plan_delivery_mode`）
 - シーケンスの USAGE / UPDATE
 - SUPERUSER、CREATEDB、CREATEROLE、REPLICATION、BYPASSRLS、DB への CREATE、schema public への CREATE
-- 未検証の schema 版（`WEB_SCHEMA_VERSIONS`、既定 `0019_vehicle_access`）
+- 未検証の schema 版（`WEB_SCHEMA_VERSIONS`、既定 `0020_value_buckets`）
 
 owner や app/mcp の資格情報で起動すると、書込権限や対象外表の参照が検出されて停止します（試験 `test_owner_role_is_rejected`）。
 

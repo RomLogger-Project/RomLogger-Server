@@ -28,6 +28,8 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
                    "sequence", "captured_at", "source_kind", "sensor_kind",
                    "profile_revision_id", "payload", "received_at"),
     "v1_values": ("record_id", "parameter_id", "value"),
+    "v1_value_buckets": ("segment_id", "parameter_id", "synthetic", "bucket_start", "run_id",
+                         "profile_revision_id", "n", "lo", "hi", "first_at", "last_at"),
     "v1_capability_snapshots": ("snapshot_id", "device_id", "vehicle_id", "logger_version",
                                 "observed_at", "created_at"),
     "v1_capability_parameters": ("snapshot_id", "parameter_id", "name", "unit", "availability"),

@@ -41,6 +41,9 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   // 3. Analysis of the morning run (last row = earliest start, list is newest first)
   await rows.last().click()
   await expect(page).toHaveURL(/\/analysis\?run=/)
+  await expect(page.locator('[data-test="check-none"]')).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[data-test="check-row-iam"]')).toContainText('範囲内')
+  await page.locator('[data-test="tab-series"]').click()
   await page.locator('[data-test="preset-engine"]').click()
   await expect(page.locator('[data-test="analysis-chart"] canvas').first()).toBeVisible({ timeout: 20_000 })
   await expect(page.locator('[data-test="analysis-stats"]')).toContainText('Engine Speed')
@@ -125,7 +128,7 @@ test('合成データは画面に出ない', async ({ page }) => {
 
 test('情報ページは契約状態と地図タイル既定OFFを示す', async ({ page }) => {
   await page.goto('/info')
-  await expect(page.getByText('0019_vehicle_access').first()).toBeVisible()
+  await expect(page.getByText('0020_value_buckets').first()).toBeVisible()
   await expect(page.getByText('OpenStreetMap').first()).toBeVisible()
 })
 
@@ -139,8 +142,12 @@ test('メニューから開いた画面は最新の記録から始められる',
   // Calendar: the day of the latest run is already open.
   await expect(page).toHaveURL(/month=2026-12&date=2026-12-16/)
   await expect(page.locator('[data-test="cal-day-runs"] [data-test="run-card"]')).toHaveCount(1)
-  // Analysis: one click shows the latest run.
+  // Analysis: the newest recording with real engine values is checked at once.
   await page.goto('/analysis')
+  await expect(page).toHaveURL(/\/analysis\?run=/)
+  await expect(page.locator('[data-test="check-finding"]')).toHaveCount(1, { timeout: 20_000 })
+  // Time series: one click shows it.
+  await page.goto('/analysis/series')
   await page.locator('[data-test="show-latest"]').click()
   await expect(page).toHaveURL(/run=.+preset=engine|preset=engine.+run=/)
   await expect(page.locator('[data-test="analysis-chart"] canvas').first()).toBeVisible({ timeout: 20_000 })

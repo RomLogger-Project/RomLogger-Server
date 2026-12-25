@@ -38,6 +38,7 @@
 | [Server–Agent 通信契約 v1](interfaces/server_agent_wire_v1.md) | HTTPS／JSON、UUID、バッチ原子的 ACK、端末認証、再送、操作 | 実装済み（GNSS／IMU は §4.5、gzip は §4.6） |
 | [Agent API v1 OpenAPI 3.1](interfaces/agent_api_v1.openapi.json) | 上記の機械可読定義（CI で実装と照合） | 実装済み |
 | [端末ペアリング登録 契約 v1](interfaces/device_enrollment_v1.md) | 8桁コードの交換 API | 実装済み（#103） |
+| [走行の点検 v1](interfaces/drive_checks_v1.md) | 目安の範囲から外れた値の検出 | Draft PR |
 | [製品参照層 v1](interfaces/read_model_v1.md) | 検索・統計の境界 | 実装済み（#88） |
 | [計測計画 v1](interfaces/measurement_plan_v1.md) | 下書き・明示承認・模擬配送 | 実装済み（#88・#147。常設配送は #151） |
 | [計測変更の結果報告と復旧 v1](interfaces/measurement_plan_recovery_v1.md) | 失敗・応答喪失・圏外・手動終結の報告と応答 | S13-F（追加の API なし） |

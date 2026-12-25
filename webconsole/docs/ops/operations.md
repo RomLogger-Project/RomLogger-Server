@@ -37,7 +37,7 @@ networks:
 | --- | --- | --- |
 | `WEB_DATABASE_URL` | （必須） | `romlogger_web` ロールの接続 URL |
 | `WEB_DISPLAY_TZ` | 空 | 表示タイムゾーン（IANA 名）。空なら画面で設定した値（既定 `Asia/Tokyo`） |
-| `WEB_SCHEMA_VERSIONS` | `0019_vehicle_access,0020_value_buckets` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
+| `WEB_SCHEMA_VERSIONS` | `0020_value_buckets` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
 | `WEB_ACCESS_TEAM_DOMAIN` / `WEB_ACCESS_AUD` | 空 | 任意の外側の層。両方設定すると Cloudflare Access JWT を全リクエスト（`/api/health` を含む）で再検証。アプリのログインの代わりにはならない |
 | `WEB_STATEMENT_TIMEOUT_MS` | 5000 | 1 問い合わせの上限 |
 | `WEB_DB_POOL_MAX` | 4 | 接続数上限（ロール側 CONNECTION LIMIT 5） |
@@ -172,6 +172,8 @@ networks:
 
 - `api-v1` を止めてから適用する。埋める時間は開発環境で53万件・約557万値に約5秒（本番では未測定）。
 - `db_roles apply` を省くと、`api-v1` が新しい表に書けず受信が失敗する。
+- **migration の後に `web-role-setup` も実行する。** Web の「点検」がこの表を読むため、省くと Web のデータは 503 になる。新しい Web は 0019 以前の DB では動かないので、`web` も同じ更新窓で入れ替える。単独構成（`compose.yaml`）では自動で行う。
+- `WEB_SCHEMA_VERSIONS` を明示している場合は `0020_value_buckets` を加える。
 - `v1_records` や `v1_values` を SQL で直接変更すると、`v1_value_buckets` は追従しない。
 
 ### 6.6 #139 の構成（0009 稼働中・Web は loopback の閲覧のみ）からの移行（W6、別承認）

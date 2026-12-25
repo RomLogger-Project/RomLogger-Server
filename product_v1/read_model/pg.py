@@ -18,6 +18,7 @@ import psycopg
 from .. import store
 from . import _common as c
 from . import analysis as a
+from . import drive_checks
 
 _OBS = "r.vehicle_id=%(v)s AND r.kind='observation' AND (%(synth)s OR r.source_kind<>'synthetic')"
 
@@ -418,6 +419,24 @@ def _analysis_scope(db, q: dict) -> dict:
             ORDER BY b.bucket_start DESC, b.last_at DESC, b.run_id DESC LIMIT 1""", p).fetchone()
         p["runs"] = [row["run_id"]] if row else [q["vehicle_id"]]   # no data: matches no run
     return p
+
+
+_CHECK_RUN = """SELECT run_id, synthetic, min(first_at) AS first, max(last_at) AS last FROM v1_value_buckets
+  WHERE vehicle_id=%(v)s AND (%(synth)s OR NOT synthetic) AND run_id = COALESCE(%(run)s::uuid, (
+    SELECT run_id FROM v1_value_buckets WHERE vehicle_id=%(v)s AND (%(synth)s OR NOT synthetic)
+    ORDER BY bucket_start DESC, last_at DESC, run_id DESC LIMIT 1))
+  GROUP BY 1, 2 ORDER BY synthetic LIMIT 1"""
+
+
+def check_drive(principal, **args):
+    q = a.parse_check(principal, args)
+    with _read() as db:
+        _vehicle(db, principal, args.get("vehicle_id"))
+        run = db.execute(_CHECK_RUN, {"v": q["vehicle_id"], "run": q["run_id"],
+                                      "synth": q["include_synthetic"]}).fetchone()
+        result = run and drive_checks.check_run(db, q["vehicle_id"], run["run_id"], _profiles(db, q["vehicle_id"]),
+                                                run["synthetic"])
+    return a.build_check(run, result)
 
 
 def get_drive_report(principal, **args):

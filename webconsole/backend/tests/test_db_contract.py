@@ -14,7 +14,7 @@ def web(pg):
 def test_status_ok(client):
     r = client.get("/api/status")
     assert r.status_code == 200, r.text
-    assert r.json()["contract"] == {"ok": True, "code": "ok", "schema_version": "0019_vehicle_access",
+    assert r.json()["contract"] == {"ok": True, "code": "ok", "schema_version": "0020_value_buckets",
                                     "problems": []}
     assert r.json()["limits"]["analysis"]["max_targets"] == 4
 
@@ -78,7 +78,7 @@ def test_unverified_schema_version_fails_closed(pg):
     with logged_in(create_app(s, db), "owner") as c:
         r = c.get("/api/vehicles")
         assert r.status_code == 503
-        assert any("9999" not in p and "0019_vehicle_access" in p for p in c.get("/api/status").json()["contract"]["problems"])
+        assert any("9999" not in p and "0020_value_buckets" in p for p in c.get("/api/status").json()["contract"]["problems"])
     db.close()
 
 

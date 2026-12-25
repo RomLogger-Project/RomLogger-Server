@@ -87,7 +87,7 @@ def srv(idp, seeded, tmp_path_factory):
 def test_read_tools_registered(srv):
     tools = {t["name"] for t in rpc(srv, srv["at"], {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()["result"]["tools"]}
     assert {"list_vehicles", "get_vehicle_status", "list_parameters", "list_measurement_runs",
-            "query_telemetry", "get_telemetry_stats", "get_drive_report", "find_moments"} <= tools
+            "query_telemetry", "get_telemetry_stats", "check_drive", "get_drive_report", "find_moments"} <= tools
 
 
 def test_status_paging_stats_on_real_pg(srv, seeded):
