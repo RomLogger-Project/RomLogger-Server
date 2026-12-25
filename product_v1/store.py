@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 
 from . import sensors
 
-SCHEMA_VERSION = "0020_value_buckets"
+SCHEMA_VERSION = "0021_segment_summary"
 
 
 class DomainError(Exception):
@@ -196,6 +196,9 @@ def _insert_records(db, vehicle_id, records, values):
              content_hash,payload,sensor_kind,ingest_seq)
              VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             [(*row, first + i) for i, row in enumerate(records)])
+    observations = [row[0] for row in records if row[5] == "observation"]
+    if observations:
+        _update_segments(db, observations)
     if values:
         record_ids, parameter_ids, numbers = zip(*values)
         db.execute("""INSERT INTO v1_values(record_id,parameter_id,value)
@@ -203,6 +206,22 @@ def _insert_records(db, vehicle_id, records, values):
             (list(record_ids), list(parameter_ids), [float(n) for n in numbers]))
         _update_latest(db, values)
         _update_buckets(db, record_ids, parameter_ids, numbers)
+
+
+def _update_segments(db, record_ids):
+    """Add the new observations to the summary of their segment (v1_segment_summary).
+
+    Only records stored by this batch are passed in, so a resent record is never counted twice."""
+    db.execute("""INSERT INTO v1_segment_summary AS s (segment_id,source_kind,sensor_kind,vehicle_id,run_id,
+            n,first_at,last_at,first_received,last_received)
+          SELECT segment_id, source_kind, COALESCE(sensor_kind,'ecu'), vehicle_id, run_id,
+            count(*), min(captured_at), max(captured_at), min(received_at), max(received_at)
+          FROM v1_records WHERE record_id=ANY(%s::uuid[])
+          GROUP BY 1,2,3,4,5
+          ON CONFLICT (segment_id,source_kind,sensor_kind) DO UPDATE SET n=s.n+EXCLUDED.n,
+            first_at=least(s.first_at,EXCLUDED.first_at), last_at=greatest(s.last_at,EXCLUDED.last_at),
+            first_received=least(s.first_received,EXCLUDED.first_received),
+            last_received=greatest(s.last_received,EXCLUDED.last_received)""", (record_ids,))
 
 
 def _update_latest(db, values):

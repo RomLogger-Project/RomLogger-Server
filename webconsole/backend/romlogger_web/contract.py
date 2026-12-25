@@ -24,6 +24,8 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
                              "created_at"),
     "v1_runs": ("run_id", "device_id", "vehicle_id", "created_at"),
     "v1_segments": ("segment_id", "run_id", "profile_revision_id", "created_at"),
+    "v1_segment_summary": ("segment_id", "source_kind", "sensor_kind", "vehicle_id", "run_id", "n",
+                           "first_at", "last_at", "first_received", "last_received"),
     "v1_records": ("record_id", "device_id", "vehicle_id", "run_id", "segment_id", "kind",
                    "sequence", "captured_at", "source_kind", "sensor_kind",
                    "profile_revision_id", "payload", "received_at"),

@@ -48,12 +48,12 @@ UNKNOWN = "unknown"
 
 def _run_cls_ctes(agent_runs_sql: str) -> str:
     """CTEs ``arun`` (run_id, has_s, has_r) for the runs selected by agent_runs_sql.
-    Each run is evaluated once, through the (run_id, sequence) observation index."""
+    Each run is evaluated once, from the summary of its segments."""
     return f"""arun_ids AS MATERIALIZED ({agent_runs_sql}),
       arun AS MATERIALIZED (SELECT a.run_id,
-        EXISTS (SELECT 1 FROM v1_records o WHERE o.run_id=a.run_id AND o.kind='observation'
+        EXISTS (SELECT 1 FROM v1_segment_summary o WHERE o.run_id=a.run_id
                 AND o.source_kind='synthetic') AS has_s,
-        EXISTS (SELECT 1 FROM v1_records o WHERE o.run_id=a.run_id AND o.kind='observation'
+        EXISTS (SELECT 1 FROM v1_segment_summary o WHERE o.run_id=a.run_id
                 AND o.source_kind<>'synthetic') AS has_r
         FROM arun_ids a)"""
 
