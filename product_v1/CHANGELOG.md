@@ -15,6 +15,12 @@
 ### Migration
 - `0020_value_buckets`（1表を追加し、既存の記録から1回だけ埋める。既存の表は不変）。`db_roles apply` が必要
 
+## [解析画面] 表示を速くし、データがない範囲を灰色にする（2026-12-25）
+
+### Changed
+- `/series` は、項目ごとに読んでいた記録を全項目まとめて最大3文で読む。返す形式は同じ。DB の変更なし
+- 時系列のグラフから欠測・イベントの縦線と文字をなくし、5秒を超えてデータがない範囲を灰色にした（[analysis.md](../webconsole/docs/analysis.md)）
+
 ## [権限] 利用者に車両を共有し、車両ごとにできることを分ける（2026-12-25、#192）
 
 契約は [vehicle_access_v1](../docs/interfaces/vehicle_access_v1.md)。

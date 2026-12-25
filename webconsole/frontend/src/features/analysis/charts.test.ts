@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Series, TrackPoint } from '@/shared/api'
 import { addDays, isDate, localInputToUtcIso, utcToLocalInput } from '@/shared/datetime'
-import { buildChart, effectiveLayout, nearestSample, toLineData } from '@/features/analysis/seriesChart'
+import { buildChart, commonRanges, effectiveLayout, gapsOf, nearestSample, toLineData } from '@/features/analysis/seriesChart'
 import { nearestByPosition, nearestByTime, speedSeries } from '@/features/trips/track'
 
 describe('datetime', () => {
@@ -37,17 +37,28 @@ describe('seriesChart', () => {
     expect(nearestSample(d, 5000, 500)).toBeNull()
     expect(nearestSample([], 0, 500)).toBeNull()
   })
+  it('shades only the ranges without data', () => {
+    const d = toLineData([[10_000, 1], [11_000, 2], null, [40_000, 3], null, [42_000, 3], [50_000, 4]])
+    // from the start of the chart, the 29 s hole, not the 2 s one, and up to its end
+    expect(gapsOf(d, [0, 60_000])).toEqual([[0, 10_000], [11_000, 40_000], [50_000, 60_000]])
+    expect(gapsOf(toLineData([[0, 1], [60_000, 2]]), [0, 60_000])).toEqual([]) // slow item, no break
+    expect(commonRanges([[[0, 10], [20, 40]], [[5, 25], [30, 50]]])).toEqual([[5, 10], [20, 25], [30, 40]])
+    const series = [mk('A', 'rpm', [[0, 1], null, [60_000, 2]]), mk('B', 'rpm', [[0, 1], [30_000, 1], null, [60_000, 2]])]
+    const areas = (layout: 'overlay' | 'stack') => (buildChart({ series, layout, tz: 'Asia/Tokyo', dark: false, compact: false }).option.series as { markArea?: { data: unknown } }[]).map((x) => x.markArea?.data)
+    expect(areas('stack')).toEqual([[[{ xAxis: 0 }, { xAxis: 60_000 }]], [[{ xAxis: 30_000 }, { xAxis: 60_000 }]]])
+    expect(areas('overlay')).toEqual([[[{ xAxis: 30_000 }, { xAxis: 60_000 }]], undefined])
+  })
   it('overlays one y axis per unit and falls back to stack above the limit', () => {
     expect(effectiveLayout('overlay', 4)).toBe('overlay')
     expect(effectiveLayout('overlay', 5)).toBe('stack')
     const series = [mk('P8', 'rpm', [[0, 1], [1000, 2]]), mk('P25', 'kPa', [[0, 1], [1000, 2]]), mk('P25', 'psi', []), mk('P13', 'rpm', [[0, 5], [1000, 6]])]
-    const o = buildChart({ series, markers: [], layout: 'overlay', tz: 'Asia/Tokyo', dark: false, compact: false })
+    const o = buildChart({ series, layout: 'overlay', tz: 'Asia/Tokyo', dark: false, compact: false })
     expect(o.layout).toBe('overlay')
     expect(o.plotted.length).toBe(3)
     expect((o.option.yAxis as unknown[]).length).toBe(2)
     expect((o.option.series as { connectNulls: boolean }[]).every((s) => s.connectNulls === false)).toBe(true)
     expect(o.extent).toEqual([0, 1000])
-    const s = buildChart({ series, markers: [], layout: 'stack', tz: 'Asia/Tokyo', dark: true, compact: true })
+    const s = buildChart({ series, layout: 'stack', tz: 'Asia/Tokyo', dark: true, compact: true })
     expect((s.option.grid as unknown[]).length).toBe(3)
   })
 })

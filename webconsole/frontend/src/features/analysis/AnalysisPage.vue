@@ -312,7 +312,7 @@ const partialRun = computed(() => Boolean(q.value.run && (q.value.from || q.valu
           <template v-if="resp">
             <v-alert v-if="!hasPoints" type="info" variant="tonal" class="my-2" data-test="state-empty">{{ emptyText }}</v-alert>
             <template v-else>
-              <SeriesChart :series="resp.series" :markers="resp.markers" :layout="layout" :tz="store.displayTz"
+              <SeriesChart :series="resp.series" :layout="layout" :tz="store.displayTz"
                            @zoom="(z) => (zoom = z)" @layout="(l) => (shownLayout = l)" />
               <div class="d-flex flex-wrap align-center ga-2 mt-1 text-caption text-medium-emphasis">
                 <v-btn size="small" :prepend-icon="icons.refresh" :disabled="!zoom || q.basis === 'received'" data-test="refetch-zoom" @click="refetchZoom">
