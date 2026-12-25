@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 # Alembic heads of the Server whose read contract was verified. Older schemas do not have the
 # columns of 0019 (vehicle access), so they cannot be listed here. 0020 only
 # adds a table that the web role cannot read.
-KNOWN_SCHEMA_VERSIONS = ("0019_vehicle_access", "0020_value_buckets")
+KNOWN_SCHEMA_VERSIONS = ("0021_segment_summary",)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:

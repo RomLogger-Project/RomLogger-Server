@@ -111,6 +111,7 @@ def _insert_edge(url: str, vid: str, did: uuid.UUID) -> dict:
                    (late, did, vid, _uid("run", "edge"), _uid("seg", "edge"), t, prid, "f" * 64, seq))
         db.execute("INSERT INTO v1_values(record_id, parameter_id, value) VALUES (%s,'X1',42.0)", (late,))
         db.execute("UPDATE v1_ingest_clock SET last_seq=%s WHERE vehicle_id=%s", (seq, vid))
+        synthdb.summarize(db)
         db.execute("ANALYZE")
     runs["late_record"] = str(late)
     return runs

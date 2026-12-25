@@ -94,6 +94,24 @@ def test_resent_batches_do_not_change_the_summaries(drive):
     assert [r for r in state() if r["run_id"] != run] == before
 
 
+def test_segment_summary_equals_the_raw_rows(drive):
+    """After late, shuffled and resent batches; gap/event records are not counted."""
+    seg, ids = drive["segs"][0], [str(uuid4()) for _ in range(2)]
+    post(drive["dev"], drive["run"], [
+        {"record_id": ids[i], "kind": kind, "segment_id": str(seg), "source_kind": "agent",
+         "captured_at": iso(T0 - timedelta(hours=1)), "event_type": "test", "data": {}} for i, kind in enumerate(("gap", "event"))])
+    columns = "segment_id,source_kind,sensor_kind,vehicle_id,run_id,n,first_at,last_at,first_received,last_received"
+    with store.connect() as db:
+        kept = db.execute(f"SELECT {columns} FROM v1_segment_summary WHERE vehicle_id=%s ORDER BY 1,2,3",
+                          (drive["vid"],)).fetchall()
+        raw = db.execute("""SELECT segment_id, source_kind, COALESCE(sensor_kind,'ecu') AS sensor_kind,
+              vehicle_id, run_id, count(*) AS n, min(captured_at) AS first_at, max(captured_at) AS last_at,
+              min(received_at) AS first_received, max(received_at) AS last_received
+            FROM v1_records WHERE vehicle_id=%s AND kind='observation'
+            GROUP BY 1,2,3,4,5 ORDER BY 1,2,3""", (drive["vid"],)).fetchall()
+    assert kept == raw and len(kept) >= 5
+
+
 SCOPES = [
     {}, {"run": True}, {"seg": [0]}, {"seg": [1, 2]},
     {"from": 0, "to": 200}, {"from": 12.6, "to": 97.3}, {"from": 31, "to": 33.5}, {"from": 18, "to": 23},

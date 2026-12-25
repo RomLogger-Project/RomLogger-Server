@@ -1,10 +1,9 @@
--- Schema-only snapshot of RomLogger Server at 0019_vehicle_access
+-- Schema-only snapshot of RomLogger Server at 0021_segment_summary
 -- (product_v1 migrate upgrade, pg_dump --schema-only --no-owner --no-privileges, PostgreSQL 16).
 -- Used ONLY to build isolated test databases. Never apply to a production database.
 --
 -- PostgreSQL database dump
 --
-
 
 -- Dumped from database version 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)
 -- Dumped by pg_dump version 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)
@@ -677,6 +676,24 @@ CREATE TABLE public.v1_runs (
 
 
 --
+-- Name: v1_segment_summary; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_segment_summary (
+    segment_id uuid NOT NULL,
+    source_kind text NOT NULL,
+    sensor_kind text NOT NULL,
+    vehicle_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    n bigint NOT NULL,
+    first_at timestamp with time zone NOT NULL,
+    last_at timestamp with time zone NOT NULL,
+    first_received timestamp with time zone NOT NULL,
+    last_received timestamp with time zone NOT NULL
+);
+
+
+--
 -- Name: v1_segments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -710,6 +727,27 @@ CREATE TABLE public.v1_tasks (
     state text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT v1_tasks_state_check CHECK ((state = ANY (ARRAY['draft'::text, 'active'::text, 'paused'::text, 'completed'::text, 'cancelled'::text])))
+);
+
+
+--
+-- Name: v1_value_buckets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_value_buckets (
+    segment_id uuid NOT NULL,
+    parameter_id text NOT NULL,
+    synthetic boolean NOT NULL,
+    bucket_start timestamp with time zone NOT NULL,
+    vehicle_id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    profile_revision_id uuid NOT NULL,
+    n integer NOT NULL,
+    total double precision NOT NULL,
+    lo double precision NOT NULL,
+    hi double precision NOT NULL,
+    first_at timestamp with time zone NOT NULL,
+    last_at timestamp with time zone NOT NULL
 );
 
 
@@ -1058,6 +1096,14 @@ ALTER TABLE ONLY public.v1_runs
 
 
 --
+-- Name: v1_segment_summary v1_segment_summary_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_segment_summary
+    ADD CONSTRAINT v1_segment_summary_pkey PRIMARY KEY (segment_id, source_kind, sensor_kind);
+
+
+--
 -- Name: v1_segments v1_segments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1079,6 +1125,14 @@ ALTER TABLE ONLY public.v1_server_settings
 
 ALTER TABLE ONLY public.v1_tasks
     ADD CONSTRAINT v1_tasks_pkey PRIMARY KEY (task_id);
+
+
+--
+-- Name: v1_value_buckets v1_value_buckets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_value_buckets
+    ADD CONSTRAINT v1_value_buckets_pkey PRIMARY KEY (segment_id, parameter_id, synthetic, bucket_start);
 
 
 --
@@ -1239,6 +1293,13 @@ CREATE UNIQUE INDEX v1_observation_run_seq ON public.v1_records USING btree (run
 
 
 --
+-- Name: v1_records_marker_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX v1_records_marker_time ON public.v1_records USING btree (vehicle_id, captured_at, record_id) WHERE (kind = ANY (ARRAY['gap'::text, 'event'::text]));
+
+
+--
 -- Name: v1_records_vehicle_ingest_seq; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1257,6 +1318,20 @@ CREATE INDEX v1_records_vehicle_sensor_time ON public.v1_records USING btree (ve
 --
 
 CREATE INDEX v1_records_vehicle_time ON public.v1_records USING btree (vehicle_id, captured_at, record_id);
+
+
+--
+-- Name: v1_segment_summary_run; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX v1_segment_summary_run ON public.v1_segment_summary USING btree (run_id);
+
+
+--
+-- Name: v1_value_buckets_vehicle_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX v1_value_buckets_vehicle_time ON public.v1_value_buckets USING btree (vehicle_id, bucket_start);
 
 
 --
@@ -1792,6 +1867,14 @@ ALTER TABLE ONLY public.v1_runs
 
 
 --
+-- Name: v1_segment_summary v1_segment_summary_segment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_segment_summary
+    ADD CONSTRAINT v1_segment_summary_segment_id_fkey FOREIGN KEY (segment_id) REFERENCES public.v1_segments(segment_id);
+
+
+--
 -- Name: v1_segments v1_segments_profile_revision_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1816,6 +1899,14 @@ ALTER TABLE ONLY public.v1_tasks
 
 
 --
+-- Name: v1_value_buckets v1_value_buckets_segment_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_value_buckets
+    ADD CONSTRAINT v1_value_buckets_segment_id_fkey FOREIGN KEY (segment_id) REFERENCES public.v1_segments(segment_id);
+
+
+--
 -- Name: v1_values v1_values_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1837,4 +1928,4 @@ ALTER TABLE ONLY public.v1_vehicle_access
 
 
 -- Data row normally written by alembic (not part of pg_dump --schema-only).
-INSERT INTO public.v1_alembic_version (version_num) VALUES ('0019_vehicle_access');
+INSERT INTO public.v1_alembic_version (version_num) VALUES ('0021_segment_summary');
