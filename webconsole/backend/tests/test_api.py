@@ -1,6 +1,7 @@
 """API behaviour on the synthetic scenario (tools/synthdb.py)."""
 import csv
 import io
+from datetime import timedelta
 
 import psycopg
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from authutil import logged_in, make_settings
 from romlogger_web.app import create_app
 from romlogger_web.db import Database
+from romlogger_web.queries.logs import calendar
 
 
 def runs_of(client, va, **params):
@@ -338,3 +340,24 @@ def test_removed_vehicle_is_not_shown(client, owner, vb):
     finally:
         owner.execute("UPDATE v1_vehicles SET removed_at=NULL WHERE vehicle_id=%s", (vb,))
     assert vb in ids()
+
+
+@pytest.mark.parametrize("tz", ["Asia/Tokyo", "UTC", "America/New_York"])
+@pytest.mark.parametrize("shift", [0, 37 * 60 + 0.5])
+def test_calendar_equals_the_raw_records(pg, va, tz, shift):
+    """Also for segments that cross midnight or an end of the range."""
+    with psycopg.connect(pg["owner_url"], row_factory=psycopg.rows.dict_row) as db:
+        db.execute("SET search_path = public")
+        span = db.execute("SELECT min(captured_at) AS lo, max(captured_at) AS hi FROM v1_records WHERE vehicle_id=%s",
+                          (va,)).fetchone()
+        lo, hi = span["lo"] + timedelta(seconds=shift), span["hi"] - timedelta(seconds=shift)
+        raw = db.execute("""SELECT (captured_at AT TIME ZONE %s)::date::text AS date, count(DISTINCT run_id) AS runs,
+              count(*) FILTER (WHERE kind='observation' AND source_kind<>'synthetic') AS real,
+              count(*) FILTER (WHERE kind='observation' AND source_kind='synthetic') AS synth,
+              count(*) FILTER (WHERE kind='gap') AS gaps
+            FROM v1_records WHERE vehicle_id=%s AND captured_at >= %s AND captured_at < %s
+            GROUP BY 1 ORDER BY 1""", (tz, va, lo, hi)).fetchall()
+        got = calendar(db, va, tz, lo, hi)
+    assert len(raw) > 2
+    assert [(d["date"], d["runs"], d["real_observations"], d["synthetic_observations"], d["gap_records"])
+            for d in got] == [tuple(r.values()) for r in raw]
