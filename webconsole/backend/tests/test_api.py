@@ -165,7 +165,7 @@ def test_series_together_equals_one_by_one_without_more_queries(pg, va, monkeypa
     monkeypatch.setattr(psycopg.Connection, "execute", counted)
 
     db = Database(make_settings(pg["web_url"], series_max_span_hours=72))
-    with logged_in(create_app(db.settings, db), "viewer") as c:
+    with logged_in(create_app(db.settings, db), "owner") as c:
         def get(ids):
             calls.clear()
             r = c.get(f"/api/vehicles/{va}/series", params={**p, "parameter_ids": ",".join(ids)})
