@@ -143,3 +143,29 @@ test('メニューから開いた画面は最新の記録から始められる',
   const px = await page.locator('.text-caption').first().evaluate((e) => getComputedStyle(e).fontSize)
   expect(px).toBe('12px')
 })
+
+test('背景地図を切り替えても、地図は枠の中に収まる', async ({ page }, info) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqPpfDwAEUgHqYVnNkgAAAABJRU5ErkJggg==', 'base64')
+  await page.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ contentType: 'image/png', body: png }))
+  await page.goto('/trips?date=2026-12-10')
+  const map = page.locator('[data-test="trip-map"]')
+  // Leaflet keeps its own classes on this element; losing them lets the tiles cover the speed chart.
+  const clipped = async () => {
+    await expect(map).toHaveClass(/leaflet-container/)
+    await expect(map).toHaveCSS('overflow', 'hidden')
+  }
+  await expect(map).toBeVisible()
+  await clipped()
+  const toggle = page.locator('[data-test="tiles-toggle"] input')
+  await toggle.click()
+  await page.locator('[data-test="tiles-accept"]').click()
+  await expect(page.locator('.leaflet-tile').first()).toBeVisible()
+  await clipped()
+  if (SHOTS) {
+    mkdirSync(SHOTS, { recursive: true })
+    await page.screenshot({ path: `${SHOTS}/e2e-${info.project.name}-6-trips-tiles.png`, fullPage: true })
+  }
+  await toggle.click()
+  await expect(page.locator('.leaflet-tile')).toHaveCount(0)
+  await clipped()
+})

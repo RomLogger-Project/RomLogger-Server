@@ -95,8 +95,9 @@ watch(() => props.cursor, applyCursor)
 </script>
 
 <template>
-  <div class="trip-map-wrap">
-    <div ref="el" class="trip-map" :class="{ 'trip-map--plain': !tiles }" data-test="trip-map" />
+  <div class="trip-map-wrap" :class="{ 'trip-map-wrap--plain': !tiles }">
+    <!-- No :class here: Vue would overwrite the classes Leaflet adds, and the map would no longer be clipped. -->
+    <div ref="el" class="trip-map" data-test="trip-map" />
     <div v-if="!tiles" class="trip-map-notice text-caption" data-test="trip-map-notice">
       {{ tx('trips.turnOnBackgroundMapAbove') }}
     </div>
@@ -106,7 +107,7 @@ watch(() => props.cursor, applyCursor)
 <style scoped>
 .trip-map-wrap { position: relative; }
 .trip-map { height: 420px; width: 100%; border-radius: 4px; z-index: 0; }
-.trip-map--plain { background: rgba(var(--v-theme-on-surface), 0.06); }
+.trip-map-wrap--plain .trip-map { background: rgba(var(--v-theme-on-surface), 0.06); }
 .trip-map-notice { margin-top: 4px; color: rgba(var(--v-theme-on-surface), 0.7); }
 @media (max-width: 600px) { .trip-map { height: 300px; } }
 </style>
