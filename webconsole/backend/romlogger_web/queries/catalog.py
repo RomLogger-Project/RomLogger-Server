@@ -38,17 +38,20 @@ def run_vehicle(conn, run_id: UUID) -> UUID | None:
     return row["vehicle_id"] if row else None
 
 
-def list_vehicles(conn) -> list[dict]:
+def list_vehicles(conn, ids: list[UUID] | None = None) -> list[dict]:
+    """``ids``: only these vehicles (None = all)."""
     vehicles = conn.execute(
-        "SELECT vehicle_id, display_name, created_at FROM v1_vehicles ORDER BY display_name, vehicle_id"
-    ).fetchall()
+        "SELECT vehicle_id, display_name, created_at FROM v1_vehicles "
+        "WHERE %(ids)s::uuid[] IS NULL OR vehicle_id = ANY(%(ids)s::uuid[]) ORDER BY display_name, vehicle_id",
+        {"ids": ids}).fetchall()
     devices = conn.execute(
         """SELECT d.device_id, d.vehicle_id, d.revoked_at, d.created_at,
                   s.reported_at, s.received_at AS status_received_at,
                   s.state->>'logger_state' AS logger_state,
                   s.state->>'agent_version' AS agent_version
            FROM v1_devices d LEFT JOIN v1_device_status s ON s.device_id = d.device_id
-           ORDER BY d.created_at, d.device_id""").fetchall()
+           WHERE %(ids)s::uuid[] IS NULL OR d.vehicle_id = ANY(%(ids)s::uuid[])
+           ORDER BY d.created_at, d.device_id""", {"ids": ids}).fetchall()
     out = []
     for v in vehicles:
         out.append({

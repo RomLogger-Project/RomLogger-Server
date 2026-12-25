@@ -120,7 +120,7 @@ test('合成データは画面に出ない', async ({ page }) => {
 
 test('情報ページは契約状態と地図タイル既定OFFを示す', async ({ page }) => {
   await page.goto('/info')
-  await expect(page.getByText('0009_admin_audit').first()).toBeVisible()
+  await expect(page.getByText('0019_vehicle_access').first()).toBeVisible()
   await expect(page.getByText('OpenStreetMap').first()).toBeVisible()
 })
 

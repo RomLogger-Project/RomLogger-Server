@@ -37,6 +37,7 @@ from psycopg.rows import tuple_row
 
 from .. import queries as q
 from .. import romraider
+from .. import vehicle_access as va
 from ..db import DataError
 from ..http import Ctx, DataQ, _parse_date, _pids, bad, csv_safe, local_day_bounds
 from ..queries import export as qx
@@ -283,7 +284,12 @@ def register(app, c: Ctx) -> None:
         return conn.execute("SELECT now() AS t, now() AT TIME ZONE %(tz)s AS l",
                             {"tz": z}).fetchone()["t"]
 
-    def _scope(vid, data, run_id, from_date, to_date, parameter_ids, include_position,
+    def _allowed(conn, vid, include_position, request) -> None:
+        access = vehicle_scope(conn, vid, request)
+        if include_position:
+            va.require_position(access)
+
+    def _scope(request, vid, data, run_id, from_date, to_date, parameter_ids, include_position,
                include_markers, tz) -> _Scope:
         checker.require()
         z = tz_of(tz)
@@ -292,7 +298,7 @@ def register(app, c: Ctx) -> None:
             raise bad("緯度・経度を出力するには include_position=true を明示してください",
                       "position_not_selected")
         with database.read() as conn:
-            vehicle_scope(conn, vid)
+            _allowed(conn, vid, include_position, request)
             if run_id is not None:
                 if q.run_vehicle(conn, run_id) != vid:
                     raise DataError(404, "not_found", "記録が見つかりません")
@@ -311,11 +317,11 @@ def register(app, c: Ctx) -> None:
             return _Scope(vid, data, z, lo, hi, run_id, pids, include_position,
                           include_markers, _cut(conn, z))
 
-    def _all_scope(vid, data, include_position, include_markers, tz) -> _Scope:
+    def _all_scope(request, vid, data, include_position, include_markers, tz) -> _Scope:
         checker.require()
         z = tz_of(tz)
         with database.read() as conn:
-            vehicle_scope(conn, vid)
+            _allowed(conn, vid, include_position, request)
             cut = _cut(conn, z)
         return _Scope(vid, data, z, datetime(1970, 1, 1, tzinfo=timezone.utc),
                       datetime(2200, 1, 1, tzinfo=timezone.utc), None, [], include_position,
@@ -351,16 +357,16 @@ def register(app, c: Ctx) -> None:
         return rows, rows * EST_BYTES_PER_ROW
 
     @app.get("/api/vehicles/{vid}/export/estimate")
-    def export_estimate(vid: UUID, data: DataQ = "real", run_id: UUID | None = None,
+    def export_estimate(request: Request, vid: UUID, data: DataQ = "real", run_id: UUID | None = None,
                         from_date: str | None = None, to_date: str | None = None,
                         parameter_ids: str | None = None, include_position: bool = False,
                         include_markers: bool = True, tz: str | None = None,
                         all_runs: bool = False, format: FormatQ = "long"):
         """Upper estimate of rows and size, shown before the download."""
         if all_runs:
-            scope, limit = _all_scope(vid, data, include_position, include_markers, tz), None
+            scope, limit = _all_scope(request, vid, data, include_position, include_markers, tz), None
         else:
-            scope, limit = _scope(vid, data, run_id, from_date, to_date, parameter_ids,
+            scope, limit = _scope(request, vid, data, run_id, from_date, to_date, parameter_ids,
                                   include_position, include_markers, tz), s.export_max_rows
         wide = format == "romraider"
         if wide:                    # always a ZIP: no row limit
@@ -380,7 +386,7 @@ def register(app, c: Ctx) -> None:
                    from_date: str | None = None, to_date: str | None = None,
                    parameter_ids: str | None = None, include_position: bool = False,
                    include_markers: bool = True, tz: str | None = None):
-        scope = _scope(vid, data, run_id, from_date, to_date, parameter_ids, include_position,
+        scope = _scope(request, vid, data, run_id, from_date, to_date, parameter_ids, include_position,
                        include_markers, tz)
         n = _estimate_rows(scope)
         if n is not None and n > s.export_max_rows:
@@ -425,16 +431,16 @@ def register(app, c: Ctx) -> None:
         return StreamingResponse(body(), media_type="text/csv; charset=utf-8", headers=headers)
 
     @app.get("/api/vehicles/{vid}/export.zip")
-    def export_zip(vid: UUID, data: DataQ = "real", include_position: bool = False,
+    def export_zip(request: Request, vid: UUID, data: DataQ = "real", include_position: bool = False,
                    include_markers: bool = True, tz: str | None = None, format: FormatQ = "long",
                    run_id: UUID | None = None, from_date: str | None = None, to_date: str | None = None):
         """Every run that has observations of the data class (or one run, or the runs in a
         range of days): one CSV per run, or RomRaider format files."""
         if run_id or from_date or to_date:
-            base = _scope(vid, data, run_id, from_date, to_date, None, include_position,
+            base = _scope(request, vid, data, run_id, from_date, to_date, None, include_position,
                           include_markers, tz)
         else:
-            base = _all_scope(vid, data, include_position, include_markers, tz)
+            base = _all_scope(request, vid, data, include_position, include_markers, tz)
         with database.read() as conn:
             ids = [run_id] if run_id else [r["run_id"] for r in conn.execute(
                 "SELECT run_id FROM v1_runs WHERE vehicle_id=%s", (vid,))]

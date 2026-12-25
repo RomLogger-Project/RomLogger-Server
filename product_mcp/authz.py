@@ -6,8 +6,12 @@ Authorization (what) is decided here, from server-side data only:
 * ``subject`` = ``<issuer>|<sub>`` taken from the *verified* upstream claims.
 * roles / vehicles come from ``v1_mcp_*`` tables (``0007_mcp_authz``).
 * no subject row, disabled subject, or no grants -> empty Principal -> deny.
+* accounts of this server (``romlogger|<id>``) that are not owners do not use those tables:
+  they get the vehicles shared with them for AI (docs/interfaces/vehicle_access_v1.md §5).
+  Whether an account is an owner is ``web_role`` in the answer of the Web Console's token
+  check, which looks at the account on every request; anything else than "owner" is not.
 
-Token claims such as ``roles``/``groups`` and anything in a request body are
+Other token claims such as ``roles``/``groups`` and anything in a request body are
 never used to grant access. Device Bearer tokens never reach this module.
 """
 from __future__ import annotations
@@ -17,6 +21,8 @@ import json
 from typing import Protocol
 from uuid import UUID
 
+from product_v1 import vehicle_access
+from product_v1.ai_access import LOCAL_ISSUER
 from product_v1.principal import ROLES, Principal
 
 MCP_ROLES = frozenset({"reader", "planner"})  # approver/admin are CLI-only (contract §2)
@@ -24,6 +30,8 @@ MCP_ROLES = frozenset({"reader", "planner"})  # approver/admin are CLI-only (con
 
 class GrantStore(Protocol):
     def lookup(self, subject: str) -> tuple[frozenset[str], frozenset[UUID]] | None: ...
+
+    def shared(self, subject: str, user_id: str) -> Principal: ...
 
     def ping(self) -> None: ...
 
@@ -44,7 +52,10 @@ def subject_ref(subject: str) -> str:
     return hashlib.sha256(subject.encode()).hexdigest()[:12]
 
 
-def principal_for(store: GrantStore, subject: str) -> Principal:
+def principal_for(store: GrantStore, subject: str, claims: dict | None = None) -> Principal:
+    issuer, _, sub = subject.partition("|")
+    if issuer == LOCAL_ISSUER and (claims or {}).get("web_role") != "owner":
+        return store.shared(subject, sub)
     found = store.lookup(subject)
     if not found:
         return Principal(subject=subject, roles=frozenset(), vehicle_ids=frozenset())
@@ -80,6 +91,13 @@ class PgGrantStore:
                 "JOIN v1_vehicles v ON v.vehicle_id = g.vehicle_id WHERE g.subject = %s", (subject,)))
         return roles, vehicles
 
+    def shared(self, subject: str, user_id: str) -> Principal:
+        from psycopg.rows import dict_row
+        with self._connect() as db:
+            db.row_factory = dict_row
+            db.execute("SET LOCAL statement_timeout = '3s'")
+            return vehicle_access.ai_principal(db, subject, user_id)
+
 
 class StaticGrantStore:
     """Test-only grant source (MCP_GRANTS=static + MCP_ALLOW_STATIC_GRANTS=1).
@@ -101,3 +119,6 @@ class StaticGrantStore:
 
     def lookup(self, subject: str):
         return self._grants.get(subject)
+
+    def shared(self, subject: str, user_id: str) -> Principal:
+        return Principal(subject=subject, roles=frozenset(), vehicle_ids=frozenset())

@@ -46,11 +46,11 @@ def pg():
 
 @pytest.fixture(scope="session")
 def client(pg):
-    """A viewer logged in through the real /api/auth/login endpoint."""
+    """An owner logged in through the real /api/auth/login endpoint."""
     s = make_settings(pg["web_url"])
     db = Database(s)
     app = create_app(s, db)
-    with logged_in(app, "viewer") as c:
+    with logged_in(app, "owner") as c:
         yield c
     db.close()
 

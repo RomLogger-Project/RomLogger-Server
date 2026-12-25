@@ -7,7 +7,9 @@ Order for every request:
 3. The session cookie is resolved; a valid session puts a :class:`WebPrincipal`
    into ``request.state.principal``.
 4. ``/api/*`` outside the allowlist without a session → 401 ``unauthenticated``.
-5. ``/api/admin/*`` and ``/api/auth/settings*`` need role owner → 403 ``forbidden``.
+5. ``/api/auth/settings*`` needs role owner → 403 ``forbidden``. ``/api/admin/*`` only needs the
+   session: the management API limits everybody else to the vehicles they manage
+   (vehicle_access_v1.md).
 6. Every non-GET request: same-origin ``Origin`` and ``X-RomLogger-CSRF`` (the session's
    CSRF token, or ``1`` for the pre-login POSTs) → 403 ``csrf_rejected``;
    ``Content-Type: application/json`` → 415.
@@ -40,7 +42,7 @@ def _json(status: int, code: str, message: str) -> JSONResponse:
 
 
 def owner_only(path: str) -> bool:
-    return path.startswith("/api/admin/") or path == "/api/admin" or path.startswith("/api/auth/settings")
+    return path.startswith("/api/auth/settings")
 
 
 def same_origin(request: Request, public_origin: str) -> bool:

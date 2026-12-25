@@ -8,9 +8,10 @@ from typing import Annotated, Callable
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import Query
+from fastapi import Query, Request
 
 from . import queries as q
+from . import vehicle_access as va
 from .config import Settings
 from .contract import ContractChecker
 from .db import Database, DataError
@@ -82,9 +83,13 @@ class Ctx:
     checker: ContractChecker
     display_tz: Callable[[], str]
 
-    def vehicle_scope(self, conn, vid: UUID) -> None:
-        if not q.vehicle_exists(conn, vid):
+    def vehicle_scope(self, conn, vid: UUID, request: Request) -> va.Access:
+        """Every route about one vehicle calls this first. A vehicle that is not shared
+        with the user looks exactly like one that does not exist."""
+        access = va.for_vehicle(conn, request.state.principal, vid)
+        if access is None or not q.vehicle_exists(conn, vid):
             raise DataError(404, "not_found", "車両が見つかりません")
+        return access
 
     def tz_of(self, tz: str | None) -> str:
         name = tz or self.display_tz()

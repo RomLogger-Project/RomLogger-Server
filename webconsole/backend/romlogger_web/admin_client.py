@@ -2,7 +2,8 @@
 
 The browser calls ``/api/admin/<path>``; this module forwards it to the internal admin
 API ``<WEB_ADMIN_API_URL>/admin/v1/<path>``. Only GET and POST, only allow-listed path
-shapes, and only for an authenticated **owner** principal (viewer → 403 ``forbidden``).
+shapes, and only for an authenticated principal. The assertion carries the role; the admin
+API limits everybody who is not an owner to the vehicles they manage.
 
 Exactly these headers go upstream: ``Accept``, ``Content-Type`` (POST), the internal
 client token ``X-RomLogger-Admin-Client`` and ``X-RomLogger-Admin-Assertion`` - a fresh
@@ -77,7 +78,7 @@ class AdminClient:
         return len(self._key) >= MIN_KEY and self._key != self.token.encode()
 
     def assertion(self, principal: WebPrincipal, method: str, htu: str) -> str:
-        """Short-lived owner assertion for one admin-api request (contract §6)."""
+        """Short-lived assertion for one admin-api request (contract §6)."""
         now = int(time.time())
         claims = {"iss": ASSERTION_ISSUER, "aud": ASSERTION_AUDIENCE, "sub": "web:" + principal.user_id,
                   "role": principal.role, "amr": AMR[principal.method], "iat": now,
@@ -87,7 +88,7 @@ class AdminClient:
     def forward(self, request: Request, path: str, body: bytes, principal: WebPrincipal | None) -> Response:
         if not self.enabled:
             return _json(404, "not_found", "管理機能は無効です")
-        if (not isinstance(principal, WebPrincipal) or principal.role != "owner"
+        if (not isinstance(principal, WebPrincipal) or principal.role not in ("owner", "viewer")
                 or principal.method not in AMR or not principal.user_id):
             return _json(403, "forbidden", "この操作は許可されていません")
         if not self._key_ok():                       # fail closed on a misconfigured key

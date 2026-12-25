@@ -1,4 +1,4 @@
-"""Owner authentication for the management API (fail closed).
+"""Owner and vehicle manager authentication for the management API (fail closed).
 
 Contract: docs/interfaces/web_auth_v1.md §6 and docs/interfaces/admin_api_v1.md §2.
 
@@ -12,8 +12,13 @@ Every management request needs both
   Required claims: ``iss="romlogger-web"``, ``aud="romlogger-admin-api"``,
   ``sub="web:<user_id>"``, ``role``, ``amr``, ``iat``, ``exp`` (``exp - iat <= 120``),
   ``jti``, ``htm`` (HTTP method) and ``htu`` (request path, no query) which must match
-  the request actually being served. ``role`` must be ``owner`` (else 403). A ``jti``
-  is accepted once per process within its lifetime (replay cache).
+  the request actually being served. A ``jti`` is accepted once per process within its
+  lifetime (replay cache).
+
+``role`` ``owner`` may do everything. ``viewer`` (every other Web user) gets exactly the
+vehicles that ``v1_vehicle_access`` says they manage, looked up here on every request; with
+none, 403 (docs/interfaces/vehicle_access_v1.md). Routes that are not about one vehicle use
+``require_owner``.
 
 Cloudflare Access is no longer part of the admin API: Access may still protect the Web
 Console as an outer layer, but its JWT, e-mail or any owner/role header sent to this API
@@ -32,7 +37,7 @@ from dataclasses import dataclass
 import jwt
 from fastapi import Request
 
-from .. import store
+from .. import store, vehicle_access
 from ..principal import Principal
 from .errors import forbidden, unauthorized
 
@@ -47,7 +52,16 @@ MAX_LIFETIME_S = 120
 LEEWAY_S = 30
 MAX_TOKEN_LEN = 4096
 REQUIRED_CLAIMS = ("iss", "aud", "sub", "role", "amr", "iat", "exp", "jti", "htm", "htu")
-OWNER_ROLES = frozenset({"reader", "planner", "approver", "admin"})
+OWNER_ROLES = vehicle_access.ROLE_ALLOWS["manager"]      # on the vehicles in scope
+
+
+@dataclass(frozen=True)
+class AdminPrincipal(Principal):
+    owner: bool = False
+
+    @property
+    def user_id(self) -> str:
+        return self.subject.removeprefix(SUBJECT_PREFIX)
 
 
 class ConfigError(RuntimeError):
@@ -148,7 +162,10 @@ def subject_hint(subject: str) -> str:
     return hashlib.sha256(subject.encode()).hexdigest()[:12]
 
 
-def authenticate(request: Request) -> Principal:
+def authenticate(request: Request) -> AdminPrincipal:
+    known = getattr(request.state, "admin_principal", None)
+    if known is not None:                          # router and route dependency of one request
+        return known
     st = request.app.state
     s: AdminSettings = st.admin_settings
     client = request.headers.get(CLIENT_HEADER, "")
@@ -158,15 +175,31 @@ def authenticate(request: Request) -> Principal:
     claims = v.claims(request.headers.get(ASSERTION_HEADER), request.method, request.url.path)
     if claims is None:
         raise unauthorized()
-    if claims["role"] != "owner":
+    if claims["role"] not in ("owner", "viewer"):
         raise forbidden()
     if not v.consume(claims):                      # replayed assertion
         raise unauthorized()
+    owner = claims["role"] == "owner"
     with store.connect() as db:
-        vids = frozenset(r["vehicle_id"] for r in db.execute("SELECT vehicle_id FROM v1_vehicles"))
-    return Principal(subject=claims["sub"], roles=OWNER_ROLES, vehicle_ids=vids)
+        if owner:
+            vids = frozenset(r["vehicle_id"] for r in db.execute("SELECT vehicle_id FROM v1_vehicles"))
+        else:
+            vids = vehicle_access.managed_vehicles(db, claims["sub"].removeprefix(SUBJECT_PREFIX))
+    if not owner and not vids:
+        raise forbidden()
+    p = AdminPrincipal(subject=claims["sub"], roles=OWNER_ROLES, vehicle_ids=vids, owner=owner)
+    request.state.admin_principal = p
+    return p
 
 
-def require_owner(request: Request) -> Principal:
-    """FastAPI dependency for every management route."""
+def require_manager(request: Request) -> AdminPrincipal:
+    """FastAPI dependency: an owner, or a manager limited to ``vehicle_ids``."""
     return authenticate(request)
+
+
+def require_owner(request: Request) -> AdminPrincipal:
+    """FastAPI dependency: owners only (server settings, users' AI access)."""
+    p = authenticate(request)
+    if not p.owner:
+        raise forbidden()
+    return p

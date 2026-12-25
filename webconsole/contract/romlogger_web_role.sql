@@ -48,7 +48,9 @@ END $$;
 GRANT SELECT (version_num) ON public.v1_alembic_version TO romlogger_web;
 GRANT SELECT (vehicle_id, display_name, created_at) ON public.v1_vehicles TO romlogger_web;
 -- v1_devices: token_sha256 and plan_delivery_mode are deliberately NOT granted.
-GRANT SELECT (device_id, vehicle_id, revoked_at, created_at) ON public.v1_devices TO romlogger_web;
+GRANT SELECT (device_id, vehicle_id, revoked_at, created_at, registered_by) ON public.v1_devices TO romlogger_web;
+GRANT SELECT (user_id, vehicle_id, role, show_position, allow_ai, expires_at, created_at)
+  ON public.v1_vehicle_access TO romlogger_web;
 GRANT SELECT (device_id, vehicle_id, reported_at, received_at, state)
   ON public.v1_device_status TO romlogger_web;
 GRANT SELECT (profile_revision_id, device_id, vehicle_id, payload, created_at)

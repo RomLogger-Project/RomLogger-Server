@@ -14,7 +14,7 @@ from typing import Annotated
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import Query
+from fastapi import Query, Request
 
 from .. import queries as q
 from ..db import DataError
@@ -106,7 +106,7 @@ def register(app, c: Ctx) -> None:
             raise bad("緯度・経度は解析では扱いません（走行履歴を使用してください）", "position_not_allowed")
 
     @app.get("/api/vehicles/{vid}/series")
-    def series(vid: UUID, parameter_ids: str, data: DataQ = "real", run_id: UUID | None = None,
+    def series(request: Request, vid: UUID, parameter_ids: str, data: DataQ = "real", run_id: UUID | None = None,
                from_: Annotated[str | None, Query(alias="from")] = None, to: str | None = None,
                time_basis: Annotated[str, Query(pattern="^(captured|received)$")] = "captured",
                max_points: Annotated[int | None, Query(ge=50)] = None):
@@ -115,7 +115,7 @@ def register(app, c: Ctx) -> None:
         _no_position(pids)
         mp = min(max_points or s.series_max_points, s.series_max_points)
         with database.read() as conn:
-            vehicle_scope(conn, vid)
+            vehicle_scope(conn, vid, request)
             win = _window(conn, vid, run_id, from_, to, s.series_max_span_hours)
             if win is None:
                 return {"series": [], "markers": [], "window": None, "time_basis": time_basis,
@@ -123,28 +123,28 @@ def register(app, c: Ctx) -> None:
             return q.series(conn, s, vid, pids, win[0], win[1], data, run_id, time_basis, mp)
 
     @app.get("/api/vehicles/{vid}/analysis/compare")
-    def compare(vid: UUID, targets: str, parameter_ids: str, data: DataQ = "real", tz: str | None = None):
+    def compare(request: Request, vid: UUID, targets: str, parameter_ids: str, data: DataQ = "real", tz: str | None = None):
         checker.require()
         pids = _pids(parameter_ids, s.series_max_params, True)
         _no_position(pids)
         z = tz_of(tz)
         with database.read() as conn:
-            vehicle_scope(conn, vid)
+            vehicle_scope(conn, vid, request)
             return qa.compare(conn, vid, pids, parse_targets(conn, c, vid, targets, z), data)
 
     @app.get("/api/vehicles/{vid}/analysis/histogram")
-    def histogram(vid: UUID, targets: str, parameter_id: str, data: DataQ = "real", tz: str | None = None,
+    def histogram(request: Request, vid: UUID, targets: str, parameter_id: str, data: DataQ = "real", tz: str | None = None,
                   bins: Annotated[int, Query(ge=1, le=qa.MAX_HIST_BINS)] = qa.DEFAULT_HIST_BINS):
         checker.require()
         pid = _pids(parameter_id, 1, True)[0]
         _no_position([pid])
         z = tz_of(tz)
         with database.read() as conn:
-            vehicle_scope(conn, vid)
+            vehicle_scope(conn, vid, request)
             return qa.histogram(conn, vid, pid, parse_targets(conn, c, vid, targets, z), data, bins)
 
     @app.get("/api/vehicles/{vid}/analysis/pairs")
-    def pairs(vid: UUID, targets: str, x: str, y: str, data: DataQ = "real", tz: str | None = None,
+    def pairs(request: Request, vid: UUID, targets: str, x: str, y: str, data: DataQ = "real", tz: str | None = None,
               tolerance_ms: Annotated[int, Query(ge=0, le=qp.MAX_TOLERANCE_MS)] = 250):
         checker.require()
         px, py = _pids(x, 1, True)[0], _pids(y, 1, True)[0]
@@ -153,13 +153,13 @@ def register(app, c: Ctx) -> None:
             raise bad("x と y には別の項目を指定してください")
         z = tz_of(tz)
         with database.read() as conn:
-            vehicle_scope(conn, vid)
+            vehicle_scope(conn, vid, request)
             return qp.pairs(conn, vid, px, py, parse_targets(conn, c, vid, targets, z), data, tolerance_ms)
 
     @app.get("/api/vehicles/{vid}/analysis/quality")
-    def quality(vid: UUID, targets: str, data: DataQ = "real", tz: str | None = None):
+    def quality(request: Request, vid: UUID, targets: str, data: DataQ = "real", tz: str | None = None):
         checker.require()
         z = tz_of(tz)
         with database.read() as conn:
-            vehicle_scope(conn, vid)
+            vehicle_scope(conn, vid, request)
             return qq.quality(conn, vid, parse_targets(conn, c, vid, targets, z), data)
