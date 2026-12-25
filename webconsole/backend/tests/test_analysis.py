@@ -243,3 +243,40 @@ def test_pairs_fail_instead_of_truncating(client, va, runs, monkeypatch):
     r = client.get(f"/api/vehicles/{va}/analysis/pairs",
                    params={"targets": f"run:{runs['gap']}", "x": "P8", "y": "P25"})
     assert r.status_code == 422 and r.json()["error"]["code"] == "range_too_large"
+
+
+def test_series_of_a_run_reads_records_from_the_index_only(owner, pg, va, runs):
+    """v1_records rows hold the whole received record; a graph that reads them takes seconds when
+    they are not in memory. A column missing from v1_records_run_time would bring that back."""
+    import importlib
+
+    from psycopg.rows import dict_row
+
+    from authutil import make_settings
+
+    series = importlib.import_module("romlogger_web.queries.series")   # the package exports a function of that name
+    owner.row_factory = dict_row
+    seen = []
+
+    class Recorder:
+        def execute(self, sql, params=None, **kw):
+            if "FROM v1_records r" in sql and "r.profile_revision_id AS prid" in sql:
+                seen.append((sql, params))
+            return owner.execute(sql, params, **kw)
+
+    lo, hi = owner.execute("SELECT min(first_at) AS lo, max(last_at) + interval '1 second' AS hi "
+                           "FROM v1_segment_summary WHERE run_id=%s", (runs["gap"],)).fetchone().values()
+    s = make_settings(pg["web_url"])
+    for basis in ("captured", "received"):
+        for points in (200, 20000):                      # downsampled, every sample
+            r = series.series(Recorder(), s, va, ["P8", "P58"], lo, hi, "real", runs["gap"], basis, points)
+            assert [x["raw_count"] for x in r["series"]] == [7200, 6480]
+    assert len(seen) == 2 * (2 + 3)
+
+    owner.execute("VACUUM v1_records")
+    owner.execute("SET enable_seqscan=off")              # the test table is small enough to be read whole
+    owner.execute("SET enable_bitmapscan=off")
+    for sql, params in seen:
+        plan = [x["QUERY PLAN"] for x in owner.execute("EXPLAIN " + sql, params, prepare=False)]
+        scans = [x for x in plan if " on v1_records" in x]
+        assert len(scans) == 1 and "Index Only Scan using v1_records_run_time" in scans[0], "\n".join(plan)

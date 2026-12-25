@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Alembic heads of the Server whose read contract was verified. Older schemas do not have the
 # tables of 0020 (ten-second summaries) and 0021 (segment summary), so they cannot be listed here.
-KNOWN_SCHEMA_VERSIONS = ("0021_segment_summary",)
+KNOWN_SCHEMA_VERSIONS = ("0022_run_time_index",)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:

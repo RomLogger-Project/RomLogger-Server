@@ -49,7 +49,7 @@ flowchart LR
 | --- | --- | --- |
 | 製品 Agent API | `product_v1.api:app`（FastAPI）。端末 Bearer 認証、原子的 ACK | [product_v1/](product_v1/README.md) |
 | 製品 MCP | `python -m product_mcp`（FastMCP の OAuth プロキシ＋Entra ID）。付与表による reader／planner と車両スコープ | [product_mcp/](product_mcp/README.md) |
-| DB | PostgreSQL 16、Alembic（`python -m product_v1.migrate`）。現行 head は `0021_segment_summary` | `product_v1/migrations/` |
+| DB | PostgreSQL 16、Alembic（`python -m product_v1.migrate`）。現行 head は `0022_run_time_index` | `product_v1/migrations/` |
 | 単独構成 | `compose.yaml`（`.env` なし。入口の nginx が1ポートで受け、パスで振り分ける） | [1台で動かす手順](docs/ops/standalone.md) |
 | 本番 Compose | `compose.production.yaml`（`--env-file .env.production`、単体で使う。旧 `compose.poc.yaml` と重ねない） | [本番運用の最小準備](docs/ops/production_readiness.md) |
 | 入口 | nginx と Cloudflare named tunnel（`deploy/ingress/compose.ingress.yaml`、製品 Compose とは独立） | [入口 README](deploy/ingress/README.md) |
