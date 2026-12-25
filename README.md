@@ -93,7 +93,7 @@ docker compose -f compose.production.yaml --env-file .env.production --profile o
 
 ## 制約と安全方針
 
-- ECU への書き込み、ROM の読み書き、DTC 消去などの車両操作は実装しません。計測は読み取りだけです。
+- ECU への書き込み、ROM の読み書き、DTC 消去などの車両操作は実装しません。計測は読み取りだけです。例外は Android 版の故障コード消去だけで、端末の許可スイッチと毎回の本人確認が必要です。Server や AI からは消去できません。
 - 走行中の計測設定の切替、常駐 LLM による自律計画、音声（Live）での運用は対象外か未検証です。
 - 位置情報は認証と車両スコープの対象です。実 GNSS を MCP で扱う前に [#91](https://github.com/RomLogger-Project/RomLogger-Server/issues/91) を決める必要があります。
 - 公開リポジトリのため、実ホスト名・ID・座標・秘密値はリポジトリに置きません。資料中の値はすべて例示用です。

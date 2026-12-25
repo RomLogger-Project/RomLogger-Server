@@ -45,7 +45,7 @@
 | FR-PLAN-010 | 数分程度（例: 約5分）の計測後に十分性を評価して次の取得へ進む対話上の流れを目標とする。ただし時刻だけで十分と判断せず、観測条件とデータ品質を考慮すること。 | basic_design.md §6; interfaces/mcp.md §§3,6 | タスク／計画結合 |
 | FR-PLAN-011 | ChatGPT Liveからの自発的な定期呼び出し・割り込み音声発話は保証できないため、未検証の自動起動を初版の必須動作としないこと。 | basic_design.md §6; interfaces/mcp.md §§3,6 | タスク／計画結合 |
 | FR-PLAN-012 | AIからの計画は検証可能な操作要求として受け付け、受理・保留・適用・拒否・失敗・期限切れの結果を追跡できること。 | basic_design.md §6; interfaces/mcp.md §§3,6 | タスク／計画結合 |
-| FR-SAFE-001 | ECU／ROMへの書込み・フラッシュ、ROM読書き、ECUリセット、DTC消去・学習値リセット、アクティブテスト、OpenPort FW変更などを製品機能として提供しないこと。許可操作は計測参照・ロガー記録制御・安全なプロファイル | safety_validation.md §§1–6; basic_design.md §6 | 車載安全・実機 |
+| FR-SAFE-001 | ECU／ROMへの書込み・フラッシュ、ROM読書き、ECUリセット、DTC消去・学習値リセット、アクティブテスト、OpenPort FW変更などを製品機能として提供しないこと。許可操作は計測参照・ロガー記録制御・安全なプロファイル（Android版の故障コード消去だけは条件付きの例外） | safety_validation.md §§1–6; basic_design.md §6 | 車載安全・実機 |
 | FR-SAFE-002 | 走行中も計測プロファイルの自動変更を行えることを製品の目標動作とする。停止時限定を最終仕様として固定しないこと。 | safety_validation.md §§1–6; basic_design.md §6 | 車載安全・実機 |
 | FR-SAFE-003 | 実装上の走行中許可は、実ECU通信・ロガー動作を確認した独立の車載安全条件を満たす操作に限る。確認前にPoCの停車ガードを無条件で解除しないこと。 | safety_validation.md §§1–6; basic_design.md §6 | 車載安全・実機 |
 | FR-SAFE-004 | 切替に伴う計測ダウンタイム・欠測は許容する。連続無停止計測は要求しない。一方、切替前に取得済みのデータを消失させないこと。欠測時間は欠測と明示すること。 | safety_validation.md §§1–6; basic_design.md §6 | 車載安全・実機 |
