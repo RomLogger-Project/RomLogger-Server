@@ -43,7 +43,7 @@
 | 場所 | 動き |
 | --- | --- |
 | 走行履歴 `/api/vehicles/{vid}/trips…` | 走行の一覧は返し、地図の線と始点・終点は空にする。`show_position: false` |
-| 値の一覧・グラフ・統計・相関・現在値 | 緯度・経度を除く。名指しすると 403 `position_not_shared` |
+| 現在値・グラフ・比較・分布・相関 | 緯度・経度は、もともと誰にも返さない |
 | CSV・ZIP | 緯度・経度を含まない。`include_position` を付けると 403 `position_not_shared` |
 | MCP | 緯度・経度の値を返さず、名指しすると `position_not_shared` |
 
