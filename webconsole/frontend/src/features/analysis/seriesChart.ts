@@ -65,8 +65,8 @@ export function buildChart(inp: ChartInput): ChartBuild {
   const extent: [number, number] | null = lo < hi ? [lo, hi] : null
 
   const fg = inp.dark ? '#c9d1d9' : '#3b4252'
-  const line = inp.dark ? '#484f58' : '#c5cbd3'
-  const split = inp.dark ? '#30363d' : '#e6e9ed'
+  const line = inp.dark ? '#4b6068' : '#c5cbd3'
+  const split = inp.dark ? '#2c3d44' : '#e6e9ed'
   const span = extent ? extent[1] - extent[0] : 0
   const tick = (v: number) => (span > 36 * 3600_000 ? fmtDateTime(v, inp.tz, false).slice(5) : fmtTime(v, inp.tz))
   // Never show a sample from across a break: same limit as the server's series_break_seconds.
@@ -78,7 +78,7 @@ export function buildChart(inp: ChartInput): ChartBuild {
     data: inp.markers.map((m) => ({
       xAxis: m.t,
       lineStyle: { color: m.kind === 'gap' ? '#d1242f' : '#8b949e', type: 'dashed' as const, width: 1 },
-      label: { formatter: eventLabel(m.event_type, m.kind) + (store.testData && m.data === 'unknown' ? '（区分不明）' : ''), color: m.kind === 'gap' ? '#d1242f' : '#8b949e', fontSize: 10, position: 'insideEndBottom' as const },
+      label: { formatter: eventLabel(m.event_type, m.kind), color: m.kind === 'gap' ? '#d1242f' : '#8b949e', fontSize: 10, position: 'insideEndBottom' as const },
     })),
   }
 
@@ -95,7 +95,7 @@ export function buildChart(inp: ChartInput): ChartBuild {
     tooltip: {
       trigger: 'axis', confine: true, transitionDuration: 0,
       axisPointer: { type: 'line', snap: false, lineStyle: { color: inp.dark ? '#8b949e' : '#57606a' } },
-      backgroundColor: inp.dark ? '#161b22' : '#ffffff', borderColor: line, textStyle: { color: fg, fontSize: 12 },
+      backgroundColor: inp.dark ? '#1a272c' : '#ffffff', borderColor: line, textStyle: { color: fg, fontSize: 12 },
       // ECharts lists only the series nearest to the cursor when sample times differ,
       // so every series is looked up here by time instead.
       formatter: (params: unknown) => {

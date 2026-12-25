@@ -5,6 +5,8 @@
 import { noteResponse } from '@/shared/auth'
 
 export type DataClass = 'real' | 'synthetic'
+/** The screens request real data only; synthetic data exists for development and is never shown. */
+export const REAL: DataClass = 'real'
 export type MarkerClass = DataClass | 'unknown'
 export type RunDataClass = 'real_only' | 'synthetic_only' | 'mixed' | 'no_observations'
 

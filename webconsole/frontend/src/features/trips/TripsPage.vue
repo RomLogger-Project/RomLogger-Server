@@ -2,14 +2,13 @@
 // 走行履歴: tracks of one local day (?date=YYYY-MM-DD) or one run (?run=ID).
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, type Trip, type TripsResponse } from '@/shared/api'
+import { REAL, api, type Trip, type TripsResponse } from '@/shared/api'
 import { store } from '@/shared/store'
 import { fmtDateTime, fmtDuration, fmtNum, fmtTime, localDate, monthOf } from '@/shared/time'
 import { icons } from '@/shared/icons'
 import { addDays, isDate } from '@/shared/datetime'
 import { kmh, nearestByTime, tripColor } from '@/features/trips/track'
 import StateBlock from '@/shared/components/StateBlock.vue'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import TripMap from '@/features/trips/TripMap.vue'
 import SpeedChart from '@/features/trips/SpeedChart.vue'
 
@@ -31,8 +30,8 @@ async function defaultDate(): Promise<string> {
   const t = today()
   try {
     const days = (await api.calendar(vid!, monthOf(t))).days.filter((d) => d.has_gnss && d.date <= t)
-    const own = days.filter((d) => (store.dataClass === 'real' ? d.real_observations : d.synthetic_observations) > 0)
-    return (own.length || !store.testData ? own : days).map((d) => d.date).sort().pop() ?? t
+    const own = days.filter((d) => d.real_observations > 0)
+    return own.map((d) => d.date).sort().pop() ?? t
   } catch { return t }
 }
 
@@ -42,15 +41,15 @@ async function load() {
   loading.value = true; error.value = null
   try {
     if (!runId.value && !date.value) { setDate(await defaultDate()); return } // reloads through the query watcher
-    const r = await api.trips(vid, runId.value ? { run_id: runId.value, data: store.dataClass } : { date: date.value, data: store.dataClass })
+    const r = await api.trips(vid, runId.value ? { run_id: runId.value, data: REAL } : { date: date.value, data: REAL })
     if (my === seq) { resp.value = r; loading.value = false }
   } catch (e) {
     if (my === seq) { error.value = (e as Error).message; resp.value = null; loading.value = false }
   }
 }
-watch(() => [runId.value, date.value, store.dataClass], load, { immediate: true })
+watch(() => [runId.value, date.value], load, { immediate: true })
 
-const trips = computed<Trip[]>(() => (resp.value?.trips ?? []).filter((t) => store.testData || t.data_class !== 'synthetic_only').sort((a, b) => a.first_captured_at.localeCompare(b.first_captured_at)))
+const trips = computed<Trip[]>(() => (resp.value?.trips ?? []).filter((t) => t.data_class !== 'synthetic_only').sort((a, b) => a.first_captured_at.localeCompare(b.first_captured_at)))
 const hasTrack = computed(() => trips.value.some((t) => t.track))
 /** Date shown in the picker: the query date, or the local start date of the run being shown. */
 const shownDate = computed(() => date.value ?? trips.value[0]?.local_start_date ?? '')
@@ -88,7 +87,6 @@ const tileOrigin = computed(() => store.status?.map_tiles.provider_origin ?? 'ht
           1 件だけ表示中
         </v-chip>
         <v-spacer />
-        <DataClassChip :value="resp?.data ?? store.dataClass" />
         <v-switch :model-value="store.tilesConsent" label="背景地図" density="compact" hide-details color="primary" class="flex-grow-0 ml-2"
                   data-test="tiles-toggle" @update:model-value="toggleTiles" />
       </v-card-text>
@@ -128,7 +126,6 @@ const tileOrigin = computed(() => store.status?.map_tiles.provider_origin ?? 'ht
               </span>
               <span class="text-body-2 text-medium-emphasis">{{ fmtDuration(t.duration_s) }}</span>
               <v-chip v-if="t.spans_midnight" size="x-small" color="info" variant="tonal" label data-test="trip-midnight">日付またぎ</v-chip>
-              <DataClassChip :value="t.data_class" size="x-small" />
               <v-spacer />
               <v-btn v-if="!runId && trips.length > 1" size="small" variant="text" :to="{ path: '/trips', query: { run: t.run_id } }" data-test="trip-only">この記録だけ表示</v-btn>
               <v-btn size="small" color="primary" :to="{ path: '/analysis', query: { run: t.run_id } }" :prepend-icon="icons.analysis" data-test="trip-analysis">解析</v-btn>

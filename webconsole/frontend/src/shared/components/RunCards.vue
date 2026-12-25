@@ -3,7 +3,6 @@
 import type { RunItem } from '@/shared/api'
 import { store } from '@/shared/store'
 import { fmtDuration, fmtNum, fmtRange } from '@/shared/time'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import RunBadges from '@/shared/components/RunBadges.vue'
 import RunActions from '@/shared/components/RunActions.vue'
 
@@ -16,7 +15,6 @@ defineProps<{ items: RunItem[] }>()
       <div class="d-flex flex-wrap align-center ga-2">
         <span class="text-body-2 font-weight-medium">{{ fmtRange(r.first_captured_at, r.last_captured_at, store.displayTz) }}</span>
         <span class="text-body-2 text-medium-emphasis">{{ fmtDuration(r.duration_s) }}</span>
-        <DataClassChip :value="r.data_class" size="x-small" />
         <RunBadges :run="r" />
       </div>
       <div class="text-caption text-medium-emphasis mt-1">

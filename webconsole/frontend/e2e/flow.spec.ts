@@ -102,9 +102,12 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   expect(cspErrors).toEqual([])
 })
 
-test('試験データは通常の画面に出ず、開発用の切替で表示できる', async ({ page }) => {
-  // Normal use: no switch, no label, and a day with test data only has no runs.
-  for (const p of ['/', '/calendar?month=2026-12&date=2026-12-15', '/analysis', '/trips?date=2026-12-12', '/export', '/info']) {
+test('合成データは画面に出ない', async ({ page }) => {
+  // A browser that used the old switch must not keep showing synthetic data.
+  await page.goto('/')
+  await page.evaluate(() => localStorage.setItem('romlogger-web:ui:v1', JSON.stringify({ testData: true, dataClass: 'synthetic' })))
+  // No switch, no label, and a day with synthetic data only has no runs.
+  for (const p of ['/', '/calendar?month=2026-12&date=2026-12-15', '/analysis', '/trips?date=2026-12-12', '/export', '/info?dev=1']) {
     await page.goto(p)
     await expect(page.locator('.v-main .v-card').first()).toBeVisible()
     await expect(page.locator('[data-test="data-class"], [data-test="export-data-class"], [data-test="info-test-data"]')).toHaveCount(0)
@@ -113,18 +116,6 @@ test('試験データは通常の画面に出ず、開発用の切替で表示�
   }
   await page.goto('/calendar?month=2026-12&date=2026-12-15')
   await expect(page.locator('[data-test="cal-day-runs"]')).toContainText('この日の記録はありません')
-  // Development: turn it on, the test-only day and the switch appear; turning it off restores real data.
-  await page.goto('/info?dev=1')
-  await page.locator('[data-test="info-test-data"] input').check()
-  await expect(page.locator('[data-test="data-class"]')).toBeVisible()
-  await page.locator('[data-test="data-class"] button[value="synthetic"]').click()
-  await page.goto('/calendar?month=2026-12&date=2026-12-15')
-  await expect(page.locator('[data-test="cal-day-2026-12-15"]')).toHaveAttribute('data-class', 'synthetic_only')
-  await expect(page.locator('[data-test="cal-day-runs"]')).toContainText('試験のみ')
-  await page.goto('/info')
-  await page.locator('[data-test="info-test-data"] input').click() // the switch itself disappears
-  await expect(page.locator('[data-test="data-class"]')).toHaveCount(0)
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('romlogger-web:ui:v1')!).dataClass)).toBe('real')
 })
 
 test('情報ページは契約状態と地図タイル既定OFFを示す', async ({ page }) => {

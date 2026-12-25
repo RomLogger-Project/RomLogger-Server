@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRoute } from 'vue-router'
 import { store } from '@/shared/store'
 import { fmtNum } from '@/shared/time'
 import { icons } from '@/shared/icons'
@@ -20,9 +19,6 @@ const LIMIT_LABEL: Record<string, string> = {
 }
 const limits = computed(() => Object.entries(st.value?.limits ?? {}).filter(([k, v]) => typeof v === 'number' && k in LIMIT_LABEL))
 const ADMIN_LABEL: Record<string, string> = { disabled: '無効', ok: '利用可能', unavailable: '接続できません' }
-// Test data is for development only: the switch appears with /info?dev=1 (or while it is on).
-const route = useRoute()
-const showDev = computed(() => store.testData || route.query.dev === '1')
 </script>
 
 <template>
@@ -47,11 +43,6 @@ const showDev = computed(() => store.testData || route.query.dev === '1')
             表示している地域と IP アドレスが相手に伝わります。
           </div>
 
-          <template v-if="showDev">
-            <v-divider class="my-4" />
-            <div class="text-subtitle-2">開発用</div>
-            <v-switch v-model="store.testData" color="primary" density="compact" hide-details data-test="info-test-data" label="試験データ（合成データ）を表示する" />
-          </template>
         </v-card-text>
       </v-card>
     </v-col>

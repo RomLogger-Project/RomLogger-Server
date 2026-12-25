@@ -82,7 +82,7 @@ describe('lifecycle keeps approval, queue, device report and observation separat
       .toMatchObject({ queued: 'done', device: 'current' })
     const s = lifecycle(plan({ state: 'approved', approval: approved, commands: [cmd('delivered', 'applied_unverified', 'awaiting_observations', true)] }))
     expect(by(s)).toMatchObject({ device: 'done', observed: 'current' })
-    expect(s[4].text).toContain('試験データ')
+    expect(s[4].text).toBe('計測待ち')
   })
   it('rejected and revoked stop', () => {
     expect(by(lifecycle(plan({ state: 'rejected', history: [{ decision: 'rejected', decided_at: '', decided_by: null, reason: null, approval_expires_at: null }] }))))

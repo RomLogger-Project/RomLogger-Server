@@ -7,7 +7,6 @@ import { fmtAge, fmtDateTime, fmtNum } from '@/shared/time'
 import { loggerStateLabel } from '@/shared/labels'
 import { icons } from '@/shared/icons'
 import StateBlock from '@/shared/components/StateBlock.vue'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import RunsTable from '@/shared/components/RunsTable.vue'
 import ParamsTable from '@/shared/components/ParamsTable.vue'
 
@@ -26,13 +25,12 @@ onMounted(load)
 const vehicle = computed(() => currentVehicle())
 const KIND: Record<string, string> = { ecu: 'ECU', gnss: 'GNSS', imu: 'IMU' }
 const short = (id: string) => id.slice(0, 8)
-// Runs that hold only test data are left out in normal use.
-const recent = computed(() => (ov.value?.recent_runs ?? []).filter((r) => store.testData || r.data_class !== 'synthetic_only'))
-const latest = computed(() => (ov.value?.latest ?? []).filter((l) => store.testData || l.data === 'real'))
-const sum = (key: 'real_observations' | 'synthetic_observations' | 'gap_records' | 'event_records') => recent.value.reduce((n, r) => n + r[key], 0)
+// Synthetic data (development only) is never shown.
+const recent = computed(() => (ov.value?.recent_runs ?? []).filter((r) => r.data_class !== 'synthetic_only'))
+const latest = computed(() => (ov.value?.latest ?? []).filter((l) => l.data === 'real'))
+const sum = (key: 'real_observations' | 'gap_records' | 'event_records') => recent.value.reduce((n, r) => n + r[key], 0)
 const counts = computed(() => ov.value ? [
-  { label: 'データ', value: sum('real_observations'), cls: 'real' },
-  ...(store.testData ? [{ label: 'データ', value: sum('synthetic_observations'), cls: 'synthetic' }] : []),
+  { label: 'データ', value: sum('real_observations') },
   { label: '欠測', value: sum('gap_records') },
   { label: 'イベント', value: sum('event_records') },
 ] : [])
@@ -66,12 +64,11 @@ const counts = computed(() => ov.value ? [
               <div v-if="!latest.length" class="text-medium-emphasis">受信したデータはありません</div>
               <v-table v-else density="compact">
                 <thead>
-                  <tr><th>種別</th><th v-if="store.testData">区分</th><th>受信</th><th>取得</th></tr>
+                  <tr><th>種別</th><th>受信</th><th>取得</th></tr>
                 </thead>
                 <tbody>
                   <tr v-for="l in latest" :key="l.sensor_kind + l.data">
                     <td class="font-weight-medium">{{ KIND[l.sensor_kind] ?? l.sensor_kind }}</td>
-                    <td v-if="store.testData"><DataClassChip :value="l.data" size="x-small" /></td>
                     <td class="text-no-wrap py-1"><div class="font-weight-medium">{{ fmtAge(l.last_received_at, now) }}</div>
                       <div class="text-caption text-medium-emphasis">{{ fmtDateTime(l.last_received_at, store.displayTz) }}</div></td>
                     <td class="text-no-wrap py-1"><div class="font-weight-medium">{{ fmtAge(l.last_captured_at, now) }}</div>
@@ -111,13 +108,11 @@ const counts = computed(() => ov.value ? [
         <!-- counts -->
         <v-col cols="12">
           <v-card data-test="dash-counts">
-            <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.real" size="small" />件数<span class="text-caption text-medium-emphasis">直近 {{ recent.length }} 件の記録の合計</span></v-card-title>
+            <v-card-title class="text-subtitle-1 d-flex align-center ga-2"><v-icon :icon="icons.data" size="small" />件数<span class="text-caption text-medium-emphasis">直近 {{ recent.length }} 件の記録の合計</span></v-card-title>
             <v-card-text>
               <div class="count-grid">
                 <div v-for="(c, i) in counts" :key="i" class="count-tile">
-                  <div class="text-caption text-medium-emphasis d-flex align-center ga-1">
-                    {{ c.label }} <DataClassChip v-if="c.cls" :value="c.cls" size="x-small" />
-                  </div>
+                  <div class="text-caption text-medium-emphasis">{{ c.label }}</div>
                   <div class="text-h6">{{ fmtNum(c.value, 0) }}</div>
                 </div>
               </div>

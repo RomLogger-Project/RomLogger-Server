@@ -8,6 +8,7 @@ import { ApiError } from '@/shared/api'
 import { auth, safeRedirect, setSession, type AuthConfig } from '@/shared/auth'
 import { authApi, startSso } from '@/shared/authApi'
 import { ensureSession } from '@/app/router'
+import BrandMark from '@/app/BrandMark.vue'
 import { icons } from '@/shared/icons'
 import {
   EXPIRED_MESSAGE, SETUP_COMMAND, SSO_UNAVAILABLE_NOTE, callbackErrorMessage, loginErrorMessage, loginView,
@@ -73,8 +74,8 @@ async function sso() {
   <v-main class="login-bg">
     <v-container class="d-flex justify-center align-center" style="min-height: 100dvh">
       <v-card class="login-card w-100" max-width="420" data-test="login-card">
-        <v-card-title class="pt-5">
-          <div class="text-h6 font-weight-bold">RomLogger <span class="text-body-2">Web Console</span></div>
+        <v-card-title class="pt-5 plain-title">
+          <BrandMark :size="44" class="mb-3" />
           <div class="text-body-2 text-medium-emphasis">ログイン</div>
         </v-card-title>
         <v-card-text>
@@ -113,7 +114,7 @@ async function sso() {
                               data-test="login-username" />
                 <v-text-field v-model="password" label="パスワード" name="password" type="password" autocomplete="current-password"
                               :prepend-inner-icon="icons.key" variant="outlined" density="comfortable" data-test="login-password" />
-                <v-btn type="submit" color="primary" block size="large" :loading="busy" :disabled="!canSubmit" :prepend-icon="icons.login"
+                <v-btn type="submit" color="primary" variant="flat" block size="large" :loading="busy" :disabled="!canSubmit" :prepend-icon="icons.login"
                        data-test="login-submit">ログイン</v-btn>
               </v-form>
 

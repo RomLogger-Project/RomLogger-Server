@@ -3,8 +3,8 @@
 // so the same session cookie is used and large files stream straight to disk.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, type DataClass, type Parameter, type RunItem } from '@/shared/api'
-import { runListData, store } from '@/shared/store'
+import { REAL, api, type Parameter, type RunItem } from '@/shared/api'
+import { store } from '@/shared/store'
 import { fmtNum, localDate } from '@/shared/time'
 import { icons } from '@/shared/icons'
 import { runTitle } from '@/features/analysis/useRuns'
@@ -15,7 +15,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const POSITION_IDS = ['gnss.latitude', 'gnss.longitude']
 
 const qRun = String(route.query.run ?? '')
-const dataClass = ref<DataClass>(store.dataClass)
 // Everything unless the page was opened for a run or a day.
 const target = ref<ExportTarget>(qRun ? 'run' : route.query.from ? 'range' : 'all')
 const format = ref<ExportFormat>('long')
@@ -43,7 +42,7 @@ const selectedRun = computed(() => runs.value.find((r) => r.run_id === runId.val
 const classMismatch = computed(() => {
   const r = selectedRun.value
   if (target.value !== 'run' || !r) return false
-  return (dataClass.value === 'real' ? r.real_observations : r.synthetic_observations) === 0
+  return r.real_observations === 0
 })
 
 // ---- parameter choices
@@ -69,7 +68,7 @@ async function loadParams() {
 }
 onMounted(async () => {
   if (!store.vehicleId) return
-  try { runs.value = (await api.runs(store.vehicleId, { data: runListData(), limit: 100 })).items } catch (e) { runsError.value = (e as Error).message }
+  try { runs.value = (await api.runs(store.vehicleId, { data: REAL, limit: 100 })).items } catch (e) { runsError.value = (e as Error).message }
 })
 watch([target, runId], loadParams, { immediate: true })
 
@@ -87,17 +86,17 @@ const url = computed(() => {
   if (problem.value || !store.vehicleId) return null
   if (romraider.value) {
     return api.exportRomRaiderUrl(store.vehicleId, {
-      data: dataClass.value,
+      data: REAL,
       ...(target.value === 'run' ? { run_id: runId.value } : target.value === 'range' ? { from_date: from.value, to_date: to.value } : {}),
     })
   }
   if (target.value === 'all') {
-    return api.exportAllUrl(store.vehicleId, { data: dataClass.value, include_position: includePosition.value, include_markers: includeMarkers.value })
+    return api.exportAllUrl(store.vehicleId, { data: REAL, include_position: includePosition.value, include_markers: includeMarkers.value })
   }
   // Latitude/longitude are added only with the explicit checkbox.
   const ids = selected.value.length && includePosition.value ? [...selected.value, ...POSITION_IDS] : selected.value
   return api.exportUrl(store.vehicleId, {
-    data: dataClass.value,
+    data: REAL,
     ...(target.value === 'run' ? { run_id: runId.value } : { from_date: from.value, to_date: to.value }),
     parameter_ids: ids, include_position: includePosition.value, include_markers: includeMarkers.value,
   })
@@ -144,14 +143,6 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
       <v-col cols="12" lg="7">
         <v-card>
           <v-card-text class="d-flex flex-column ga-4">
-            <div v-if="store.testData">
-              <div class="text-subtitle-2 mb-1">データ区分</div>
-              <v-btn-toggle v-model="dataClass" mandatory density="compact" variant="outlined" data-test="export-data-class">
-                <v-btn value="real" size="small" :prepend-icon="icons.real">実測</v-btn>
-                <v-btn value="synthetic" size="small" :prepend-icon="icons.synthetic">試験</v-btn>
-              </v-btn-toggle>
-            </div>
-
             <div>
               <div class="text-subtitle-2 mb-1">対象</div>
               <v-radio-group v-model="target" inline hide-details density="compact" class="mb-2" data-test="export-target">
@@ -218,7 +209,7 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
                   </ul>
                 </v-alert>
               </div>
-              <v-btn v-if="downloadUrl" :href="downloadUrl" download color="primary" size="large" :prepend-icon="icons.export" data-test="export-download">{{ downloadLabel }}</v-btn>
+              <v-btn v-if="downloadUrl" :href="downloadUrl" download color="primary" variant="flat" size="large" :prepend-icon="icons.export" data-test="export-download">{{ downloadLabel }}</v-btn>
               <v-btn v-else disabled size="large" :prepend-icon="icons.export" data-test="export-download-disabled">{{ downloadLabel }}</v-btn>
               <div v-if="problem" class="text-caption text-error mt-1" data-test="export-problem">{{ problem }}</div>
               <div v-if="!romraider && target !== 'all' && maxRows !== undefined" class="text-caption text-medium-emphasis mt-2">

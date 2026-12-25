@@ -6,10 +6,10 @@ import { useTheme } from 'vuetify'
 import { store } from '@/shared/store'
 import { fmtNum } from '@/shared/time'
 import StateBlock from '@/shared/components/StateBlock.vue'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import TargetPicker from './TargetPicker.vue'
 import UserPresetMenu from './UserPresetMenu.vue'
 import { VChart } from './charts'
+import { REAL } from '@/shared/api'
 import { analysisApi, MISSING_LABEL, type HistogramResponse, type PairsResponse } from './analysisApi'
 import { buildHistogram, buildScatter, type HistMode } from './distributionCharts'
 import { TARGET_COLORS } from './targets'
@@ -43,12 +43,12 @@ const hist = ref<HistogramResponse | null>(null)
 const histLoading = ref(false)
 const histError = ref<string | null>(null)
 let hs = 0
-watch(() => [tokens.value.join(','), h.value, bins.value, store.dataClass, store.vehicleId], async () => {
+watch(() => [tokens.value.join(','), h.value, bins.value, store.vehicleId], async () => {
   const my = ++hs, vid = store.vehicleId
   if (!vid || !tokens.value.length || !h.value) { hist.value = null; histError.value = null; return }
   histLoading.value = true; histError.value = null
   try {
-    const r = await analysisApi.histogram(vid, { targets: tokens.value, parameter_id: h.value, bins: bins.value, data: store.dataClass, tz: store.displayTz })
+    const r = await analysisApi.histogram(vid, { targets: tokens.value, parameter_id: h.value, bins: bins.value, data: REAL, tz: store.displayTz })
     if (my === hs) hist.value = r
   } catch (e) { if (my === hs) { histError.value = (e as Error).message; hist.value = null } } finally { if (my === hs) histLoading.value = false }
 }, { immediate: true })
@@ -61,12 +61,12 @@ const pairs = ref<PairsResponse | null>(null)
 const pairsLoading = ref(false)
 const pairsError = ref<string | null>(null)
 let ps = 0
-watch(() => [tokens.value.join(','), x.value, y.value, tol.value, store.dataClass, store.vehicleId], async () => {
+watch(() => [tokens.value.join(','), x.value, y.value, tol.value, store.vehicleId], async () => {
   const my = ++ps, vid = store.vehicleId
   if (!vid || !tokens.value.length || !x.value || !y.value || x.value === y.value) { pairs.value = null; pairsError.value = null; return }
   pairsLoading.value = true; pairsError.value = null
   try {
-    const r = await analysisApi.pairs(vid, { targets: tokens.value, x: x.value, y: y.value, tolerance_ms: tol.value, data: store.dataClass, tz: store.displayTz })
+    const r = await analysisApi.pairs(vid, { targets: tokens.value, x: x.value, y: y.value, tolerance_ms: tol.value, data: REAL, tz: store.displayTz })
     if (my === ps) pairs.value = r
   } catch (e) { if (my === ps) { pairsError.value = (e as Error).message; pairs.value = null } } finally { if (my === ps) pairsLoading.value = false }
 }, { immediate: true })
@@ -95,7 +95,6 @@ const needTargets = '比較する記録または日を追加してください'
       <v-card-text>
         <div class="d-flex flex-wrap align-center ga-2 mb-2">
           <span class="text-subtitle-2">ヒストグラム</span>
-          <DataClassChip :value="store.dataClass" />
           <v-spacer />
           <v-btn-toggle :model-value="hmode" mandatory density="compact" variant="outlined" data-test="hist-mode"
                         @update:model-value="(v: string) => patch({ hmode: v === 'ratio' ? 'ratio' : undefined })">
@@ -144,7 +143,6 @@ const needTargets = '比較する記録または日を追加してください'
       <v-card-text>
         <div class="d-flex flex-wrap align-center ga-2 mb-2">
           <span class="text-subtitle-2">散布図</span>
-          <DataClassChip :value="store.dataClass" />
         </div>
         <v-row density="compact">
           <v-col cols="12" md="5">

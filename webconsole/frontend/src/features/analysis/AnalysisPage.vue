@@ -4,15 +4,14 @@
 // (run + from/to = a zoomed part of that run.)
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, type Parameter, type RunItem, type Series, type SeriesResponse } from '@/shared/api'
-import { runListData, store } from '@/shared/store'
+import { REAL, api, type Parameter, type RunItem, type Series, type SeriesResponse } from '@/shared/api'
+import { store } from '@/shared/store'
 import { PRESETS, resolvePreset } from '@/features/analysis/presets'
 import { fmtDateTime, fmtNum, fmtTime, localDate } from '@/shared/time'
 import { icons } from '@/shared/icons'
 import { addDays, isDate, localInputToUtcIso, utcToLocalInput } from '@/shared/datetime'
 import { SERIES_COLORS, seriesKey, type Layout } from '@/features/analysis/seriesChart'
 import StateBlock from '@/shared/components/StateBlock.vue'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import SeriesChart from '@/features/analysis/SeriesChart.vue'
 import { runTitle } from './useRuns'
 import UserPresetMenu from './UserPresetMenu.vue'
@@ -52,7 +51,7 @@ async function loadRuns() {
     const today = localDate(Date.now(), store.displayTz)
     const days = limits.value.runs_max_days ?? 92
     const range = isDate(runsDate.value) ? { from_date: runsDate.value, to_date: runsDate.value } : { from_date: addDays(today, -(days - 1)), to_date: today }
-    runs.value = (await api.runs(vid, { ...range, data: runListData(), limit: 200 })).items
+    runs.value = (await api.runs(vid, { ...range, data: REAL, limit: 200 })).items
   } catch (e) { runsError.value = (e as Error).message; runs.value = [] } finally { runsLoading.value = false }
 }
 watch(runsDate, loadRuns, { immediate: true })
@@ -155,14 +154,14 @@ async function load() {
   loading.value = true; error.value = null
   try {
     const r = await api.series(vid, {
-      parameter_ids: q.value.params, data: store.dataClass, run_id: q.value.run, from: q.value.from, to: q.value.to, time_basis: q.value.basis,
+      parameter_ids: q.value.params, data: REAL, run_id: q.value.run, from: q.value.from, to: q.value.to, time_basis: q.value.basis,
     })
     if (my === seq) resp.value = r
   } catch (e) {
     if (my === seq) { error.value = (e as Error).message; resp.value = null }
   } finally { if (my === seq) loading.value = false }
 }
-watch(() => [q.value.run, q.value.from, q.value.to, q.value.params.join(','), q.value.basis, store.dataClass], load, { immediate: true })
+watch(() => [q.value.run, q.value.from, q.value.to, q.value.params.join(','), q.value.basis], load, { immediate: true })
 
 const emptyText = computed(() => {
   if (!hasTarget.value) return '記録または時間範囲を選んでください'
@@ -182,7 +181,7 @@ const statTime = (t: string | null | undefined) => {
 }
 // Entering without a target: offer the newest run whose ECU values are of the shown data class
 // (a mixed run does not tell which sensor is real, so it is not offered).
-const latestRun = computed(() => runs.value.find((r) => r.ecu_observations > 0 && r.data_class === (store.dataClass === 'real' ? 'real_only' : 'synthetic_only')) ?? null)
+const latestRun = computed(() => runs.value.find((r) => r.ecu_observations > 0 && r.data_class === 'real_only') ?? null)
 function showLatest() {
   if (!latestRun.value) return
   mode.value = 'run'
@@ -288,7 +287,6 @@ const partialRun = computed(() => Boolean(q.value.run && (q.value.from || q.valu
     <v-card>
       <v-card-text>
         <div class="d-flex flex-wrap align-center ga-2 mb-1">
-          <DataClassChip :value="resp?.data ?? store.dataClass" />
           <v-chip v-if="downsampled.length" size="small" color="warning" variant="tonal" label data-test="downsampled-badge"
                   :title="downsampled.map((s) => `${s.parameter_id}: 元データ ${s.raw_count} 点`).join(' / ')">
             間引き表示（元データ {{ fmtNum(Math.max(...downsampled.map((s) => s.raw_count)), 0) }} 点）

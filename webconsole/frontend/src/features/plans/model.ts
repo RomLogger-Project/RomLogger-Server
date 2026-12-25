@@ -138,7 +138,7 @@ const QUALITY_TEXT: Record<string, string> = {
 export const applyText = (s: string) => APPLY_TEXT[s] ?? s
 export const deliveryText = (s: string, outcome?: string | null) =>
   s === 'pending' && outcome === 'waiting_for_recording' ? '記録待ち（次の記録が始まると送信）' : DELIVERY_TEXT[s] ?? s
-export const qualityText = (q: PlanCommand['stages']['quality']) => (QUALITY_TEXT[q.state] ?? q.state) + (q.synthetic ? '（試験データ）' : '')
+export const qualityText = (q: PlanCommand['stages']['quality']) => (QUALITY_TEXT[q.state] ?? q.state)
 
 /** Most advanced command (latest issued) drives the summary; every command is listed separately too. */
 export function lifecycle(d: Pick<PlanDetail, 'state' | 'approval' | 'commands' | 'history' | 'outcome'>): Step[] {

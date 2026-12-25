@@ -1,12 +1,10 @@
 <script setup lang="ts">
 // Run list shared by the dashboard, the calendar day list and the range search.
 // A table where there is room, cards on phones or when `cards` is set (narrow columns).
-import { computed } from 'vue'
 import { useDisplay } from 'vuetify'
 import type { RunItem } from '@/shared/api'
 import { store } from '@/shared/store'
 import { fmtDuration, fmtNum, fmtRange } from '@/shared/time'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import RunCards from '@/shared/components/RunCards.vue'
 import RunBadges from '@/shared/components/RunBadges.vue'
 import RunActions from '@/shared/components/RunActions.vue'
@@ -14,17 +12,16 @@ import RunActions from '@/shared/components/RunActions.vue'
 defineProps<{ items: RunItem[]; loading?: boolean; cards?: boolean }>()
 const { mdAndUp } = useDisplay()
 
-const headers = computed(() => [
+const headers = [
   { title: '日時', key: 'first_captured_at' },
   { title: '長さ', key: 'duration_s', align: 'end' as const },
-  ...(store.testData ? [{ title: '区分', key: 'data_class', sortable: false }] : []),
   { title: 'ECU', key: 'ecu_observations', align: 'end' as const },
   { title: 'GNSS', key: 'gnss_observations', align: 'end' as const },
   { title: 'IMU', key: 'imu_observations', align: 'end' as const },
   { title: '欠測', key: 'gap_records', align: 'end' as const },
   { title: '', key: 'badges', sortable: false },
   { title: '', key: 'actions', sortable: false },
-])
+]
 </script>
 
 <template>
@@ -35,7 +32,6 @@ const headers = computed(() => [
       <span class="text-no-wrap">{{ fmtRange(item.first_captured_at, item.last_captured_at, store.displayTz) }}</span>
     </template>
     <template #item.duration_s="{ item }"><span class="text-no-wrap">{{ fmtDuration(item.duration_s) }}</span></template>
-    <template #item.data_class="{ item }"><DataClassChip :value="item.data_class" size="x-small" /></template>
     <template #item.ecu_observations="{ item }">{{ fmtNum(item.ecu_observations, 0) }}</template>
     <template #item.gnss_observations="{ item }">{{ fmtNum(item.gnss_observations, 0) }}</template>
     <template #item.imu_observations="{ item }">{{ fmtNum(item.imu_observations, 0) }}</template>

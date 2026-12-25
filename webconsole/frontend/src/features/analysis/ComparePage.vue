@@ -3,11 +3,10 @@
 //   ?targets=run:ID,day:YYYY-MM-DD &params=P8,P25 &overlay=1
 import { computed, ref, watch } from 'vue'
 import { useTheme } from 'vuetify'
-import { api, type Series } from '@/shared/api'
+import { REAL, api, type Series } from '@/shared/api'
 import { store } from '@/shared/store'
 import { fmtNum } from '@/shared/time'
 import StateBlock from '@/shared/components/StateBlock.vue'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import TargetPicker from './TargetPicker.vue'
 import UserPresetMenu from './UserPresetMenu.vue'
 import { VChart } from './charts'
@@ -52,11 +51,11 @@ async function load() {
   if (!vid || !targets.value.length || !pids.value.length) { resp.value = null; error.value = null; return }
   loading.value = true; error.value = null
   try {
-    const r = await analysisApi.compare(vid, { targets: targets.value.map((t) => t.token), parameter_ids: pids.value, data: store.dataClass, tz: store.displayTz })
+    const r = await analysisApi.compare(vid, { targets: targets.value.map((t) => t.token), parameter_ids: pids.value, data: REAL, tz: store.displayTz })
     if (my === seq) resp.value = r
   } catch (e) { if (my === seq) { error.value = (e as Error).message; resp.value = null } } finally { if (my === seq) loading.value = false }
 }
-watch(() => [targets.value.map((t) => t.token).join(','), pids.value.join(','), store.dataClass, store.vehicleId], load, { immediate: true })
+watch(() => [targets.value.map((t) => t.token).join(','), pids.value.join(','), store.vehicleId], load, { immediate: true })
 
 const METRICS: { key: keyof ValueStats; label: string; digits: number; delta?: boolean }[] = [
   { key: 'count', label: '件数', digits: 0 }, { key: 'missing_count', label: '欠測', digits: 0 },
@@ -145,7 +144,6 @@ const emptyText = computed(() => (!targets.value.length ? '比較する記録ま
     <v-card>
       <v-card-text>
         <div class="d-flex flex-wrap align-center ga-2 mb-2">
-          <DataClassChip :value="resp?.data ?? store.dataClass" />
           <v-spacer />
           <v-switch :model-value="overlay" color="primary" density="compact" hide-details label="経過時間で重ねて表示" data-test="cmp-overlay"
                     @update:model-value="(v: boolean | null) => patch({ overlay: v ? '1' : undefined })" />

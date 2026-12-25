@@ -3,8 +3,8 @@
 // URL state: ?month=YYYY-MM&date=YYYY-MM-DD (shareable / back-button friendly).
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api, type CalendarDay, type RunItem } from '@/shared/api'
-import { runListData, store } from '@/shared/store'
+import { REAL, api, type CalendarDay, type RunItem } from '@/shared/api'
+import { store } from '@/shared/store'
 import { localDate, monthGrid, shiftMonth } from '@/shared/time'
 import { icons } from '@/shared/icons'
 import StateBlock from '@/shared/components/StateBlock.vue'
@@ -19,7 +19,6 @@ const today = localDate(Date.now(), store.displayTz)
 
 const month = computed(() => { const m = String(route.query.month ?? ''); return MONTH_RE.test(m) ? m : null })
 const date = computed(() => { const d = String(route.query.date ?? ''); return DATE_RE.test(d) ? d : null })
-const dataParam = computed(runListData)
 
 function setQuery(q: Record<string, string | undefined>) {
   router.replace({ query: { ...route.query, ...q } })
@@ -47,8 +46,7 @@ async function loadMonth() {
 function dayOf(d: string): CalendarDay | null {
   const x = days.value[d]
   if (!x || x.runs === 0) return null
-  if (store.testData) return x
-  // Normal use: a day with test data only is empty, a day with both counts as a real one.
+  // A day with synthetic data only is empty, a day with both counts as a real one.
   if (x.data_class === 'synthetic_only') return null
   const gaps = x.gap_records - x.synthetic_gap_records
   if (x.data_class === 'no_observations' && gaps === 0) return null
@@ -58,12 +56,11 @@ function dayClass(d: string) {
   const x = dayOf(d)
   return ['cal-cell', x ? 'cal-' + x.data_class : 'cal-empty', { 'cal-selected': d === date.value, 'cal-today': d === today }]
 }
-/** The number of a day with both kinds also counts test runs, so it is not shown in normal use. */
-const runCount = (d: string) => (!store.testData && days.value[d]?.data_class === 'mixed' ? null : dayOf(d)?.runs ?? null)
-const CLASS_LABEL: Record<string, string> = { real_only: '実測', synthetic_only: '試験のみ', mixed: '実測＋試験', no_observations: 'データなし' }
+/** The number of a day with both kinds also counts synthetic runs, so it is not shown. */
+const runCount = (d: string) => (days.value[d]?.data_class === 'mixed' ? null : dayOf(d)?.runs ?? null)
 function dayTitle(d: string) {
   const x = dayOf(d)
-  return x ? [`${d}：記録${runCount(d) === null ? 'あり' : ` ${runCount(d)} 件`}`, store.testData && CLASS_LABEL[x.data_class], x.has_gnss && 'GNSSあり', x.gap_records && `欠測 ${x.gap_records} 件`].filter(Boolean).join('・') : `${d}：記録なし`
+  return x ? [`${d}：記録${runCount(d) === null ? 'あり' : ` ${runCount(d)} 件`}`, x.has_gnss && 'GNSSあり', x.gap_records && `欠測 ${x.gap_records} 件`].filter(Boolean).join('・') : `${d}：記録なし`
 }
 
 // ---- runs of the selected day
@@ -76,7 +73,7 @@ async function loadDay() {
   const d = date.value
   dayLoading.value = true
   try {
-    const res = await api.runs(store.vehicleId, { from_date: d, to_date: d, data: dataParam.value, limit: 200 })
+    const res = await api.runs(store.vehicleId, { from_date: d, to_date: d, data: REAL, limit: 200 })
     if (d === date.value) dayRuns.value = res.items
   } catch (e) { dayError.value = (e as Error).message } finally { dayLoading.value = false }
 }
@@ -100,7 +97,7 @@ async function searchRange() {
   if (!store.vehicleId || rangeProblem.value) return
   rangeLoading.value = true; rangeError.value = null
   try {
-    const res = await api.runs(store.vehicleId, { from_date: from.value, to_date: to.value, data: dataParam.value, limit: 200 })
+    const res = await api.runs(store.vehicleId, { from_date: from.value, to_date: to.value, data: REAL, limit: 200 })
     rangeRuns.value = res.items; rangeTotal.value = res.total; searched.value = `${from.value} 〜 ${to.value}`
   } catch (e) { rangeError.value = (e as Error).message; rangeRuns.value = null } finally { rangeLoading.value = false }
 }
@@ -110,14 +107,13 @@ onMounted(async () => {
     // Default: the day of the latest run, else the current month in the display TZ.
     let d: string | undefined = date.value ?? undefined
     if (!d && store.vehicleId) {
-      try { d = (await api.overview(store.vehicleId)).recent_runs.find((r) => store.testData || r.data_class !== 'synthetic_only')?.local_start_date } catch { /* keep current month */ }
+      try { d = (await api.overview(store.vehicleId)).recent_runs.find((r) => r.data_class !== 'synthetic_only')?.local_start_date } catch { /* keep current month */ }
     }
     await router.replace({ query: { ...route.query, month: (d ?? today).slice(0, 7), ...(d ? { date: d } : {}) } })
   }
 })
 watch(month, loadMonth, { immediate: true })
-watch([date, dataParam], loadDay, { immediate: true })
-watch(dataParam, () => { if (rangeRuns.value) searchRange() })
+watch(date, loadDay, { immediate: true })
 watch(month, (m) => {
   if (!m || from.value) return
   const c = monthGrid(m).filter((x): x is string => !!x)
@@ -150,7 +146,6 @@ watch(month, (m) => {
                   <template v-if="dayOf(d)">
                     <span class="cal-runs"><template v-if="runCount(d) !== null">{{ runCount(d) }}<small class="cal-unit"> 件</small></template><small v-else>あり</small></span>
                     <span class="cal-marks">
-                      <span v-if="store.testData" class="cal-tag">{{ { real_only: '実', synthetic_only: '試', mixed: '実+試', no_observations: '—' }[dayOf(d)!.data_class] }}</span>
                       <v-icon v-if="dayOf(d)!.has_gnss" :icon="icons.trips" size="12" aria-label="GNSSあり" />
                       <span v-if="dayOf(d)!.gap_records" class="cal-gap" aria-label="欠測あり">!</span>
                     </span>
@@ -159,11 +154,6 @@ watch(month, (m) => {
               </template>
             </div>
             <div class="d-flex flex-wrap align-center ga-2 mt-3 text-caption">
-              <template v-if="store.testData">
-                <span class="legend cal-real_only">実</span>実測
-                <span class="legend cal-synthetic_only">試</span>試験
-                <span class="legend cal-mixed">実+試</span>両方
-              </template>
               <span class="d-inline-flex align-center ga-1"><v-icon :icon="icons.trips" size="14" />GNSSあり</span>
               <span class="d-inline-flex align-center ga-1"><span class="cal-gap">!</span>欠測あり</span>
             </div>
@@ -195,7 +185,7 @@ watch(month, (m) => {
             <div class="d-flex flex-wrap align-center ga-2">
               <v-text-field v-model="from" type="date" label="開始日" density="compact" variant="outlined" hide-details style="max-width: 190px; min-width: 150px" data-test="range-from" />
               <v-text-field v-model="to" type="date" label="終了日" density="compact" variant="outlined" hide-details style="max-width: 190px; min-width: 150px" data-test="range-to" />
-              <v-btn color="primary" :prepend-icon="icons.search" :disabled="!!rangeProblem" :loading="rangeLoading" data-test="range-search" @click="searchRange">検索</v-btn>
+              <v-btn color="primary" variant="flat" :prepend-icon="icons.search" :disabled="!!rangeProblem" :loading="rangeLoading" data-test="range-search" @click="searchRange">検索</v-btn>
               <span class="text-caption" :class="rangeProblem ? 'text-error' : 'text-medium-emphasis'">{{ rangeProblem ?? `最大 ${maxDays} 日` }}</span>
             </div>
           </v-card-text>
@@ -233,12 +223,9 @@ watch(month, (m) => {
 .cal-cell .cal-gap { position: absolute; top: 4px; right: 4px; }
 .cal-marks { display: flex; align-items: center; gap: 3px; margin-top: auto; font-size: 0.68rem; white-space: nowrap; }
 .cal-real_only { background: rgba(var(--v-theme-real), 0.16); border-color: rgba(var(--v-theme-real), 0.7); }
-.cal-synthetic_only { background: rgba(var(--v-theme-synthetic), 0.14); border-color: rgba(var(--v-theme-synthetic), 0.7); border-style: dashed; }
-.cal-mixed { background: linear-gradient(135deg, rgba(var(--v-theme-real), 0.2) 50%, rgba(var(--v-theme-synthetic), 0.2) 50%); border-color: rgba(var(--v-theme-warning), 0.9); }
 .cal-no_observations { background: rgba(var(--v-theme-on-surface), 0.06); }
 .cal-selected { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: -1px; }
 .cal-gap { display: inline-block; min-width: 13px; text-align: center; border-radius: 7px; font-weight: 700; font-size: 0.65rem; line-height: 13px;
   background: rgb(var(--v-theme-warning)); color: rgb(var(--v-theme-on-warning)); }
-.legend { display: inline-block; padding: 0 6px; border-radius: 4px; border: 1px solid; }
 @media (max-width: 480px) { .cal-cell { min-height: 54px; padding: 2px 3px; } .cal-unit { display: none; } .cal-marks { font-size: 0.6rem; gap: 2px; } }
 </style>

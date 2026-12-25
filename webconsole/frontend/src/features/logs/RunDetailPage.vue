@@ -2,12 +2,11 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { api, type RunDetail } from '@/shared/api'
-import { overlapsOf, store } from '@/shared/store'
+import { store } from '@/shared/store'
 import { eventLabel } from '@/shared/labels'
 import { fmtDateTime, fmtDuration, fmtNum, fmtRange, fmtTime } from '@/shared/time'
 import { icons } from '@/shared/icons'
 import StateBlock from '@/shared/components/StateBlock.vue'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import ParamsTable from '@/shared/components/ParamsTable.vue'
 
 const route = useRoute()
@@ -51,7 +50,6 @@ const markHeaders = computed(() => [
   { title: '種類', key: 'kind' },
   { title: '内容', key: 'event_type' },
   { title: '時刻', key: 'captured_at' },
-  ...(store.testData ? [{ title: '区分', key: 'data', sortable: false }] : []),
 ])
 </script>
 
@@ -76,9 +74,9 @@ const markHeaders = computed(() => [
           <v-col cols="12" md="6">
             <v-card class="h-100" data-test="run-summary">
               <v-card-title class="text-subtitle-1 d-flex align-center flex-wrap ga-2">
-                概要 <DataClassChip :value="run.data_class" />
+                概要
                 <v-chip v-if="run.spans_midnight" size="small" color="info" variant="tonal" label data-test="badge-midnight">日付またぎ</v-chip>
-                <v-chip v-if="overlapsOf(run).length" size="small" color="warning" variant="tonal" label data-test="badge-overlap">重複 {{ overlapsOf(run).length }}</v-chip>
+                <v-chip v-if="run.real_overlaps_with.length" size="small" color="warning" variant="tonal" label data-test="badge-overlap">重複 {{ run.real_overlaps_with.length }}</v-chip>
               </v-card-title>
               <v-card-text>
                 <dl class="kv">
@@ -101,19 +99,18 @@ const markHeaders = computed(() => [
               <v-card-title class="text-subtitle-1">件数</v-card-title>
               <v-card-text>
                 <dl class="kv">
-                  <dt>データ <DataClassChip value="real" size="x-small" /></dt><dd>{{ fmtNum(run.real_observations, 0) }}</dd>
-                  <dt v-if="store.testData">データ <DataClassChip value="synthetic" size="x-small" /></dt><dd v-if="store.testData">{{ fmtNum(run.synthetic_observations, 0) }}</dd>
+                  <dt>データ</dt><dd>{{ fmtNum(run.real_observations, 0) }}</dd>
                   <dt>ECU</dt><dd>{{ fmtNum(run.ecu_observations, 0) }}</dd>
                   <dt>GNSS</dt><dd>{{ fmtNum(run.gnss_observations, 0) }}</dd>
                   <dt>IMU</dt><dd>{{ fmtNum(run.imu_observations, 0) }}</dd>
                   <dt>欠測</dt><dd>{{ fmtNum(run.gap_records, 0) }}</dd>
                   <dt>イベント</dt><dd>{{ fmtNum(run.event_records, 0) }}</dd>
                 </dl>
-                <template v-if="overlapsOf(run).length">
+                <template v-if="run.real_overlaps_with.length">
                   <v-divider class="my-2" />
                   <div class="text-body-2 mb-1">同じ時間帯の別の記録</div>
                   <div class="d-flex flex-wrap ga-2">
-                    <v-btn v-for="o in overlapsOf(run)" :key="o" size="small" variant="outlined" class="mono" :to="'/runs/' + o" data-test="overlap-link">{{ short(o) }}</v-btn>
+                    <v-btn v-for="o in run.real_overlaps_with" :key="o" size="small" variant="outlined" class="mono" :to="'/runs/' + o" data-test="overlap-link">{{ short(o) }}</v-btn>
                   </div>
                 </template>
               </v-card-text>
@@ -144,7 +141,6 @@ const markHeaders = computed(() => [
                 </template>
                 <template #item.event_type="{ item }"><span :title="item.event_type ?? undefined">{{ eventLabel(item.event_type) }}</span></template>
                 <template #item.captured_at="{ item }"><span class="text-no-wrap">{{ inRun(item.captured_at) }}</span></template>
-                <template #item.data="{ item }"><DataClassChip :value="item.data" size="x-small" /></template>
                 <template #no-data>欠測・イベントの記録はありません</template>
               </v-data-table>
             </v-card>

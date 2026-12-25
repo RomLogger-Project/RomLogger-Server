@@ -6,8 +6,8 @@ import { store } from '@/shared/store'
 import { eventLabel } from '@/shared/labels'
 import { fmtDateTime, fmtNum } from '@/shared/time'
 import StateBlock from '@/shared/components/StateBlock.vue'
-import DataClassChip from '@/shared/components/DataClassChip.vue'
 import TargetPicker from './TargetPicker.vue'
+import { REAL } from '@/shared/api'
 import { analysisApi, MISSING_LABEL, type QualityResponse } from './analysisApi'
 import { fmtSeconds, pct, SENSOR_LABEL, streamFlags } from './quality'
 import { TARGET_COLORS } from './targets'
@@ -19,12 +19,12 @@ const loading = ref(false)
 const error = ref<string | null>(null)
 const showAll = ref(false)
 let seq = 0
-watch(() => [targets.value.map((t) => t.token).join(','), store.dataClass, store.vehicleId], async () => {
+watch(() => [targets.value.map((t) => t.token).join(','), store.vehicleId], async () => {
   const my = ++seq, vid = store.vehicleId
   if (!vid || !targets.value.length) { resp.value = null; error.value = null; return }
   loading.value = true; error.value = null
   try {
-    const r = await analysisApi.quality(vid, { targets: targets.value.map((t) => t.token), data: store.dataClass, tz: store.displayTz })
+    const r = await analysisApi.quality(vid, { targets: targets.value.map((t) => t.token), data: REAL, tz: store.displayTz })
     if (my === seq) resp.value = r
   } catch (e) { if (my === seq) { error.value = (e as Error).message; resp.value = null } } finally { if (my === seq) loading.value = false }
 }, { immediate: true })
@@ -39,7 +39,6 @@ const items = computed(() => (resp.value?.by_target ?? []).map((b, i) => ({ ...b
       <template v-if="resp">
         <v-card variant="tonal">
           <v-card-text class="text-body-2" data-test="quality-rules">
-            <DataClassChip :value="resp.data" />
             <ul class="pl-4">
               <li>途切れ：データの間隔が、中央値の {{ resp.rules.gap_factor }} 倍（{{ resp.rules.gap_min_s }} 秒未満は除く）を超えた回数</li>
               <li>連続率：その系列の記録時間のうち、途切れていない時間の割合</li>
@@ -88,7 +87,7 @@ const items = computed(() => (resp.value?.by_target ?? []).map((b, i) => ({ ...b
                 <span class="text-subtitle-2">欠測・イベント</span>
                 <span v-if="!t.markers.length" class="text-body-2 text-medium-emphasis">なし</span>
                 <v-chip v-for="m in t.markers" :key="m.kind + m.event_type" size="small" label :color="m.kind === 'gap' ? 'error' : undefined" variant="tonal" data-test="quality-marker">
-                  {{ m.kind === 'gap' ? '欠測' : 'イベント' }}：{{ eventLabel(m.event_type) }} × {{ m.count }}<span v-if="store.testData && m.unknown_class">（区分不明 {{ m.unknown_class }}）</span>
+                  {{ m.kind === 'gap' ? '欠測' : 'イベント' }}：{{ eventLabel(m.event_type) }} × {{ m.count }}
                 </v-chip>
                 <span v-if="t.markers_truncated" class="text-caption text-warning">件数が多いため一部のみ集計</span>
               </div>

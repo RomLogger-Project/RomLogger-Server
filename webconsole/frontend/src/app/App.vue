@@ -4,6 +4,7 @@ import { useDisplay, useTheme } from 'vuetify'
 import { useRoute } from 'vue-router'
 import { navItems } from './nav'
 import UserMenu from './UserMenu.vue'
+import BrandMark from './BrandMark.vue'
 import ScopeControls from './ScopeControls.vue'
 import { bootstrap, resetData, store } from '@/shared/store'
 import { auth, isOwner } from '@/shared/auth'
@@ -36,10 +37,9 @@ watch(() => auth.session?.user.id ?? null, (id, prev) => {
       <v-progress-circular indeterminate />
     </div>
     <template v-else>
-    <v-navigation-drawer v-model="drawer" :permanent="mdAndUp" width="220">
-      <div class="pa-4 text-subtitle-1 font-weight-bold">RomLogger<br><span class="text-caption">Web Console</span></div>
-      <v-divider />
-      <v-list nav density="comfortable" color="primary">
+    <v-navigation-drawer v-model="drawer" :permanent="mdAndUp" width="220" color="nav" class="app-nav">
+      <BrandMark class="app-brand px-4" />
+      <v-list nav density="comfortable" color="nav-active" bg-color="transparent">
         <template v-for="(n, i) in nav" :key="n.to">
           <v-list-subheader v-if="groupHeading(i)" class="text-caption">{{ groupHeading(i) }}</v-list-subheader>
           <v-list-item :to="n.to" :exact="!!n.exact" :prepend-icon="icons[n.icon]" :title="n.title" :data-test="'nav-' + n.icon" />
@@ -47,7 +47,7 @@ watch(() => auth.session?.user.id ?? null, (id, prev) => {
       </v-list>
     </v-navigation-drawer>
 
-    <v-app-bar density="comfortable" flat border>
+    <v-app-bar density="comfortable" flat color="bar" class="app-bar">
       <v-app-bar-nav-icon v-if="!mdAndUp" aria-label="メニュー" @click="drawer = !drawer" />
       <v-app-bar-title class="text-subtitle-1">{{ $route.meta.title }}</v-app-bar-title>
       <div v-if="mdAndUp" class="d-flex align-center ga-2 mr-2 scope-bar"><ScopeControls /></div>
