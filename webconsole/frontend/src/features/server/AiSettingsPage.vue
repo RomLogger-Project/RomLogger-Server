@@ -100,6 +100,7 @@ async function saveAccess() {
       <v-card>
         <v-card-title class="text-subtitle-1 d-flex align-center">{{ tx('server_settings.permissions') }}<v-spacer />
           <v-btn v-if="fixed" size="small" variant="tonal" data-test="ai-add" @click="openEdit(null)">{{ tx('server_settings.addPerson') }}</v-btn></v-card-title>
+        <v-card-text v-if="!fixed" class="text-body-2 pb-0">{{ tx('server_settings.othersPerVehicle') }}</v-card-text>
         <v-table density="compact">
           <thead><tr><th>{{ tx('common.username') }}</th><th>{{ tx('server_settings.permission') }}</th><th>{{ tx('common.vehicle') }}</th><th /></tr></thead>
           <tbody>

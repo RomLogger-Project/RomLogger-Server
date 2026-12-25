@@ -2,7 +2,8 @@
 
 Transport independent: the admin API routers and tests call these functions; no
 FastAPI imports. Enrollment (pairing codes) stays in ``enrollment`` and device
-revocation in ``credentials``; this module only lists, creates and renames.
+revocation in ``credentials``; this module lists, creates, renames, removes and restores.
+Removing hides a vehicle and disables its devices; no recorded data is deleted.
 
 Never returns or reads ``v1_devices.token_sha256`` or ``v1_enrollment_codes.code_hmac``
 (the management DB role cannot read them either). Missing values are ``None``, never 0
@@ -119,6 +120,46 @@ def rename_vehicle(vehicle_id: UUID, display_name) -> dict:
         return get_vehicle(vehicle_id, db)
 
 
+def list_removed_vehicles() -> list[dict]:
+    with store.connect() as db:
+        rows = db.execute("""
+            SELECT v.vehicle_id, v.display_name, v.created_at, v.removed_at,
+              (SELECT r.received_at FROM v1_records r WHERE r.vehicle_id=v.vehicle_id
+                ORDER BY r.ingest_seq DESC LIMIT 1) AS last_received_at
+            FROM v1_vehicles v WHERE v.removed_at IS NOT NULL
+            ORDER BY v.removed_at DESC, v.vehicle_id""").fetchall()
+    return [{"vehicle_id": str(r["vehicle_id"]), "display_name": r["display_name"],
+             "created_at": _iso(r["created_at"]), "removed_at": _iso(r["removed_at"]),
+             "last_received_at": _iso(r["last_received_at"])} for r in rows]
+
+
+def remove_vehicle(vehicle_id: UUID) -> dict:
+    """Hide the vehicle, cancel its unused pairing codes and revoke its devices, atomically."""
+    with store.connect() as db:
+        row = db.execute("UPDATE v1_vehicles SET removed_at=now() WHERE vehicle_id=%s"
+                         " AND removed_at IS NULL RETURNING removed_at", (vehicle_id,)).fetchone()
+        if not row:
+            raise InventoryError("not_found", "Unknown vehicle")
+        # Codes first: this waits for a pairing in progress, whose device is then revoked below.
+        codes = db.execute("""UPDATE v1_enrollment_codes SET revoked_at=now()
+            WHERE vehicle_id=%s AND consumed_at IS NULL AND revoked_at IS NULL""",
+                           (vehicle_id,)).rowcount
+        devices = db.execute("UPDATE v1_devices SET revoked_at=now()"
+                             " WHERE vehicle_id=%s AND revoked_at IS NULL", (vehicle_id,)).rowcount
+    return {"vehicle_id": str(vehicle_id), "removed_at": _iso(row["removed_at"]),
+            "revoked_devices": devices, "revoked_codes": codes}
+
+
+def restore_vehicle(vehicle_id: UUID) -> dict:
+    """Show the vehicle again. Its devices stay revoked (permanent in v1): pair them again."""
+    with store.connect() as db:
+        done = db.execute("UPDATE v1_vehicles SET removed_at=NULL WHERE vehicle_id=%s"
+                          " AND removed_at IS NOT NULL RETURNING vehicle_id", (vehicle_id,)).fetchone()
+        if not done:
+            raise InventoryError("not_found", "Unknown vehicle")
+        return get_vehicle(vehicle_id, db)
+
+
 def list_devices(vehicle_ids: frozenset[UUID], vehicle_id: UUID | None = None,
                  state: str = "all") -> list[dict]:
     if state not in DEVICE_STATES:
@@ -130,7 +171,8 @@ def list_devices(vehicle_ids: frozenset[UUID], vehicle_id: UUID | None = None,
         return []
     with store.connect() as db:
         rows = db.execute("""
-            SELECT d.device_id, d.vehicle_id, v.display_name, d.created_at, d.revoked_at,
+            SELECT d.device_id, d.vehicle_id, d.display_name,
+                   v.display_name AS vehicle_display_name, d.created_at, d.revoked_at,
                    d.plan_delivery_mode, d.registered_by, s.received_at AS last_status_at,
                    (SELECT max(r.created_at) FROM v1_runs r
                      WHERE r.device_id=d.device_id) AS last_run_at
@@ -143,7 +185,8 @@ def list_devices(vehicle_ids: frozenset[UUID], vehicle_id: UUID | None = None,
     return [{
         "device_id": str(r["device_id"]),
         "vehicle_id": str(r["vehicle_id"]),
-        "vehicle_display_name": r["display_name"],
+        "vehicle_display_name": r["vehicle_display_name"],
+        "display_name": r["display_name"],
         "state": "revoked" if r["revoked_at"] else "active",
         "created_at": _iso(r["created_at"]),
         "revoked_at": _iso(r["revoked_at"]),
@@ -159,3 +202,14 @@ def device_vehicle(device_id: UUID) -> UUID | None:
         row = db.execute("SELECT vehicle_id FROM v1_devices WHERE device_id=%s",
                          (device_id,)).fetchone()
     return row["vehicle_id"] if row else None
+
+
+def rename_device(device_id: UUID, display_name) -> dict:
+    """Set the device's name; None clears it. Works for revoked devices too (past recordings)."""
+    name = None if display_name is None else normalize_display_name(display_name)
+    with store.connect() as db:
+        done = db.execute("UPDATE v1_devices SET display_name=%s WHERE device_id=%s"
+                          " RETURNING device_id", (name, device_id)).fetchone()
+    if not done:
+        raise InventoryError("not_found", "Unknown device")
+    return {"device_id": str(device_id), "display_name": name}

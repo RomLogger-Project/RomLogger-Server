@@ -119,7 +119,7 @@ test('利用者の追加・役割の変更と SSO の設定', async ({ page }, i
   await expect(page.locator('[data-test="user-error"]')).toContainText('使われています')
   await field(page, 'user-name').fill('friend')
   await page.locator('[data-test="user-save"]').click()
-  await expect(page.locator('[data-test="user-row-friend"]')).toContainText('閲覧者')
+  await expect(page.locator('[data-test="user-row-friend"]')).toContainText('利用者')
   await expect(page.locator(`[data-test="user-edit-${OWNER.username}"]`)).toHaveCount(0)
 
   await page.locator('[data-test="user-edit-friend"]').click()

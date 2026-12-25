@@ -12,10 +12,16 @@ export interface FeatureDef {
   nav?: { to: string; title: string; icon: IconName; order: number; exact?: boolean; group?: 'admin' | 'settings' }
   routes: RouteRecordRaw[]
   /**
-   * management features: shown only to owners and only when /api/status reports
-   * admin === 'ok'; viewers opening the route are sent to the dashboard
+   * settings of the server: shown only to owners and only when /api/status reports
+   * admin === 'ok'; other users opening the route are sent to the dashboard
    */
   requiresAdmin?: boolean
+  /**
+   * management of vehicles: shown to owners and to users who manage a vehicle, and only when
+   * admin === 'ok'. 'selected' pages work on the vehicle selected in the bar, 'any' pages list
+   * every vehicle the user manages.
+   */
+  manages?: 'any' | 'selected'
   /** owner-only features (menu entry and routes); the server enforces the role too */
   requiresOwner?: boolean
   /** routes reachable without a login session (the login page only) */

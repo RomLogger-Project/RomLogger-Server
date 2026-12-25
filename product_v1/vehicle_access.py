@@ -22,7 +22,9 @@ ROLE_ALLOWS = {
     "manager": frozenset({"reader", "planner", "approver", "admin"}),
 }
 USER_ID = re.compile(r"^[0-9A-Za-z-]{1,64}$")
-_ACTIVE = "(expires_at IS NULL OR expires_at > now())"
+# Rows that count now. A removed vehicle keeps its rows for when it is restored.
+_ACTIVE = ("(expires_at IS NULL OR expires_at > now()) AND vehicle_id IN "
+           "(SELECT vehicle_id FROM v1_vehicles WHERE removed_at IS NULL)")
 
 
 class AccessError(ValueError):

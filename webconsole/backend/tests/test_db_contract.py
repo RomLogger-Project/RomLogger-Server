@@ -61,7 +61,7 @@ def test_contract_violation_fails_closed(pg, owner, grant, revoke):
     db = Database(s)
     owner.execute(grant)
     try:
-        with logged_in(create_app(s, db), "viewer") as c:
+        with logged_in(create_app(s, db), "owner") as c:
             r = c.get("/api/vehicles")
             assert r.status_code == 503
             assert r.json()["error"]["code"] in ("contract_violation", "schema_mismatch")
@@ -75,7 +75,7 @@ def test_contract_violation_fails_closed(pg, owner, grant, revoke):
 def test_unverified_schema_version_fails_closed(pg):
     s = make_settings(pg["web_url"], schema_versions=("9999_other",))
     db = Database(s)
-    with logged_in(create_app(s, db), "viewer") as c:
+    with logged_in(create_app(s, db), "owner") as c:
         r = c.get("/api/vehicles")
         assert r.status_code == 503
         assert any("9999" not in p and "0019_vehicle_access" in p for p in c.get("/api/status").json()["contract"]["problems"])
@@ -86,7 +86,7 @@ def test_owner_role_is_rejected(pg):
     """Running with an owner/superuser URL must not serve data."""
     s = make_settings(pg["owner_url"])
     db = Database(s)
-    with logged_in(create_app(s, db), "viewer") as c:
+    with logged_in(create_app(s, db), "owner") as c:
         assert c.get("/api/vehicles").status_code == 503
     db.close()
 
@@ -94,7 +94,7 @@ def test_owner_role_is_rejected(pg):
 def test_errors_do_not_leak_db_details(pg):
     s = make_settings(pg["web_url"].replace("romlogger_web", "no_such_role"))
     db = Database(s)
-    with logged_in(create_app(s, db), "viewer") as c:
+    with logged_in(create_app(s, db), "owner") as c:
         r = c.get("/api/vehicles")
         assert r.status_code == 503
         assert "no_such_role" not in r.text and pg["name"] not in r.text

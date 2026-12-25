@@ -11,6 +11,7 @@ export type CodeState = 'pending' | 'consumed' | 'revoked' | 'expired'
 export interface AdminMe {
   subject_hint: string
   roles: string[]
+  owner: boolean
   vehicle_count: number
   features: { enrollment: boolean }
 }
@@ -24,10 +25,22 @@ export interface AdminVehicle {
   pending_code: { enrollment_id: string; expires_at: string } | null
 }
 
+export interface RemovedVehicle {
+  vehicle_id: string
+  display_name: string
+  created_at: string
+  removed_at: string
+  last_received_at: string | null
+}
+
+export interface RemoveVehicleResult { vehicle_id: string; removed_at: string; revoked_devices: number; revoked_codes: number }
+
 export interface AdminDevice {
   device_id: string
   vehicle_id: string
   vehicle_display_name: string
+  /** typed by the owner; null when the device has no name */
+  display_name: string | null
   state: DeviceState
   created_at: string
   revoked_at: string | null
@@ -107,6 +120,15 @@ export const vehiclesApi = {
   renameVehicle: (vehicleId: string, displayName: string) =>
     adminPost<AdminVehicle>(`vehicles/${id(vehicleId)}/display-name`, { display_name: displayName }),
 
+  listRemovedVehicles: async () => (await adminGet<{ vehicles: RemovedVehicle[] }>('vehicles/removed')).vehicles,
+  removeVehicle: (vehicleId: string) =>
+    adminPost<RemoveVehicleResult>(`vehicles/${id(vehicleId)}/remove`, { confirm_vehicle_id: id(vehicleId) }),
+  restoreVehicle: (vehicleId: string) => adminPost<AdminVehicle>(`vehicles/${id(vehicleId)}/restore`, {}),
+
+  share: (vehicleId: string, s: { user_id: string; role: 'viewer' | 'manager'; show_position: boolean; allow_ai: boolean; expires_at: string | null }) =>
+    adminPost<{ status: 'ok' }>(`vehicles/${id(vehicleId)}/access`, s),
+  unshare: (vehicleId: string, userId: string) => adminPost<{ status: 'ok' }>(`vehicles/${id(vehicleId)}/access/remove`, { user_id: userId }),
+
   listDevices: async (opts: { vehicleId?: string; state?: DeviceState | 'all' } = {}) => {
     const q = new URLSearchParams()
     if (opts.vehicleId) q.set('vehicle_id', id(opts.vehicleId))
@@ -116,6 +138,10 @@ export const vehiclesApi = {
   },
   revokeDevice: (deviceId: string) =>
     adminPost<RevokeDeviceResult>(`devices/${id(deviceId)}/revoke`, { confirm_device_id: id(deviceId) }),
+
+  /** null clears the name */
+  renameDevice: (deviceId: string, displayName: string | null) =>
+    adminPost<{ device_id: string; display_name: string | null }>(`devices/${id(deviceId)}/display-name`, { display_name: displayName }),
 
   setRemoteChanges: (deviceId: string, allowed: boolean) =>
     adminPost<{ device_id: string; allowed: boolean }>(`devices/${id(deviceId)}/remote-changes`, { allowed }),

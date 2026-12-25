@@ -260,9 +260,10 @@ def seed(url: str, bulk_hours: float = 0.0, history_days: int = 0) -> dict:
             db.execute("INSERT INTO v1_ingest_clock(vehicle_id, last_seq) VALUES (%s,%s)",
                        (vid, w.seq.get(vid, 0)))
         for did, vid, revoked in sc["devices"]:
-            db.execute("""INSERT INTO v1_devices(device_id, vehicle_id, token_sha256, revoked_at)
-                          VALUES (%s,%s,%s,%s)""",
-                       (did, vid, hashlib.sha256(b"fixture-secret-" + str(did).encode()).hexdigest(), revoked))
+            db.execute("""INSERT INTO v1_devices(device_id, vehicle_id, token_sha256, revoked_at, display_name)
+                          VALUES (%s,%s,%s,%s,%s)""",
+                       (did, vid, hashlib.sha256(b"fixture-secret-" + str(did).encode()).hexdigest(), revoked,
+                        None if revoked else "Test phone"))
         for prid, did, vid, payload in sc["profiles"]:
             db.execute("""INSERT INTO v1_profile_revisions(profile_revision_id, device_id, vehicle_id,
                           payload, content_hash) VALUES (%s,%s,%s,%s,%s)""",

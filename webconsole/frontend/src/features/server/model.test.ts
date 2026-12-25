@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { AuthUserRow } from '@/shared/authApi'
 import { people, permissionOf, rolesOf, suggestedUrl, timeZones } from './model'
 
-const user = (id: string, disabled = false): AuthUserRow =>
-  ({ id, username: 'name-' + id, role: 'viewer', has_password: true, sso_linked: false, disabled, last_login_at: null })
+const user = (id: string, disabled = false, role: 'owner' | 'viewer' = 'owner'): AuthUserRow =>
+  ({ id, username: 'name-' + id, role, has_password: true, sso_linked: false, disabled, last_login_at: null })
 
 describe('public URL', () => {
   it('is suggested only when others can use it', () => {
@@ -20,9 +20,10 @@ describe('AI permissions', () => {
     expect(permissionOf({ roles: ['reader'], disabled: true })).toBe('none')
     expect(permissionOf(undefined)).toBe('none')
   })
-  it('list every account, then people of another login service', () => {
-    const rows = people([user('a'), user('b', true)], { local_issuer: 'romlogger', access: [
+  it('list every owner, then people of another login service', () => {
+    const rows = people([user('a'), user('b', true), user('c', false, 'viewer')], { local_issuer: 'romlogger', access: [
       { subject: 'romlogger|a', label: 'old name', disabled: false, roles: ['reader', 'planner'], vehicle_ids: ['v1'] },
+      { subject: 'romlogger|c', label: null, disabled: false, roles: ['reader'], vehicle_ids: ['v1'] },
       { subject: 'https://idp|x', label: null, disabled: false, roles: ['reader'], vehicle_ids: [] },
     ] })
     expect(rows.map((r) => [r.name, r.permission, r.external, r.accountDisabled])).toEqual([

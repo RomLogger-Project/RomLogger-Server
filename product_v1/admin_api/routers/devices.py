@@ -31,6 +31,10 @@ class RemoteChangesBody(Body):
     allowed: StrictBool
 
 
+class DeviceNameBody(Body):
+    display_name: str | None
+
+
 @router.get("/devices")
 def list_devices(vehicle_id: UUID | None = None,
                  state: Literal["active", "revoked", "all"] = "all",
@@ -66,3 +70,16 @@ def set_remote_changes(device_id: UUID, body: RemoteChangesBody, p: Principal = 
     approval.set_device_delivery_mode(p, device_id, body.allowed)
     audited(p, "device.remote_changes", "device", device_id, "ok")
     return {"device_id": str(device_id), "allowed": body.allowed}
+
+
+@router.post("/devices/{device_id}/display-name")
+def rename_device(device_id: UUID, body: DeviceNameBody, p: Principal = Depends(require_manager)):
+    vid = vehicles.device_vehicle(device_id)
+    if vid is None or not p.may_access(vid):
+        raise deny(p, "device.rename", "device", device_id, not_found("端末"))
+    try:
+        result = vehicles.rename_device(device_id, body.display_name)
+    except vehicles.InventoryError as exc:
+        raise deny(p, "device.rename", "device", device_id, inventory_error(exc)) from None
+    audited(p, "device.rename", "device", device_id, "ok")
+    return result

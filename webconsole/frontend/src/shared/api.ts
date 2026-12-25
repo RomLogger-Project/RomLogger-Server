@@ -19,11 +19,19 @@ export class ApiError extends Error {
 }
 
 export interface Device {
-  device_id: string; created_at: string | null; revoked: boolean; revoked_at: string | null
+  device_id: string; display_name: string | null; created_at: string | null; revoked: boolean; revoked_at: string | null
   status_reported_at: string | null; status_received_at: string | null
   logger_state: string | null; agent_version: string | null
 }
-export interface Vehicle { vehicle_id: string; display_name: string; created_at: string | null; devices: Device[] }
+export interface Vehicle { vehicle_id: string; display_name: string; created_at: string | null; devices: Device[]; access: VehicleAccess }
+/** What the logged-in user may do with the vehicle; the server enforces it. */
+export interface VehicleAccess { role: 'owner' | 'manager' | 'viewer'; show_position: boolean }
+export interface Share {
+  user_id: string; username: string | null; disabled: boolean; role: 'viewer' | 'manager'
+  show_position: boolean; allow_ai: boolean; expires_at: string | null; expired: boolean
+  /** devices this user paired that can still send data */
+  active_devices: number
+}
 
 export interface Parameter {
   parameter_id: string; name: string | null; unit: string | null; sensor_kind: 'ecu' | 'gnss' | 'imu' | string
@@ -91,7 +99,7 @@ export interface Track {
 }
 export interface Trip extends RunItem { track: Track | null }
 export interface TripsResponse {
-  date: string | null; tz: string; data: DataClass; trips: Trip[]
+  date: string | null; tz: string; data: DataClass; trips: Trip[]; show_position: boolean
   rules?: { break_seconds: number; max_accuracy_m: number; max_speed_mps: number }
 }
 
@@ -128,6 +136,8 @@ async function get<T>(path: string, params?: Record<string, string | number | bo
 export const api = {
   status: () => get<Status>('/api/status').catch((e: ApiError) => { throw e }),
   vehicles: () => get<{ items: Vehicle[] }>('/api/vehicles'),
+  shares: (vid: string) => get<{ items: Share[] }>(`/api/vehicles/${vid}/access`),
+  findUser: (vid: string, username: string) => get<{ user_id: string; username: string }>(`/api/vehicles/${vid}/access/user`, { username }),
   overview: (vid: string) => get<Overview>(`/api/vehicles/${vid}/overview`),
   parameters: (vid: string, runId?: string) => get<{ items: Parameter[] }>(`/api/vehicles/${vid}/parameters`, { run_id: runId }),
   calendar: (vid: string, month: string) => get<{ month: string; tz: string; days: CalendarDay[] }>(`/api/vehicles/${vid}/calendar`, { month }),

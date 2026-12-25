@@ -116,6 +116,21 @@ def test_draft_list_and_detail_show_hash_and_pending(env):
     err(get(env, f"/plans/{uuid4()}"), 404, "not_found")
 
 
+def test_detail_shows_availability_the_plan_was_validated_against(env):
+    d = new_draft(env, params=(("P8", 2), ("P9", 2), ("gnss.speed", 1)))
+    expected = {"P8": ("verified_readable", True), "P9": ("possibly_supported", False),
+                "gnss.speed": ("defined", False)}
+
+    def shown():
+        det = get(env, f"/plans/{d['plan_revision_id']}").json()
+        assert det["content_hash"] == d["content_hash"]      # the stored plan is unchanged
+        return {p["parameter_id"]: (p["availability"], p["verified"]) for p in det["parameters"]}
+    assert shown() == expected
+    # A later report changes new plans, not what this one was checked against.
+    env["dev"].capabilities([("P8", "unsupported"), ("P9", "verified_readable")])
+    assert shown() == expected
+
+
 def test_invalid_draft_is_stored_with_problems_and_cannot_be_approved(env):
     d = new_draft(env, params=(("P10", None), ("NOPE", None), ("P8", 99)))
     codes = {p["code"] for p in d["validation"]["problems"]}

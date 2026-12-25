@@ -284,6 +284,7 @@ CREATE TABLE public.v1_devices (
     revoked_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     plan_delivery_mode text,
+    display_name text,
     registered_by text,
     CONSTRAINT v1_devices_plan_delivery_mode_check CHECK ((plan_delivery_mode = 'simulated'::text))
 );
@@ -749,7 +750,8 @@ CREATE TABLE public.v1_vehicle_access (
 CREATE TABLE public.v1_vehicles (
     vehicle_id uuid NOT NULL,
     display_name text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    removed_at timestamp with time zone
 );
 
 

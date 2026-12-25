@@ -1,7 +1,7 @@
 """Who may use which vehicle (#192).
 
 Revision ID: 0019_vehicle_access
-Revises: 0016_server_settings
+Revises: 0018_vehicle_device_admin
 
 ``v1_vehicle_access`` gives a Web Console user (who is not an owner) one role on one vehicle
 (docs/interfaces/vehicle_access_v1.md). ``v1_enrollment_codes.issued_by`` and
@@ -14,7 +14,7 @@ vehicle until a row exists.
 from alembic import op
 
 revision = "0019_vehicle_access"
-down_revision = "0016_server_settings"
+down_revision = "0018_vehicle_device_admin"
 branch_labels = None
 depends_on = None
 

@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends
 
 from ... import vehicles
 from ...principal import Principal
-from ..auth import AdminPrincipal, require_manager
-from ..errors import AdminHTTPError, bad_request, not_found
+from ..auth import AdminPrincipal, require_manager, require_owner
+from ..errors import AdminHTTPError, bad_request, conflict, not_found
 from .common import Body, audited, deny, visible_vehicle
 
 router = APIRouter(prefix="/admin/v1", dependencies=[Depends(require_manager)])
@@ -18,6 +18,14 @@ class NameBody(Body):
     display_name: str
 
 
+class RemoveBody(Body):
+    confirm_vehicle_id: UUID
+
+
+class EmptyBody(Body):
+    pass
+
+
 def inventory_error(exc: vehicles.InventoryError, what: str = "車両") -> AdminHTTPError:
     return not_found(what) if exc.code == "not_found" else bad_request(str(exc))
 
@@ -25,6 +33,11 @@ def inventory_error(exc: vehicles.InventoryError, what: str = "車両") -> Admin
 @router.get("/vehicles")
 def list_vehicles(p: Principal = Depends(require_manager)):
     return {"vehicles": vehicles.list_vehicles(p.vehicle_ids)}
+
+
+@router.get("/vehicles/removed")   # before /{vehicle_id}
+def list_removed_vehicles(_p: Principal = Depends(require_owner)):   # not limited to vehicle_ids
+    return {"vehicles": vehicles.list_removed_vehicles()}
 
 
 @router.get("/vehicles/{vehicle_id}")
@@ -57,3 +70,28 @@ def rename_vehicle(vehicle_id: UUID, body: NameBody, p: Principal = Depends(requ
         raise deny(p, "vehicle.rename", "vehicle", vehicle_id, inventory_error(exc)) from None
     audited(p, "vehicle.rename", "vehicle", vehicle_id, "ok")
     return renamed
+
+
+@router.post("/vehicles/{vehicle_id}/remove")
+def remove_vehicle(vehicle_id: UUID, body: RemoveBody, p: Principal = Depends(require_owner)):
+    try:
+        if body.confirm_vehicle_id != vehicle_id:
+            raise conflict("確認用の車両 ID が一致しません")
+        visible_vehicle(p, vehicle_id)
+        result = vehicles.remove_vehicle(vehicle_id)
+    except AdminHTTPError as exc:
+        raise deny(p, "vehicle.remove", "vehicle", vehicle_id, exc) from None
+    except vehicles.InventoryError as exc:
+        raise deny(p, "vehicle.remove", "vehicle", vehicle_id, inventory_error(exc)) from None
+    audited(p, "vehicle.remove", "vehicle", vehicle_id, "ok")
+    return result
+
+
+@router.post("/vehicles/{vehicle_id}/restore")
+def restore_vehicle(vehicle_id: UUID, _body: EmptyBody, p: Principal = Depends(require_owner)):
+    try:
+        restored = vehicles.restore_vehicle(vehicle_id)
+    except vehicles.InventoryError as exc:
+        raise deny(p, "vehicle.restore", "vehicle", vehicle_id, inventory_error(exc)) from None
+    audited(p, "vehicle.restore", "vehicle", vehicle_id, "ok")
+    return restored

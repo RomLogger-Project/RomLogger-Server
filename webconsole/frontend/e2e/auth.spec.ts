@@ -129,7 +129,7 @@ test('セッション失効：API の 401 で /login?expired=1 へ、再ログ�
   await expect(page.locator('[data-test="login-expired"]')).toHaveText('セッションが切れました。再度ログインしてください。')
 })
 
-test('閲覧者には管理・アクセス設定のメニューが出ず、直接開いても表示しない', async ({ page }) => {
+test('利用者には管理・アクセス設定のメニューが出ず、直接開いても表示しない', async ({ page }) => {
   await installAuthMock(page, { mode: 'local', admin: 'ok', loggedInAs: { username: VIEWER.username, method: 'local' } })
   await page.goto('/')
   await openNav(page)
@@ -140,7 +140,7 @@ test('閲覧者には管理・アクセス設定のメニューが出ず、直�
   await page.goto('/plans')
   await expect(page).not.toHaveURL(/\/plans/)
   await page.locator('[data-test="user-menu"]').click()
-  await expect(page.locator('[data-test="user-role"]')).toHaveText('閲覧者')
+  await expect(page.locator('[data-test="user-role"]')).toHaveText('利用者')
   await expect(page.locator('[data-test="user-method"]')).toHaveText('パスワード')
 })
 

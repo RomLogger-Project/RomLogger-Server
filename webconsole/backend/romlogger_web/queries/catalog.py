@@ -30,7 +30,8 @@ def profiles(conn, vid: UUID) -> dict:
 
 
 def vehicle_exists(conn, vid: UUID) -> bool:
-    return conn.execute("SELECT 1 FROM v1_vehicles WHERE vehicle_id=%s", (vid,)).fetchone() is not None
+    return conn.execute("SELECT 1 FROM v1_vehicles WHERE vehicle_id=%s AND removed_at IS NULL",
+                        (vid,)).fetchone() is not None
 
 
 def run_vehicle(conn, run_id: UUID) -> UUID | None:
@@ -42,10 +43,11 @@ def list_vehicles(conn, ids: list[UUID] | None = None) -> list[dict]:
     """``ids``: only these vehicles (None = all)."""
     vehicles = conn.execute(
         "SELECT vehicle_id, display_name, created_at FROM v1_vehicles "
-        "WHERE %(ids)s::uuid[] IS NULL OR vehicle_id = ANY(%(ids)s::uuid[]) ORDER BY display_name, vehicle_id",
+        "WHERE removed_at IS NULL AND (%(ids)s::uuid[] IS NULL OR vehicle_id = ANY(%(ids)s::uuid[])) "
+        "ORDER BY display_name, vehicle_id",
         {"ids": ids}).fetchall()
     devices = conn.execute(
-        """SELECT d.device_id, d.vehicle_id, d.revoked_at, d.created_at,
+        """SELECT d.device_id, d.vehicle_id, d.display_name, d.revoked_at, d.created_at,
                   s.reported_at, s.received_at AS status_received_at,
                   s.state->>'logger_state' AS logger_state,
                   s.state->>'agent_version' AS agent_version
@@ -58,7 +60,8 @@ def list_vehicles(conn, ids: list[UUID] | None = None) -> list[dict]:
             "vehicle_id": str(v["vehicle_id"]), "display_name": v["display_name"],
             "created_at": _iso(v["created_at"]),
             "devices": [{
-                "device_id": str(d["device_id"]), "created_at": _iso(d["created_at"]),
+                "device_id": str(d["device_id"]), "display_name": d["display_name"],
+                "created_at": _iso(d["created_at"]),
                 "revoked": d["revoked_at"] is not None, "revoked_at": _iso(d["revoked_at"]),
                 "status_reported_at": _iso(d["reported_at"]),
                 "status_received_at": _iso(d["status_received_at"]),

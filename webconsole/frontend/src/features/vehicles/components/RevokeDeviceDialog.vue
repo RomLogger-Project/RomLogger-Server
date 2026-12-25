@@ -36,6 +36,7 @@ async function revoke() {
         <v-table density="compact" class="mb-3">
           <tbody>
             <tr><th class="text-left text-no-wrap">{{ tx('common.vehicle') }}</th><td>{{ device.vehicle_display_name }}</td></tr>
+            <tr v-if="device.display_name"><th class="text-left text-no-wrap">{{ tx('vehicles.deviceName') }}</th><td>{{ device.display_name }}</td></tr>
             <tr><th class="text-left text-no-wrap">{{ tx('vehicles.deviceId') }}</th><td class="mono text-caption" data-test="revoke-device-id">{{ device.device_id }}</td></tr>
             <tr><th class="text-left text-no-wrap">{{ tx('vehicles.registeredAt') }}</th><td>{{ fmtDateTime(device.created_at, store.displayTz) }}</td></tr>
           </tbody>

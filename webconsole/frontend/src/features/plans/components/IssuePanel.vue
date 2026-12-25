@@ -2,6 +2,7 @@
 // Queue an approved plan for ONE permitted device (API name: simulated_devices, historical).
 // Permission is given per device by the operator CLI; without it there is no button.
 import { tx } from '@/shared/i18n'
+import { deviceItems, deviceName } from '@/shared/deviceName'
 import { computed, ref } from 'vue'
 import { errorText, plansApi } from '../api'
 import type { PlanDetail } from '../types'
@@ -36,9 +37,9 @@ async function issue() {
   <div data-test="issue-panel">
     <div class="text-subtitle-2 mb-1">{{ tx('plans.sendToDevice') }}</div>
     <template v-if="devices.length">
-      <v-select v-if="devices.length > 1" v-model="deviceId" :items="devices.map((d) => ({ title: d.device_id, value: d.device_id }))"
-                :label="tx('common.device')" density="compact" hide-details class="mb-2 mono" data-test="issue-device" />
-      <div v-else class="text-body-2 mb-2">{{ tx('common.device') }} <span class="mono">{{ devices[0].device_id.slice(0, 8) }}</span></div>
+      <v-select v-if="devices.length > 1" v-model="deviceId" :items="deviceItems(devices.map((d) => d.device_id))"
+                :label="tx('common.device')" density="compact" hide-details class="mb-2" data-test="issue-device" />
+      <div v-else class="text-body-2 mb-2">{{ tx('common.device') }} <span :title="devices[0].device_id">{{ deviceName(devices[0].device_id) }}</span></div>
       <v-alert v-if="!plan.delivery.command_claim_enabled || !plan.delivery.simulated_delivery_enabled" type="info" variant="tonal" density="compact" class="mb-2 text-body-2" data-test="issue-flags-off">
         {{ tx('plans.remoteChangesAreDisabledOn') }}
       </v-alert>

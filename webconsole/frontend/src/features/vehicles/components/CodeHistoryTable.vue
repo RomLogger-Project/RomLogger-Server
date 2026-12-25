@@ -2,7 +2,8 @@
 // Recent pairing codes of a vehicle. Code values are never returned by the API.
 import { tx } from '@/shared/i18n'
 import type { CodeStatus } from '../api'
-import { CODE_STATE, DEVICE_STATE, shortId } from '../rules'
+import { CODE_STATE, DEVICE_STATE } from '../rules'
+import { deviceName } from '@/shared/deviceName'
 import { fmtDateTime } from '@/shared/time'
 import { store } from '@/shared/store'
 
@@ -21,7 +22,7 @@ const when = (c: CodeStatus) => c.consumed_at ?? c.revoked_at ?? (c.state === 'e
         <td class="text-no-wrap">{{ fmtDateTime(when(c), store.displayTz) }}</td>
         <td>
           <template v-if="c.device_id">
-            <span class="mono" :title="c.device_id">{{ shortId(c.device_id) }}</span>
+            <span :title="c.device_id">{{ deviceName(c.device_id) }}</span>
             <v-chip v-if="c.device_state" size="x-small" label variant="tonal" class="ml-1" :color="DEVICE_STATE[c.device_state].color">{{ DEVICE_STATE[c.device_state].label }}</v-chip>
           </template>
           <span v-else class="text-medium-emphasis">—</span>

@@ -182,7 +182,8 @@ def authenticate(request: Request) -> AdminPrincipal:
     owner = claims["role"] == "owner"
     with store.connect() as db:
         if owner:
-            vids = frozenset(r["vehicle_id"] for r in db.execute("SELECT vehicle_id FROM v1_vehicles"))
+            vids = frozenset(r["vehicle_id"] for r in db.execute(
+                "SELECT vehicle_id FROM v1_vehicles WHERE removed_at IS NULL"))
         else:
             vids = vehicle_access.managed_vehicles(db, claims["sub"].removeprefix(SUBJECT_PREFIX))
     if not owner and not vids:
