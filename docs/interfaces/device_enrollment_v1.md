@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | 契約版 | **1.0**（2026-12-20 確定） |
-| 対象 | [Server #101](https://github.com/zawa356/RomRaiderServer/issues/101) / [Android #27](https://github.com/zawa356/RomLogger_AndroidApp/issues/27) |
+| 対象 | [Server #101](https://github.com/RomLogger-Project/RomLogger-Server/issues/101) / [Android #27](https://github.com/RomLogger-Project/RomLogger-Android/issues/27) |
 | 指示書 | [docs/instructions/2026-12-20_pairing_enrollment.md](../instructions/2026-12-20_pairing_enrollment.md) |
 | 関係 | 発行・交換だけを追加する。交換で得た `device_token` による通常の通信は既存 [Server–Agent通信契約v1](server_agent_wire_v1.md) の Bearer 認証のまま。MCP OAuth の DCR `/register` や旧PoCの登録とは**別物** |
 

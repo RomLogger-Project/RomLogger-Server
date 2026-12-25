@@ -1,7 +1,7 @@
 # C14 PoC protocol: ChatGPT Live → server → X270 → RRBridge
 
 Status: **PROVISIONAL SERVER-SIDE EXTENSION**, 2026-10-12.
-Upstream contract: [RomRaider_agent/docs/10_interfaces.md](https://github.com/zawa356/RomRaider_agent/blob/main/docs/10_interfaces.md), sections C2/C3/C4/C5/C8/C9 and C14.
+Upstream contract: [RomLogger-Windows/docs/10_interfaces.md](https://github.com/RomLogger-Project/RomLogger-Windows/blob/main/docs/10_interfaces.md), sections C2/C3/C4/C5/C8/C9 and C14.
 Do not change the upstream contract or Agent code without coordinating its owner (Claude is actively updating that repo).
 
 ## Intent and boundaries

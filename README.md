@@ -12,8 +12,8 @@
 ## すぐに動かす
 
 ```bash
-git clone https://github.com/zawa356/RomRaiderServer.git
-cd RomRaiderServer
+git clone https://github.com/RomLogger-Project/RomLogger-Server.git
+cd RomLogger-Server
 docker compose up -d --build
 docker compose logs web        # 確認コードが表示される
 ```
@@ -64,7 +64,7 @@ Traefik や Authentik などは使っていません。旧PoC の Caddy（`Caddy
 - **検索・統計（MCP）**：車両一覧、最新状態、項目一覧、計測 run 一覧、時系列取得、短期統計を提供します。値には単位、取得時刻と受信時刻、鮮度（stale）、合成フラグが付きます。欠測は `null` と理由で返し、補完しません。
 - **計測計画**：MCP からは下書きの保存だけを行います（planner 権限）。承認はサーバー上の CLI で内容ハッシュを確認して行い、配送は模擬端末に限定しています。実車へ設定を適用するスイッチはありません。
 - **端末の初回登録**：管理者が発行する短期・単回の 8 桁ペアリングコードと、サーバー URL を入力して登録します（[契約](docs/interfaces/device_enrollment_v1.md)）。有効化には秘密鍵の設定が必要で、既定では無効です。
-- **端末座標系の IMU**：未校正のまま保存しています。車両基準の横 G などとして扱う機能はありません（[#92](https://github.com/zawa356/RomRaiderServer/issues/92)）。
+- **端末座標系の IMU**：未校正のまま保存しています。車両基準の横 G などとして扱う機能はありません（[#92](https://github.com/RomLogger-Project/RomLogger-Server/issues/92)）。
 
 API の一覧は [Agent API v1 OpenAPI](docs/interfaces/agent_api_v1.openapi.json) と [通信契約 v1](docs/interfaces/server_agent_wire_v1.md)、MCP ツールの一覧は [製品MCP運用ガイド §6](docs/ops/product_mcp.md) にあります。
 
@@ -95,15 +95,15 @@ docker compose -f compose.production.yaml --env-file .env.production --profile o
 
 - ECU への書き込み、ROM の読み書き、DTC 消去などの車両操作は実装しません。計測は読み取りだけです。
 - 走行中の計測設定の切替、常駐 LLM による自律計画、音声（Live）での運用は対象外か未検証です。
-- 位置情報は認証と車両スコープの対象です。実 GNSS を MCP で扱う前に [#91](https://github.com/zawa356/RomRaiderServer/issues/91) を決める必要があります。
+- 位置情報は認証と車両スコープの対象です。実 GNSS を MCP で扱う前に [#91](https://github.com/RomLogger-Project/RomLogger-Server/issues/91) を決める必要があります。
 - 公開リポジトリのため、実ホスト名・ID・座標・秘密値はリポジトリに置きません。資料中の値はすべて例示用です。
 
 ## 関連リポジトリ
 
 | リポジトリ | 役割 |
 | --- | --- |
-| [RomLogger_AndroidApp](https://github.com/zawa356/RomLogger_AndroidApp) | Android 車載クライアント（ECU・GNSS・IMU の取得、送信、表示）。Lab での実機検証（Android 端末から隔離 Server への HTTPS 送信・再送、実測 IMU など）は Android 側で実施済み。本番 Server との結合と実 ECU は未検証 |
-| [RomRaider_agent](https://github.com/zawa356/RomRaider_agent) | Windows 版 RomRaider 連携 Agent（RRBridge）。Server MVP の間は追加開発を凍結 |
+| [RomLogger-Android](https://github.com/RomLogger-Project/RomLogger-Android) | Android 車載クライアント（ECU・GNSS・IMU の取得、送信、表示）。Lab での実機検証（Android 端末から隔離 Server への HTTPS 送信・再送、実測 IMU など）は Android 側で実施済み。本番 Server との結合と実 ECU は未検証 |
+| [RomLogger-Windows](https://github.com/RomLogger-Project/RomLogger-Windows) | Windows 版 RomRaider 連携 Agent（RRBridge）。Server MVP の間は追加開発を凍結 |
 
 ## 旧PoC について
 

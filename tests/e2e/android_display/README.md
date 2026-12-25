@@ -3,7 +3,7 @@
 Android の本物の受信部（`RemoteDisplayPresetReceiver`・`OkHttpAgentApi`）を、PostgreSQL 16 上の本物の端末 API に HTTP でつなぐ。車速は合成値、計測計画の適用は模擬端末の報告で、スマートフォン・ECU・実車は使わない。Android のリポジトリには何も push しない（試験ファイルを一時的にコピーし、終了時に消す）。
 
 ```bash
-git clone https://github.com/zawa356/RomLogger_AndroidApp /tmp/android
+git clone https://github.com/RomLogger-Project/RomLogger-Android /tmp/android
 git -C /tmp/android checkout 54aefbf99b77556019251ef955423c06ab0c199a   # v0.1.0-rc.4（main）
 DATABASE_URL=postgresql://<使い捨てDB> PYTHON=<Server と試験の依存を入れた python> \
   tests/e2e/android_display/run.sh /tmp/android

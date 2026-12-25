@@ -7,8 +7,8 @@
 ## 1. 起動と初期設定
 
 ```bash
-git clone https://github.com/zawa356/RomRaiderServer.git
-cd RomRaiderServer
+git clone https://github.com/RomLogger-Project/RomLogger-Server.git
+cd RomLogger-Server
 docker compose up -d --build
 docker compose logs web        # 確認コードが表示される
 ```
