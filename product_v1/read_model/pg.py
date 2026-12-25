@@ -212,11 +212,13 @@ def get_vehicle_status(principal, **args):
         notes.append(c.NOTE_SYNTHETIC_EXCLUDED)
     with _read() as db:
         vid = _vehicle(db, principal, args.get("vehicle_id"))
+        c.check_position(principal, vid, pids)
         now = db.execute("SELECT now() AS now").fetchone()["now"]
         base = {"v": vid, "synth": synth}
         if not pids:
             seen = [r["parameter_id"] for r in db.execute(
                 _AUTO_PIDS, {**base, "scan": c.STATUS_AUTO_SCAN_ROWS, "lim": c.MAX_PARAMETER_IDS + 1})]
+            seen = c.shown(principal, vid, seen)
             if len(seen) > c.MAX_PARAMETER_IDS:
                 notes.append(c.NOTE_PARAMETERS_TRUNCATED)
             pids = seen[:c.MAX_PARAMETER_IDS]
@@ -255,14 +257,14 @@ def list_parameters(principal, **args):
         vid = _vehicle(db, principal, args.get("vehicle_id"))
         profiles = {k: p for k, p in _profiles(db, vid).items()
                     if kind is None or p["sensor_kind"] == kind}
-        pids = sorted({pid for p in profiles.values() for pid in p["params"]})
+        pids = c.shown(principal, vid, sorted({pid for p in profiles.values() for pid in p["params"]}))
         last = {pid: h["captured_at"] for pid, h in _latest(db, vid, pids, synth).items()}
         caps = {r["parameter_id"]: r["availability"] for r in db.execute(
             """SELECT parameter_id, availability FROM v1_capability_parameters
                WHERE snapshot_id=%s""", (store.current_capability_snapshot(db, vid),))}
     return c.parameter_list(
         [(prid, p["created_at"], p["sensor_kind"],
-          [(pid, nm, un) for pid, (nm, un) in p["params"].items()])
+          [(pid, *p["params"][pid]) for pid in c.shown(principal, vid, p["params"])])
          for prid, p in profiles.items()], last, caps)
 
 

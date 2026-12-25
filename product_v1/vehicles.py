@@ -15,7 +15,7 @@ import unicodedata
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from . import store
+from . import store, vehicle_access
 
 MAX_NAME = 80
 DEVICE_STATES = ("active", "revoked", "all")
@@ -98,12 +98,15 @@ def get_vehicle(vehicle_id: UUID, db=None) -> dict:
     return _vehicle(row)
 
 
-def create_vehicle(display_name) -> dict:
+def create_vehicle(display_name, manager_user_id: str | None = None) -> dict:
+    """``manager_user_id``: a user who is not an owner becomes the manager of what they add."""
     name = normalize_display_name(display_name)
     vehicle_id = uuid4()  # never chosen by the client
     with store.connect() as db:
         db.execute("INSERT INTO v1_vehicles(vehicle_id,display_name) VALUES (%s,%s)",
                    (vehicle_id, name))
+        if manager_user_id is not None:
+            vehicle_access.set_access(db, vehicle_id, manager_user_id, "manager", True, True, None, by_owner=True)
         return get_vehicle(vehicle_id, db)
 
 
@@ -170,7 +173,7 @@ def list_devices(vehicle_ids: frozenset[UUID], vehicle_id: UUID | None = None,
         rows = db.execute("""
             SELECT d.device_id, d.vehicle_id, d.display_name,
                    v.display_name AS vehicle_display_name, d.created_at, d.revoked_at,
-                   d.plan_delivery_mode, s.received_at AS last_status_at,
+                   d.plan_delivery_mode, d.registered_by, s.received_at AS last_status_at,
                    (SELECT max(r.created_at) FROM v1_runs r
                      WHERE r.device_id=d.device_id) AS last_run_at
             FROM v1_devices d JOIN v1_vehicles v ON v.vehicle_id=d.vehicle_id
@@ -189,6 +192,7 @@ def list_devices(vehicle_ids: frozenset[UUID], vehicle_id: UUID | None = None,
         "revoked_at": _iso(r["revoked_at"]),
         "last_status_at": _iso(r["last_status_at"]),
         "last_run_at": _iso(r["last_run_at"]),
+        "registered_by": r["registered_by"],
         "plan_delivery": "simulated" if r["plan_delivery_mode"] == "simulated" else "disabled",
     } for r in rows]
 

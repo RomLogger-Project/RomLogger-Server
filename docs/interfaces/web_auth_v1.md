@@ -35,7 +35,7 @@ class WebPrincipal:
 
 - `request.state.principal` に格納（guard が設定）。未認証時は属性なし。
 - 監査用識別子：`"web:" + user_id`（admin-api 側は従来どおり SHA-256 して保存）。メール・ユーザー名・sub は監査に出さない。
-- 役割：`viewer` はデータ閲覧と CSV。`owner` は加えて管理 API（`/api/admin/*`）とアクセス設定。認証成功だけで owner にはならない（owner は CLI で作るか owner が付与）。
+- 役割：`viewer`（画面では「利用者」）は、共有された車両だけを使える（[車両ごとの権限](vehicle_access_v1.md)）。`owner` はすべての車両とアクセス設定。認証成功だけで owner にはならない（owner は CLI で作るか owner が付与）。
 
 ## 3. auth store（SQLite）
 
@@ -77,7 +77,7 @@ class WebPrincipal:
 | `POST /api/auth/settings/oidc`・`oidc-remove` | owner | v1.3。`{"issuer","client_id","client_secret"?,"label"}`。`client_secret` を省くと保存済みの値を使う。環境変数で設定済みなら 409 `setting_locked`。保存前に discovery を確認する（§5） |
 | `POST /api/auth/settings/display-tz` | owner | v1.3。`{"display_tz"}`（IANA 名）。`WEB_DISPLAY_TZ` があれば 409 `setting_locked` |
 | `/api/status`・データ API・`/api/vehicles/**` | any | 従来どおり |
-| `/api/admin/**` | owner（viewer は 403 `forbidden`） | admin-api へ転送（§6） |
+| `/api/admin/**` | ログイン済み（できることは admin-api が決める） | admin-api へ転送（§6） |
 
 ### 4.3 Cookie・CSRF
 
@@ -113,7 +113,7 @@ class WebPrincipal:
 
 ## 6. Web → admin-api（W6-C）
 
-- Web は owner の principal についてだけ転送する（viewer は Web が 403）。外部から来た `X-RomLogger-Admin-*`・`Cf-Access-Jwt-Assertion` は転送しない。
+- Web はログイン中の principal の役割を assertion の `role` に入れて転送し、可否は admin-api が決める（[車両ごとの権限 §4.3](vehicle_access_v1.md)）。外部から来た `X-RomLogger-Admin-*`・`Cf-Access-Jwt-Assertion` は転送しない。
 - 転送ヘッダー：`X-RomLogger-Admin-Client: <内部トークン>`（従来）＋ `X-RomLogger-Admin-Assertion: <JWT>`。
 - assertion：HS256、鍵は `WEB_ADMIN_ASSERTION_KEY`（Web）＝`ROMLOGGER_ADMIN_WEB_ASSERTION_KEY`（admin-api）、32 バイト以上、内部トークン・他の鍵と別の値。claims：`iss="romlogger-web"`、`aud="romlogger-admin-api"`、`sub="web:<user_id>"`、`role="owner"`、`amr=["pwd"|"oidc"]`、`iat`、`exp=iat+60`、`jti`、`htm`（HTTP メソッド）、`htu`（admin-api 側のパス `/admin/v1/...`、クエリなし）。
 - admin-api は alg=HS256 固定、全 claim 必須、`exp-iat ≤ 120`、leeway 30 秒、`role=="owner"`、`htm/htu` が実リクエストと一致、内部トークン一致を検査し、どれか欠ければ 401/403（fail closed）。鍵未設定なら起動しない。principal の subject は `sub`。

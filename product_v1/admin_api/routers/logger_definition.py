@@ -14,12 +14,12 @@ from pydantic import ValidationError
 
 from ... import logger_definition as definitions
 from ...principal import Principal
-from ..auth import require_owner
+from ..auth import require_manager
 from ..errors import AdminHTTPError, bad_request, conflict, not_found
 from .common import Body, audited, deny, visible_vehicle
 
 router = APIRouter(prefix="/admin/v1/vehicles/{vehicle_id}/logger-definition",
-                   dependencies=[Depends(require_owner)])
+                   dependencies=[Depends(require_manager)])
 MAX_BODY = 12 * 1024 * 1024            # 8 MiB as base64 plus the JSON around it
 
 
@@ -68,7 +68,7 @@ def _register(p: Principal, vehicle_id: UUID, raw: bytes) -> dict:
 
 @router.post("", status_code=201)
 async def register(vehicle_id: UUID, request: Request, response: Response,
-                   p: Principal = Depends(require_owner)):
+                   p: Principal = Depends(require_manager)):
     result = await run_in_threadpool(_register, p, vehicle_id, await _read(request))
     if result["status"] == "already_registered":
         response.status_code = 200
@@ -76,7 +76,7 @@ async def register(vehicle_id: UUID, request: Request, response: Response,
 
 
 @router.get("")
-def show(vehicle_id: UUID, p: Principal = Depends(require_owner)):
+def show(vehicle_id: UUID, p: Principal = Depends(require_manager)):
     visible_vehicle(p, vehicle_id)
     try:
         return definitions.overview(vehicle_id)
@@ -85,7 +85,7 @@ def show(vehicle_id: UUID, p: Principal = Depends(require_owner)):
 
 
 @router.post("/remove")
-def remove(vehicle_id: UUID, body: RemoveBody, p: Principal = Depends(require_owner)):
+def remove(vehicle_id: UUID, body: RemoveBody, p: Principal = Depends(require_manager)):
     try:
         visible_vehicle(p, vehicle_id)
         result = definitions.remove(vehicle_id, body.confirm_sha256)

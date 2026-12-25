@@ -12,13 +12,15 @@ declare module 'vue-router' {
     public?: boolean
     /** owner-only route (management / access settings) */
     requiresOwner?: boolean
+    /** management of vehicles: App.vue shows a notice instead of the page without the permission */
+    manages?: 'any' | 'selected'
   }
 }
 
 // Feature-level flags are copied onto each route so the guard can read them.
 const featureRoutes: RouteRecordRaw[] = FEATURES.flatMap((f) => f.routes.map((r) => ({
   ...r,
-  meta: { ...r.meta, public: !!f.public, requiresOwner: !!(f.requiresOwner || f.requiresAdmin) },
+  meta: { ...r.meta, public: !!f.public, requiresOwner: !!(f.requiresOwner || f.requiresAdmin), manages: f.manages },
 }) as RouteRecordRaw))
 
 export const router = createRouter({

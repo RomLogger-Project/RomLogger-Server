@@ -29,6 +29,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from product_v1.read_model._common import POSITION_IDS
+
 from . import __version__
 from .authz import GrantStore, principal_for, subject_from_claims, subject_ref
 from .backends import Backends
@@ -46,7 +48,10 @@ SAFE_MESSAGES = {
     "unsupported": "not supported in this version",
     "timeout": "query timed out; narrow the query",
     "unavailable": "service temporarily unavailable",
+    "position_not_shared": "the position (latitude/longitude) of this vehicle is not shared with this account",
 }
+# Tools that name parameters but never return measured values.
+NAMES_ONLY = {"list_plannable_parameters", "get_plan_status", "get_display_status"}
 SAFE_DETAIL_KEYS = {"field", "max", "min", "limit", "supported"}
 
 INSTRUCTIONS = (
@@ -151,7 +156,7 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
         if subject is None:
             raise _err("unauthenticated")
         try:
-            return await anyio.to_thread.run_sync(principal_for, grants, subject)
+            return await anyio.to_thread.run_sync(principal_for, grants, subject, token.claims)
         except Exception as exc:
             log.error("grant lookup failed subject=%s %s", subject_ref(subject), _exc_summary(exc))
             raise _err("unavailable") from None
@@ -173,6 +178,10 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
             if not principal.may_access(vid):
                 log.info("deny tool=%s subject=%s reason=vehicle", tool, ref)
                 raise _err("not_found")
+            principal = principal.for_vehicle(vid)
+            if not principal.has_role(role):         # e.g. may only look at this vehicle
+                log.info("deny tool=%s subject=%s reason=vehicle_role", tool, ref)
+                raise _err("forbidden")
             kwargs["vehicle_id"] = str(vid)
         try:
             result = await anyio.to_thread.run_sync(partial(fn, principal, **kwargs))
@@ -185,7 +194,13 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
         except Exception as exc:
             log.error("tool=%s subject=%s failed %s", tool, ref, _exc_summary(exc))
             raise _err("unavailable") from None
-        size = len(json.dumps(result, ensure_ascii=False, separators=(",", ":"), default=str).encode())
+        text = json.dumps(result, ensure_ascii=False, separators=(",", ":"), default=str)
+        # The read model leaves the position out; this also stops a later tool that forgets to.
+        if (vehicle_id is not None and tool not in NAMES_ONLY and principal.hides_position(vid)
+                and any(f'"{pid}"' in text for pid in POSITION_IDS)):
+            log.error("tool=%s subject=%s withheld: position in the answer", tool, ref)
+            raise _err("position_not_shared")
+        size = len(text.encode())
         if size > settings.max_response_bytes:
             log.info("tool=%s subject=%s error=response_too_large bytes=%d", tool, ref, size)
             raise _err("limit_exceeded", {"max": settings.max_response_bytes})

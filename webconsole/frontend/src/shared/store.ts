@@ -1,5 +1,6 @@
 // Small global state (no Pinia needed). Persisted keys hold UI choices only — never data.
 import { reactive, watch } from 'vue'
+import { isOwner } from '@/shared/auth'
 import { api, type Status, type Vehicle } from '@/shared/api'
 
 const KEY = 'romlogger-web:ui:v1'
@@ -74,6 +75,13 @@ export function resetData(): void {
   store.vehicles = []
   store.vehiclesError = null
   store.loaded = false
+}
+
+/** Whether the user manages at least one vehicle, or the selected one. The server enforces it. */
+export function canManage(which: 'any' | 'selected'): boolean {
+  if (isOwner.value) return true
+  const manages = (v: Vehicle | undefined) => v?.access.role === 'manager'
+  return which === 'any' ? store.vehicles.some(manages) : manages(currentVehicle())
 }
 
 export function currentVehicle(): Vehicle | undefined {

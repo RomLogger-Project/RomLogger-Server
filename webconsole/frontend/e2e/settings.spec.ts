@@ -78,7 +78,7 @@ test('サーバー設定：公開 URL と遠隔変更を保存する', async ({ 
   expect(admin.posts.map((p) => p.body)).toEqual([{ public_url: 'https://car.example.test' }, { plan_delivery: true }])
 })
 
-test('AI 接続：URL を表示し、利用者ごとに許可する', async ({ page }, info) => {
+test('AI 接続：URL を表示し、オーナーに許可する', async ({ page }, info) => {
   await installAuthMock(page, asOwner)
   const admin = await installAdmin(page)
   await page.goto('/settings/ai')
@@ -88,13 +88,15 @@ test('AI 接続：URL を表示し、利用者ごとに許可する', async ({ p
   await expect(page.locator('[data-test="mcp-url"]')).toHaveText('https://car.example.test/mcp')
   await field(page, 'ai-enabled').click()
   await expect(field(page, 'ai-enabled')).toBeChecked()
-  await expect(page.locator(`[data-test="ai-person-${VIEWER.username}"]`)).toHaveAttribute('data-permission', 'none')
-  await page.locator(`[data-test="ai-edit-${VIEWER.username}"]`).click()
+  await expect(page.locator(`[data-test="ai-person-${OWNER.username}"]`)).toHaveAttribute('data-permission', 'none')
+  // Other people get AI access where the vehicle is shared, not here.
+  await expect(page.locator(`[data-test="ai-person-${VIEWER.username}"]`)).toHaveCount(0)
+  await page.locator(`[data-test="ai-edit-${OWNER.username}"]`).click()
   await field(page, 'ai-permission-change').check()
   await shot(page, info.project.name, 'ai-edit')
   await page.locator('[data-test="ai-save"]').click()
-  await expect(page.locator(`[data-test="ai-person-${VIEWER.username}"]`)).toHaveAttribute('data-permission', 'change')
-  expect(admin.posts.at(-1)!.body).toMatchObject({ subject: `romlogger|${VIEWER.id}`, roles: ['reader', 'planner'], vehicle_ids: [expect.any(String)] })
+  await expect(page.locator(`[data-test="ai-person-${OWNER.username}"]`)).toHaveAttribute('data-permission', 'change')
+  expect(admin.posts.at(-1)!.body).toMatchObject({ subject: `romlogger|${OWNER.id}`, roles: ['reader', 'planner'], vehicle_ids: [expect.any(String)] })
   await shot(page, info.project.name, 'ai')
 })
 
@@ -119,11 +121,11 @@ test('利用者の追加・役割の変更と SSO の設定', async ({ page }, i
   await expect(page.locator('[data-test="user-error"]')).toContainText('使われています')
   await field(page, 'user-name').fill('friend')
   await page.locator('[data-test="user-save"]').click()
-  await expect(page.locator('[data-test="user-row-friend"]')).toContainText('閲覧者')
+  await expect(page.locator('[data-test="user-row-friend"]')).toContainText('利用者')
   await expect(page.locator(`[data-test="user-edit-${OWNER.username}"]`)).toHaveCount(0)
 
   await page.locator('[data-test="user-edit-friend"]').click()
-  await page.locator('[data-test="user-role-select"]').click()
+  await page.locator('[data-test="user-role-select"] .v-field').click()
   await page.getByRole('option', { name: 'オーナー' }).click()
   await page.locator('[data-test="user-save"]').click()
   await expect(page.locator('[data-test="user-row-friend"]')).toContainText('オーナー')

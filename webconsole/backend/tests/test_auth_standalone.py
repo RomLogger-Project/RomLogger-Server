@@ -247,7 +247,7 @@ def test_ai_login_full_flow(owner):
     assert t["scope"] == "telemetry.read plan.draft"
     info = introspect(c, t["access_token"]).json()
     uid = app.state.auth.store.user_by_name("boss")["id"]
-    assert info["active"] and info["iss"] == "romlogger" and info["sub"] == uid
+    assert info["active"] and info["iss"] == "romlogger" and info["sub"] == uid and info["web_role"] == "owner"
     assert exchange(c, code).json()["error"] == "invalid_grant"          # single use
     assert introspect(c, t["refresh_token"]).json() == {"active": False}
     r = token(c, grant_type="refresh_token", refresh_token=t["refresh_token"]).json()
@@ -281,7 +281,8 @@ def test_ai_login_ends_with_the_account(owner, change):
         authenticate(f, "friend", PW)
         t = exchange(f, code_from(authorize(f))).json()
         f.post("/api/auth/logout", json={})
-        assert introspect(c, t["access_token"]).json()["active"]        # logging out keeps the AI connection
+        info = introspect(c, t["access_token"]).json()
+        assert info["active"] and info["web_role"] == "viewer"          # logging out keeps the AI connection
         assert act(c, change, user_id=uid, **({"disabled": True} if change == "user-update"
                                              else {"password": PW + "2"})).status_code == 200
         assert not introspect(c, t["access_token"]).json()["active"]

@@ -127,7 +127,7 @@ def edge(pg):
     runs = _insert_edge(owner_url, va, synthdb.uid("device", "A1"))
     s = make_settings(web_url)
     db = Database(s)
-    with logged_in(create_app(s, db), "viewer") as c:
+    with logged_in(create_app(s, db), "owner") as c:
         yield {"client": c, "web_url": web_url, "va": va, "runs": runs}
     db.close()
     synthdb.drop(ADMIN, name)
@@ -296,7 +296,7 @@ def test_estimate(edge):
 def test_estimate_over_limit(edge):
     s = make_settings(edge["web_url"], export_max_rows=1000)
     db = Database(s)
-    with logged_in(create_app(s, db), "viewer") as c:
+    with logged_in(create_app(s, db), "owner") as c:
         p = {"from_date": "2026-12-10", "to_date": "2026-12-21"}
         est = c.get(f"/api/vehicles/{edge['va']}/export/estimate", params=p).json()
         assert est["over_limit"] is True and est["rows"] > 1000
@@ -309,7 +309,7 @@ def test_row_limit_is_enforced_while_streaming_without_an_estimate(edge, monkeyp
     s = make_settings(edge["web_url"], export_max_rows=1500, statement_timeout_ms=500)
     monkeypatch.setattr(rx.qx, "estimate_query", lambda data: "SELECT pg_sleep(60), %(v)s::uuid")
     db = Database(s)
-    with logged_in(create_app(s, db), "viewer") as c:
+    with logged_in(create_app(s, db), "owner") as c:
         text = _get(c, edge["va"], from_date="2026-12-10", to_date="2026-12-21").text
     db.close()
     body, mark = text.split("\r\n#EXPORT_INCOMPLETE")
@@ -384,7 +384,7 @@ def test_download_works_without_an_estimate(edge, monkeypatch):
     monkeypatch.setattr(rx.qx, "estimate_query", lambda data: "SELECT pg_sleep(60), %(v)s::uuid")
     s = make_settings(edge["web_url"], statement_timeout_ms=500)
     db = Database(s)
-    with logged_in(create_app(s, db), "viewer") as c2:
+    with logged_in(create_app(s, db), "owner") as c2:
         est = c2.get(f"/api/vehicles/{va}/export/estimate", params=RANGE)
         assert est.status_code == 200
         assert est.json()["rows"] is None and est.json()["over_limit"] is False

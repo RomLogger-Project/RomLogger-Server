@@ -13,7 +13,8 @@
 | --- | --- | --- |
 | v1_alembic_version | version_num | schema 版の確認（fail closed） |
 | v1_vehicles | vehicle_id, display_name, created_at, removed_at | 車両一覧（`removed_at` のある車両は返さない。0018 から） |
-| v1_devices | device_id, vehicle_id, revoked_at, created_at, display_name | 端末一覧・失効表示・端末名（0018 から） |
+| v1_devices | device_id, vehicle_id, revoked_at, created_at, display_name, registered_by | 端末一覧・失効表示・端末名（0018 から） ／登録した利用者（0019 から） |
+| v1_vehicle_access | user_id, vehicle_id, role, show_position, allow_ai, expires_at, created_at | 利用者ごとの車両の権限（0019 から） |
 | v1_device_status | device_id, vehicle_id, reported_at, received_at, state | 端末報告（state からは logger_state と agent_version だけ表示） |
 | v1_profile_revisions | profile_revision_id, device_id, vehicle_id, payload, created_at | パラメーター名・単位・sensor_kind |
 | v1_runs | run_id, device_id, vehicle_id, created_at | run |
@@ -30,7 +31,7 @@
 - 上表にない表の列（例：`v1_enrollment_codes`、`v1_enrollment_attempts`、`v1_mcp_*`、`v1_tasks`、`v1_measurement_plans`、`v1_plan_*`、`v1_approval_scopes`、`v1_command_*`、`v1_reconciliations`）と、上表の表でも一覧にない列（例：`v1_records.content_hash`、`ingest_seq`、`v1_devices.plan_delivery_mode`）
 - シーケンスの USAGE / UPDATE
 - SUPERUSER、CREATEDB、CREATEROLE、REPLICATION、BYPASSRLS、DB への CREATE、schema public への CREATE
-- 未検証の schema 版（`WEB_SCHEMA_VERSIONS`、既定 `0008_device_enrollment`）
+- 未検証の schema 版（`WEB_SCHEMA_VERSIONS`、既定 `0019_vehicle_access`）
 
 owner や app/mcp の資格情報で起動すると、書込権限や対象外表の参照が検出されて停止します（試験 `test_owner_role_is_rejected`）。
 

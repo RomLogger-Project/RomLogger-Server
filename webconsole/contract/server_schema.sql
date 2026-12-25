@@ -1,15 +1,13 @@
--- Schema-only snapshot of zawa356/RomRaiderServer sprint/web-console-w1-w4 (main d20e085 + 0009_admin_audit, refreshed at ecabd3a)
--- (product_v1 migrate upgrade -> 0009_admin_audit, pg_dump --schema-only --no-owner --no-privileges, PostgreSQL 16).
--- Edited by hand for 0018_vehicle_device_admin: v1_vehicles.removed_at, v1_devices.display_name and the version row. The tables
--- added by 0010-0016 are not included (this role cannot read them).
+-- Schema-only snapshot of RomLogger Server at 0019_vehicle_access
+-- (product_v1 migrate upgrade, pg_dump --schema-only --no-owner --no-privileges, PostgreSQL 16).
 -- Used ONLY to build isolated test databases. Never apply to a production database.
 --
 -- PostgreSQL database dump
 --
 
 
--- Dumped from database version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
--- Dumped by pg_dump version 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)
+-- Dumped from database version 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)
+-- Dumped by pg_dump version 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -21,6 +19,49 @@ SET check_function_bodies = false;
 SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
+
+--
+-- Name: v1_display_request_immutable(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.v1_display_request_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+        BEGIN
+          IF TG_OP = 'DELETE'
+             OR (NEW.display_request_id, NEW.vehicle_id, NEW.device_id, NEW.source,
+                 NEW.preset_id, NEW.preset_version, NEW.preset, NEW.content_hash,
+                 NEW.after_plan_revision_id, NEW.requested_by, NEW.issued_at, NEW.expires_at)
+                IS DISTINCT FROM
+                (OLD.display_request_id, OLD.vehicle_id, OLD.device_id, OLD.source,
+                 OLD.preset_id, OLD.preset_version, OLD.preset, OLD.content_hash,
+                 OLD.after_plan_revision_id, OLD.requested_by, OLD.issued_at, OLD.expires_at) THEN
+            RAISE EXCEPTION 'immutable display request' USING ERRCODE = 'restrict_violation';
+          END IF;
+          RETURN NEW;
+        END $$;
+
+
+--
+-- Name: v1_logger_definition_end_only(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.v1_logger_definition_end_only() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+        BEGIN
+          IF TG_OP = 'DELETE' OR OLD.ended_at IS NOT NULL OR NEW.ended_at IS NULL
+             OR (NEW.definition_id, NEW.vehicle_id, NEW.sha256, NEW.size_bytes, NEW.file_label,
+                 NEW.definition_version, NEW.registered_at)
+                IS DISTINCT FROM
+                (OLD.definition_id, OLD.vehicle_id, OLD.sha256, OLD.size_bytes, OLD.file_label,
+                 OLD.definition_version, OLD.registered_at) THEN
+            RAISE EXCEPTION 'logger definition can only be ended'
+              USING ERRCODE = 'restrict_violation';
+          END IF;
+          RETURN NEW;
+        END $$;
+
 
 --
 -- Name: v1_mp_reject_mutation(); Type: FUNCTION; Schema: public; Owner: -
@@ -48,6 +89,26 @@ CREATE FUNCTION public.v1_plan_revision_immutable() RETURNS trigger
              OR NEW.plan_payload IS DISTINCT FROM OLD.plan_payload THEN
             RAISE EXCEPTION 'immutable plan revision'
               USING ERRCODE = 'restrict_violation';
+          END IF;
+          RETURN NEW;
+        END $$;
+
+
+--
+-- Name: v1_recording_request_immutable(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.v1_recording_request_immutable() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+        BEGIN
+          IF TG_OP = 'DELETE'
+             OR (NEW.recording_request_id, NEW.vehicle_id, NEW.device_id, NEW.requested_by,
+                 NEW.issued_at, NEW.expires_at)
+                IS DISTINCT FROM
+                (OLD.recording_request_id, OLD.vehicle_id, OLD.device_id, OLD.requested_by,
+                 OLD.issued_at, OLD.expires_at) THEN
+            RAISE EXCEPTION 'immutable recording request' USING ERRCODE = 'restrict_violation';
           END IF;
           RETURN NEW;
         END $$;
@@ -177,6 +238,29 @@ CREATE TABLE public.v1_command_requests (
 
 
 --
+-- Name: v1_command_resolutions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_command_resolutions (
+    resolution_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    command_id uuid NOT NULL,
+    vehicle_id uuid NOT NULL,
+    device_id uuid NOT NULL,
+    previous_status text NOT NULL,
+    resolved_status text NOT NULL,
+    reason text NOT NULL,
+    device_state_checked boolean NOT NULL,
+    resolved_by text NOT NULL,
+    resolved_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT v1_command_resolutions_device_state_checked_check CHECK (device_state_checked),
+    CONSTRAINT v1_command_resolutions_previous_status_check CHECK ((previous_status = ANY (ARRAY['unknown'::text, 'received'::text, 'applying'::text, 'applied_unverified'::text]))),
+    CONSTRAINT v1_command_resolutions_reason_check CHECK (((char_length(reason) >= 1) AND (char_length(reason) <= 500))),
+    CONSTRAINT v1_command_resolutions_resolved_by_check CHECK (((char_length(resolved_by) >= 1) AND (char_length(resolved_by) <= 256))),
+    CONSTRAINT v1_command_resolutions_resolved_status_check CHECK ((resolved_status = ANY (ARRAY['failed'::text, 'cancelled'::text])))
+);
+
+
+--
 -- Name: v1_device_status; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -201,7 +285,56 @@ CREATE TABLE public.v1_devices (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     plan_delivery_mode text,
     display_name text,
+    registered_by text,
     CONSTRAINT v1_devices_plan_delivery_mode_check CHECK ((plan_delivery_mode = 'simulated'::text))
+);
+
+
+--
+-- Name: v1_display_reports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_display_reports (
+    report_id uuid NOT NULL,
+    display_request_id uuid NOT NULL,
+    device_id uuid NOT NULL,
+    state text NOT NULL,
+    reported_at timestamp with time zone NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    content_hash character(64) NOT NULL,
+    payload jsonb NOT NULL,
+    CONSTRAINT v1_display_reports_state_check CHECK ((state = ANY (ARRAY['held'::text, 'applied'::text, 'rejected'::text, 'failed'::text, 'expired'::text])))
+);
+
+
+--
+-- Name: v1_display_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_display_requests (
+    display_request_id uuid NOT NULL,
+    vehicle_id uuid NOT NULL,
+    device_id uuid NOT NULL,
+    source text NOT NULL,
+    preset_id text NOT NULL,
+    preset_version integer NOT NULL,
+    preset jsonb NOT NULL,
+    content_hash character(64) NOT NULL,
+    after_plan_revision_id uuid,
+    requested_by text NOT NULL,
+    issued_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    status_reason text,
+    fetched_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT v1_display_requests_check CHECK ((expires_at > issued_at)),
+    CONSTRAINT v1_display_requests_preset_id_check CHECK ((preset_id ~ '^[a-z0-9_.-]{1,64}$'::text)),
+    CONSTRAINT v1_display_requests_preset_version_check CHECK ((preset_version > 0)),
+    CONSTRAINT v1_display_requests_requested_by_check CHECK (((char_length(requested_by) >= 1) AND (char_length(requested_by) <= 256))),
+    CONSTRAINT v1_display_requests_source_check CHECK ((source = ANY (ARRAY['built_in'::text, 'custom'::text]))),
+    CONSTRAINT v1_display_requests_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'held'::text, 'applied'::text, 'rejected'::text, 'failed'::text, 'expired'::text, 'superseded'::text, 'cancelled'::text]))),
+    CONSTRAINT v1_display_requests_status_reason_check CHECK ((status_reason ~ '^[a-z0-9_.:-]{1,128}$'::text))
 );
 
 
@@ -231,6 +364,7 @@ CREATE TABLE public.v1_enrollment_codes (
     consumed_at timestamp with time zone,
     device_id uuid,
     revoked_at timestamp with time zone,
+    issued_by text,
     CONSTRAINT v1_enrollment_codes_check CHECK ((expires_at > created_at)),
     CONSTRAINT v1_enrollment_codes_check1 CHECK (((consumed_at IS NULL) = (device_id IS NULL))),
     CONSTRAINT v1_enrollment_codes_check2 CHECK (((consumed_at IS NULL) OR (revoked_at IS NULL))),
@@ -245,6 +379,43 @@ CREATE TABLE public.v1_enrollment_codes (
 CREATE TABLE public.v1_ingest_clock (
     vehicle_id uuid NOT NULL,
     last_seq bigint DEFAULT 0 NOT NULL
+);
+
+
+--
+-- Name: v1_latest_values; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_latest_values (
+    vehicle_id uuid NOT NULL,
+    parameter_id text NOT NULL,
+    synthetic boolean NOT NULL,
+    record_id uuid NOT NULL,
+    captured_at timestamp with time zone NOT NULL,
+    ingest_seq bigint NOT NULL
+);
+
+
+--
+-- Name: v1_logger_definitions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_logger_definitions (
+    definition_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    vehicle_id uuid NOT NULL,
+    sha256 character(64) NOT NULL,
+    size_bytes integer NOT NULL,
+    file_label text NOT NULL,
+    definition_version text,
+    content bytea,
+    registered_at timestamp with time zone DEFAULT now() NOT NULL,
+    ended_at timestamp with time zone,
+    CONSTRAINT v1_logger_definitions_check CHECK (((ended_at IS NULL) = (content IS NOT NULL))),
+    CONSTRAINT v1_logger_definitions_check1 CHECK (((content IS NULL) OR (octet_length(content) = size_bytes))),
+    CONSTRAINT v1_logger_definitions_definition_version_check CHECK (((char_length(definition_version) >= 1) AND (char_length(definition_version) <= 64))),
+    CONSTRAINT v1_logger_definitions_file_label_check CHECK (((char_length(file_label) >= 1) AND (char_length(file_label) <= 128))),
+    CONSTRAINT v1_logger_definitions_sha256_check CHECK ((sha256 ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT v1_logger_definitions_size_bytes_check CHECK (((size_bytes >= 1) AND (size_bytes <= 8388608)))
 );
 
 
@@ -427,6 +598,47 @@ ALTER SEQUENCE public.v1_reconciliations_reconcile_id_seq OWNED BY public.v1_rec
 
 
 --
+-- Name: v1_recording_reports; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_recording_reports (
+    report_id uuid NOT NULL,
+    recording_request_id uuid NOT NULL,
+    device_id uuid NOT NULL,
+    state text NOT NULL,
+    reported_at timestamp with time zone NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    content_hash character(64) NOT NULL,
+    payload jsonb NOT NULL,
+    CONSTRAINT v1_recording_reports_state_check CHECK ((state = ANY (ARRAY['waiting_ecu'::text, 'started'::text, 'rejected'::text, 'failed'::text, 'expired'::text])))
+);
+
+
+--
+-- Name: v1_recording_requests; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_recording_requests (
+    recording_request_id uuid NOT NULL,
+    vehicle_id uuid NOT NULL,
+    device_id uuid NOT NULL,
+    requested_by text NOT NULL,
+    issued_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    status text DEFAULT 'queued'::text NOT NULL,
+    status_reason text,
+    run_id uuid,
+    fetched_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT v1_recording_requests_check CHECK ((expires_at > issued_at)),
+    CONSTRAINT v1_recording_requests_check1 CHECK (((status <> 'started'::text) OR (run_id IS NOT NULL))),
+    CONSTRAINT v1_recording_requests_requested_by_check CHECK (((char_length(requested_by) >= 1) AND (char_length(requested_by) <= 256))),
+    CONSTRAINT v1_recording_requests_status_check CHECK ((status = ANY (ARRAY['queued'::text, 'waiting_ecu'::text, 'started'::text, 'rejected'::text, 'failed'::text, 'expired'::text]))),
+    CONSTRAINT v1_recording_requests_status_reason_check CHECK ((status_reason ~ '^[a-z0-9_.:-]{1,128}$'::text))
+);
+
+
+--
 -- Name: v1_records; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -477,6 +689,18 @@ CREATE TABLE public.v1_segments (
 
 
 --
+-- Name: v1_server_settings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_server_settings (
+    key text NOT NULL,
+    value jsonb NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT v1_server_settings_key_check CHECK ((key ~ '^[a-z_]{1,40}$'::text))
+);
+
+
+--
 -- Name: v1_tasks; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -498,6 +722,24 @@ CREATE TABLE public.v1_values (
     parameter_id text NOT NULL,
     value double precision NOT NULL,
     CONSTRAINT v1_values_value_check CHECK (((value > '-Infinity'::double precision) AND (value < 'Infinity'::double precision)))
+);
+
+
+--
+-- Name: v1_vehicle_access; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.v1_vehicle_access (
+    user_id text NOT NULL,
+    vehicle_id uuid NOT NULL,
+    role text NOT NULL,
+    show_position boolean DEFAULT false NOT NULL,
+    allow_ai boolean DEFAULT false NOT NULL,
+    expires_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT v1_vehicle_access_role_check CHECK ((role = ANY (ARRAY['viewer'::text, 'manager'::text]))),
+    CONSTRAINT v1_vehicle_access_user_id_check CHECK ((user_id ~ '^[0-9A-Za-z-]{1,64}$'::text))
 );
 
 
@@ -584,6 +826,22 @@ ALTER TABLE ONLY public.v1_command_requests
 
 
 --
+-- Name: v1_command_resolutions v1_command_resolutions_command_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_command_resolutions
+    ADD CONSTRAINT v1_command_resolutions_command_id_key UNIQUE (command_id);
+
+
+--
+-- Name: v1_command_resolutions v1_command_resolutions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_command_resolutions
+    ADD CONSTRAINT v1_command_resolutions_pkey PRIMARY KEY (resolution_id);
+
+
+--
 -- Name: v1_device_status v1_device_status_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -605,6 +863,22 @@ ALTER TABLE ONLY public.v1_devices
 
 ALTER TABLE ONLY public.v1_devices
     ADD CONSTRAINT v1_devices_token_sha256_key UNIQUE (token_sha256);
+
+
+--
+-- Name: v1_display_reports v1_display_reports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_display_reports
+    ADD CONSTRAINT v1_display_reports_pkey PRIMARY KEY (report_id);
+
+
+--
+-- Name: v1_display_requests v1_display_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_display_requests
+    ADD CONSTRAINT v1_display_requests_pkey PRIMARY KEY (display_request_id);
 
 
 --
@@ -645,6 +919,22 @@ ALTER TABLE ONLY public.v1_enrollment_codes
 
 ALTER TABLE ONLY public.v1_ingest_clock
     ADD CONSTRAINT v1_ingest_clock_pkey PRIMARY KEY (vehicle_id);
+
+
+--
+-- Name: v1_latest_values v1_latest_values_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_latest_values
+    ADD CONSTRAINT v1_latest_values_pkey PRIMARY KEY (vehicle_id, parameter_id, synthetic);
+
+
+--
+-- Name: v1_logger_definitions v1_logger_definitions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_logger_definitions
+    ADD CONSTRAINT v1_logger_definitions_pkey PRIMARY KEY (definition_id);
 
 
 --
@@ -736,6 +1026,22 @@ ALTER TABLE ONLY public.v1_reconciliations
 
 
 --
+-- Name: v1_recording_reports v1_recording_reports_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_recording_reports
+    ADD CONSTRAINT v1_recording_reports_pkey PRIMARY KEY (report_id);
+
+
+--
+-- Name: v1_recording_requests v1_recording_requests_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_recording_requests
+    ADD CONSTRAINT v1_recording_requests_pkey PRIMARY KEY (recording_request_id);
+
+
+--
 -- Name: v1_records v1_records_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -760,6 +1066,14 @@ ALTER TABLE ONLY public.v1_segments
 
 
 --
+-- Name: v1_server_settings v1_server_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_server_settings
+    ADD CONSTRAINT v1_server_settings_pkey PRIMARY KEY (key);
+
+
+--
 -- Name: v1_tasks v1_tasks_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -773,6 +1087,14 @@ ALTER TABLE ONLY public.v1_tasks
 
 ALTER TABLE ONLY public.v1_values
     ADD CONSTRAINT v1_values_pkey PRIMARY KEY (record_id, parameter_id);
+
+
+--
+-- Name: v1_vehicle_access v1_vehicle_access_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_vehicle_access
+    ADD CONSTRAINT v1_vehicle_access_pkey PRIMARY KEY (user_id, vehicle_id);
 
 
 --
@@ -805,10 +1127,59 @@ CREATE INDEX ix_v1_command_report_command ON public.v1_command_reports USING btr
 
 
 --
+-- Name: ix_v1_display_reports_device; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_v1_display_reports_device ON public.v1_display_reports USING btree (device_id, reported_at DESC);
+
+
+--
+-- Name: ix_v1_display_reports_request; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_v1_display_reports_request ON public.v1_display_reports USING btree (display_request_id, received_at);
+
+
+--
+-- Name: ix_v1_display_requests_vehicle; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_v1_display_requests_vehicle ON public.v1_display_requests USING btree (vehicle_id, issued_at DESC);
+
+
+--
 -- Name: ix_v1_measurement_plans_vehicle; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_v1_measurement_plans_vehicle ON public.v1_measurement_plans USING btree (vehicle_id, created_at DESC);
+
+
+--
+-- Name: ix_v1_recording_reports_request; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_v1_recording_reports_request ON public.v1_recording_reports USING btree (recording_request_id, received_at);
+
+
+--
+-- Name: ix_v1_recording_requests_vehicle; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_v1_recording_requests_vehicle ON public.v1_recording_requests USING btree (vehicle_id, issued_at DESC);
+
+
+--
+-- Name: uq_v1_display_open_device; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_v1_display_open_device ON public.v1_display_requests USING btree (device_id) WHERE (status = ANY (ARRAY['queued'::text, 'held'::text]));
+
+
+--
+-- Name: uq_v1_logger_definitions_current; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_v1_logger_definitions_current ON public.v1_logger_definitions USING btree (vehicle_id) WHERE (ended_at IS NULL);
 
 
 --
@@ -823,6 +1194,13 @@ CREATE UNIQUE INDEX uq_v1_plan_decision_revoked ON public.v1_plan_decisions USIN
 --
 
 CREATE UNIQUE INDEX uq_v1_plan_decision_terminal ON public.v1_plan_decisions USING btree (plan_revision_id) WHERE (decision = ANY (ARRAY['approved'::text, 'rejected'::text]));
+
+
+--
+-- Name: uq_v1_recording_open_device; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_v1_recording_open_device ON public.v1_recording_requests USING btree (device_id) WHERE (status = ANY (ARRAY['queued'::text, 'waiting_ecu'::text]));
 
 
 --
@@ -889,10 +1267,45 @@ CREATE INDEX v1_values_filter ON public.v1_values USING btree (parameter_id, val
 
 
 --
+-- Name: v1_vehicle_access_vehicle; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX v1_vehicle_access_vehicle ON public.v1_vehicle_access USING btree (vehicle_id);
+
+
+--
 -- Name: v1_admin_audit v1_admin_audit_immutable; Type: TRIGGER; Schema: public; Owner: -
 --
 
 CREATE TRIGGER v1_admin_audit_immutable BEFORE DELETE OR UPDATE ON public.v1_admin_audit FOR EACH ROW EXECUTE FUNCTION public.v1_mp_reject_mutation();
+
+
+--
+-- Name: v1_command_resolutions v1_command_resolutions_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER v1_command_resolutions_immutable BEFORE DELETE OR UPDATE ON public.v1_command_resolutions FOR EACH ROW EXECUTE FUNCTION public.v1_mp_reject_mutation();
+
+
+--
+-- Name: v1_display_reports v1_display_reports_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER v1_display_reports_immutable BEFORE DELETE OR UPDATE ON public.v1_display_reports FOR EACH ROW EXECUTE FUNCTION public.v1_mp_reject_mutation();
+
+
+--
+-- Name: v1_display_requests v1_display_requests_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER v1_display_requests_immutable BEFORE DELETE OR UPDATE ON public.v1_display_requests FOR EACH ROW EXECUTE FUNCTION public.v1_display_request_immutable();
+
+
+--
+-- Name: v1_logger_definitions v1_logger_definitions_end_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER v1_logger_definitions_end_only BEFORE DELETE OR UPDATE ON public.v1_logger_definitions FOR EACH ROW EXECUTE FUNCTION public.v1_logger_definition_end_only();
 
 
 --
@@ -914,6 +1327,20 @@ CREATE TRIGGER v1_plan_decisions_immutable BEFORE DELETE OR UPDATE ON public.v1_
 --
 
 CREATE TRIGGER v1_plan_revisions_immutable BEFORE DELETE OR UPDATE ON public.v1_plan_revisions FOR EACH ROW EXECUTE FUNCTION public.v1_plan_revision_immutable();
+
+
+--
+-- Name: v1_recording_reports v1_recording_reports_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER v1_recording_reports_immutable BEFORE DELETE OR UPDATE ON public.v1_recording_reports FOR EACH ROW EXECUTE FUNCTION public.v1_mp_reject_mutation();
+
+
+--
+-- Name: v1_recording_requests v1_recording_requests_immutable; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER v1_recording_requests_immutable BEFORE DELETE OR UPDATE ON public.v1_recording_requests FOR EACH ROW EXECUTE FUNCTION public.v1_recording_request_immutable();
 
 
 --
@@ -1021,6 +1448,30 @@ ALTER TABLE ONLY public.v1_command_requests
 
 
 --
+-- Name: v1_command_resolutions v1_command_resolutions_command_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_command_resolutions
+    ADD CONSTRAINT v1_command_resolutions_command_id_fkey FOREIGN KEY (command_id) REFERENCES public.v1_command_requests(command_id);
+
+
+--
+-- Name: v1_command_resolutions v1_command_resolutions_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_command_resolutions
+    ADD CONSTRAINT v1_command_resolutions_device_id_fkey FOREIGN KEY (device_id) REFERENCES public.v1_devices(device_id);
+
+
+--
+-- Name: v1_command_resolutions v1_command_resolutions_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_command_resolutions
+    ADD CONSTRAINT v1_command_resolutions_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.v1_vehicles(vehicle_id);
+
+
+--
 -- Name: v1_device_status v1_device_status_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1045,6 +1496,46 @@ ALTER TABLE ONLY public.v1_devices
 
 
 --
+-- Name: v1_display_reports v1_display_reports_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_display_reports
+    ADD CONSTRAINT v1_display_reports_device_id_fkey FOREIGN KEY (device_id) REFERENCES public.v1_devices(device_id);
+
+
+--
+-- Name: v1_display_reports v1_display_reports_display_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_display_reports
+    ADD CONSTRAINT v1_display_reports_display_request_id_fkey FOREIGN KEY (display_request_id) REFERENCES public.v1_display_requests(display_request_id);
+
+
+--
+-- Name: v1_display_requests v1_display_requests_after_plan_revision_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_display_requests
+    ADD CONSTRAINT v1_display_requests_after_plan_revision_id_fkey FOREIGN KEY (after_plan_revision_id) REFERENCES public.v1_plan_revisions(plan_revision_id);
+
+
+--
+-- Name: v1_display_requests v1_display_requests_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_display_requests
+    ADD CONSTRAINT v1_display_requests_device_id_fkey FOREIGN KEY (device_id) REFERENCES public.v1_devices(device_id);
+
+
+--
+-- Name: v1_display_requests v1_display_requests_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_display_requests
+    ADD CONSTRAINT v1_display_requests_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.v1_vehicles(vehicle_id);
+
+
+--
 -- Name: v1_enrollment_codes v1_enrollment_codes_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1066,6 +1557,30 @@ ALTER TABLE ONLY public.v1_enrollment_codes
 
 ALTER TABLE ONLY public.v1_ingest_clock
     ADD CONSTRAINT v1_ingest_clock_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.v1_vehicles(vehicle_id);
+
+
+--
+-- Name: v1_latest_values v1_latest_values_record_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_latest_values
+    ADD CONSTRAINT v1_latest_values_record_id_fkey FOREIGN KEY (record_id) REFERENCES public.v1_records(record_id);
+
+
+--
+-- Name: v1_latest_values v1_latest_values_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_latest_values
+    ADD CONSTRAINT v1_latest_values_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.v1_vehicles(vehicle_id);
+
+
+--
+-- Name: v1_logger_definitions v1_logger_definitions_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_logger_definitions
+    ADD CONSTRAINT v1_logger_definitions_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.v1_vehicles(vehicle_id);
 
 
 --
@@ -1189,6 +1704,38 @@ ALTER TABLE ONLY public.v1_reconciliations
 
 
 --
+-- Name: v1_recording_reports v1_recording_reports_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_recording_reports
+    ADD CONSTRAINT v1_recording_reports_device_id_fkey FOREIGN KEY (device_id) REFERENCES public.v1_devices(device_id);
+
+
+--
+-- Name: v1_recording_reports v1_recording_reports_recording_request_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_recording_reports
+    ADD CONSTRAINT v1_recording_reports_recording_request_id_fkey FOREIGN KEY (recording_request_id) REFERENCES public.v1_recording_requests(recording_request_id);
+
+
+--
+-- Name: v1_recording_requests v1_recording_requests_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_recording_requests
+    ADD CONSTRAINT v1_recording_requests_device_id_fkey FOREIGN KEY (device_id) REFERENCES public.v1_devices(device_id);
+
+
+--
+-- Name: v1_recording_requests v1_recording_requests_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_recording_requests
+    ADD CONSTRAINT v1_recording_requests_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.v1_vehicles(vehicle_id);
+
+
+--
 -- Name: v1_records v1_records_device_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1277,10 +1824,17 @@ ALTER TABLE ONLY public.v1_values
 
 
 --
+-- Name: v1_vehicle_access v1_vehicle_access_vehicle_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.v1_vehicle_access
+    ADD CONSTRAINT v1_vehicle_access_vehicle_id_fkey FOREIGN KEY (vehicle_id) REFERENCES public.v1_vehicles(vehicle_id) ON DELETE CASCADE;
+
+
+--
 -- PostgreSQL database dump complete
 --
 
 
-
 -- Data row normally written by alembic (not part of pg_dump --schema-only).
-INSERT INTO public.v1_alembic_version (version_num) VALUES ('0018_vehicle_device_admin');
+INSERT INTO public.v1_alembic_version (version_num) VALUES ('0019_vehicle_access');

@@ -256,6 +256,23 @@ def test_scope_and_arguments(drive, client):  # noqa: F811
         assert code(rm.find_moments, drive["p"], vehicle_id=drive["vid"], conditions=conditions).code == "invalid_argument"
 
 
+def test_position_that_is_not_shared_stays_hidden(drive):
+    viewer = Principal("ci|viewer", frozenset({"reader"}), frozenset({drive["dev"]["vid"]}),
+                       position_hidden=frozenset({drive["dev"]["vid"]}))
+    at = {"vehicle_id": drive["vid"], "run_ids": [str(drive["run"])]}
+    for pid in ("gnss.latitude", "gnss.longitude"):
+        assert code(rm.get_drive_report, viewer, parameter_ids=["rpm", pid], **at).code == "position_not_shared"
+        # Refused whether or not it would match: the answer itself would tell the position.
+        for value in (-1, 1):
+            assert code(rm.find_moments, viewer, conditions=[{"parameter_id": pid, "op": ">", "value": value}],
+                        **at).code == "position_not_shared"
+        assert code(rm.find_moments, viewer, conditions=[{"parameter_id": "rpm", "op": ">", "value": 0}],
+                    context_parameter_ids=[pid], **at).code == "position_not_shared"
+    out = rm.get_drive_report(viewer, **at)
+    assert "gnss.speed" in json.dumps(out) and "gnss.latitude" not in json.dumps(out)
+    assert analysis.NOTE_POSITION_HIDDEN in out["notes"] and analysis.NOTE_POSITION not in out["notes"]
+
+
 def test_mock_and_postgres_give_the_same_answers(client):  # noqa: F811
     """The mock's data, stored through ingest, must give what the mock gives."""
     data = f.build_dataset()

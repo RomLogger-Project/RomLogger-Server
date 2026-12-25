@@ -5,7 +5,7 @@ import { tx } from '@/shared/i18n'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { REAL, api, type Parameter, type RunItem } from '@/shared/api'
-import { store } from '@/shared/store'
+import { currentVehicle, store } from '@/shared/store'
 import { fmtNum, localDate } from '@/shared/time'
 import { icons } from '@/shared/icons'
 import { runTitle } from '@/features/analysis/useRuns'
@@ -26,6 +26,7 @@ const from = ref(String(route.query.from ?? today))
 const to = ref(String(route.query.to ?? today))
 const selected = ref<string[]>([])
 const includePosition = ref(false)
+const positionShared = computed(() => currentVehicle()?.access.show_position ?? false)
 const includeMarkers = ref(true)
 
 const maxDays = computed(() => store.status?.limits.export_max_span_days ?? 31)
@@ -190,8 +191,9 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
             </div>
 
             <div v-if="!romraider" class="position-box pa-3">
-              <v-checkbox v-model="includePosition" :label="tx('export.includeLatitudeAndLongitude')" density="compact" hide-details color="warning" data-test="export-position" />
-              <div class="text-caption" :class="includePosition ? 'text-warning' : 'text-medium-emphasis'">
+              <div v-if="!positionShared" class="text-body-2" data-test="export-position-not-shared">{{ tx('trips.positionNotShared') }}</div>
+              <v-checkbox v-else v-model="includePosition" :label="tx('export.includeLatitudeAndLongitude')" density="compact" hide-details color="warning" data-test="export-position" />
+              <div v-if="positionShared" class="text-caption" :class="includePosition ? 'text-warning' : 'text-medium-emphasis'">
                 <v-icon :icon="icons.error" size="14" /> {{ tx('export.theseCanRevealYourHome') }}
                 <span v-if="target !== 'all' && !paramsLoading && !hasPositionParams">{{ tx('export.thisRecordingHasNoPosition') }}</span>
               </div>

@@ -11,6 +11,7 @@ export type CodeState = 'pending' | 'consumed' | 'revoked' | 'expired'
 export interface AdminMe {
   subject_hint: string
   roles: string[]
+  owner: boolean
   vehicle_count: number
   features: { enrollment: boolean }
 }
@@ -123,6 +124,10 @@ export const vehiclesApi = {
   removeVehicle: (vehicleId: string) =>
     adminPost<RemoveVehicleResult>(`vehicles/${id(vehicleId)}/remove`, { confirm_vehicle_id: id(vehicleId) }),
   restoreVehicle: (vehicleId: string) => adminPost<AdminVehicle>(`vehicles/${id(vehicleId)}/restore`, {}),
+
+  share: (vehicleId: string, s: { user_id: string; role: 'viewer' | 'manager'; show_position: boolean; allow_ai: boolean; expires_at: string | null }) =>
+    adminPost<{ status: 'ok' }>(`vehicles/${id(vehicleId)}/access`, s),
+  unshare: (vehicleId: string, userId: string) => adminPost<{ status: 'ok' }>(`vehicles/${id(vehicleId)}/access/remove`, { user_id: userId }),
 
   listDevices: async (opts: { vehicleId?: string; state?: DeviceState | 'all' } = {}) => {
     const q = new URLSearchParams()

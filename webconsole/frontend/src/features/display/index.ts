@@ -5,6 +5,6 @@ import type { FeatureDef } from '@/app/feature'
 export default {
   id: 'display',
   nav: { to: '/display', title: tx('display.inCarDisplay'), icon: 'display', order: 75, group: 'admin' },
-  requiresAdmin: true,
+  manages: 'selected',
   routes: [{ path: '/display', component: () => import('./DisplayPage.vue'), meta: { title: tx('display.inCarDisplay') } }],
 } satisfies FeatureDef

@@ -36,20 +36,20 @@ export interface Person {
   permission: Permission; vehicleIds: string[]
 }
 
-/** The accounts of this server first, then people of an external login service with access. */
+/** The owners' accounts first (others get AI per vehicle, on the vehicle page), then people of an external login service with access. */
 export function people(users: AuthUserRow[], list: AiAccessList): Person[] {
   const bySubject = new Map(list.access.map((a) => [a.subject, a]))
   const own = users.map((u) => {
     const subject = `${list.local_issuer}|${u.id}`
     const a = bySubject.get(subject)
     bySubject.delete(subject)
-    return { subject, name: u.username, external: false, accountDisabled: u.disabled, permission: permissionOf(a), vehicleIds: a?.vehicle_ids ?? [] }
+    return { owner: u.role === 'owner', subject, name: u.username, external: false, accountDisabled: u.disabled, permission: permissionOf(a), vehicleIds: a?.vehicle_ids ?? [] }
   })
   const external = [...bySubject.values()].map((a) => ({
     subject: a.subject, name: a.label || a.subject, external: true, accountDisabled: false,
     permission: permissionOf(a), vehicleIds: a.vehicle_ids,
   }))
-  return [...own, ...external]
+  return [...own.filter((p) => p.owner).map(({ owner: _owner, ...p }) => p), ...external]
 }
 
 export function timeZones(current: string): string[] {

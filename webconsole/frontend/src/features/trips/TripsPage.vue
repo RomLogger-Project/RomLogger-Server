@@ -51,7 +51,7 @@ async function load() {
 watch(() => [runId.value, date.value], load, { immediate: true })
 
 const trips = computed<Trip[]>(() => (resp.value?.trips ?? []).filter((t) => t.data_class !== 'synthetic_only').sort((a, b) => a.first_captured_at.localeCompare(b.first_captured_at)))
-const hasTrack = computed(() => trips.value.some((t) => t.track))
+const hasTrack = computed(() => trips.value.some((t) => t.track?.segments.length))
 /** Date shown in the picker: the query date, or the local start date of the run being shown. */
 const shownDate = computed(() => date.value ?? trips.value[0]?.local_start_date ?? '')
 const shift = (n: number) => setDate(addDays(shownDate.value || today(), n))
@@ -112,7 +112,7 @@ const tileOrigin = computed(() => store.status?.map_tiles.provider_origin ?? 'ht
             <SpeedChart :trips="trips" :tz="store.displayTz" @hover="(t) => (hoverT = t)" />
           </template>
           <v-alert v-else type="info" variant="tonal" data-test="trip-no-gnss">
-            {{ tx('trips.noPositionData') }}
+            {{ resp && !resp.show_position ? tx('trips.positionNotShared') : tx('trips.noPositionData') }}
           </v-alert>
         </v-card-text>
       </v-card>

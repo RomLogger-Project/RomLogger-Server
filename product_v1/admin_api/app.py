@@ -1,7 +1,7 @@
 """Management API application factory.
 
 Routers register themselves in ROUTERS (one line each). Every router must depend on
-``auth.require_owner``; ``create_app`` additionally checks that at startup.
+``auth.require_owner`` or ``auth.require_manager``; ``create_app`` checks that at startup.
 """
 from __future__ import annotations
 
@@ -14,8 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from .. import enrollment, store
-from ..principal import Principal
-from .auth import CLIENT_HEADER, AdminSettings, Verifier, require_owner, subject_hint
+from .auth import CLIENT_HEADER, AdminSettings, AdminPrincipal, Verifier, require_manager, subject_hint
 from .errors import AdminHTTPError, unauthorized
 
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
@@ -23,10 +22,11 @@ MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 
 def _routers() -> list:
     # W3-A / W4-A: add one import + entry each (shared contract §1).
-    from .routers import (devices, display, enrollment as enrollment_codes, logger_definition,
+    from .routers import (access, devices, display, enrollment as enrollment_codes, logger_definition,
                           plans, settings, vehicles)
     return [vehicles.router, devices.router, enrollment_codes.router, plans.router,
-            display.router, logger_definition.router, settings.router]
+            display.router, logger_definition.router, settings.router,
+            access.router]
 
 
 def create_app(settings: AdminSettings | None = None) -> FastAPI:
@@ -76,15 +76,15 @@ def create_app(settings: AdminSettings | None = None) -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/admin/v1/me")
-    def me(p: Principal = Depends(require_owner)):
-        return {"subject_hint": subject_hint(p.subject), "roles": sorted(p.roles),
+    def me(p: AdminPrincipal = Depends(require_manager)):
+        return {"subject_hint": subject_hint(p.subject), "roles": sorted(p.roles), "owner": p.owner,
                 "vehicle_count": len(p.vehicle_ids),
                 "features": {"enrollment": enrollment.enabled()}}
 
     for router in _routers():
         deps = {getattr(d.dependency, "__name__", "") for d in router.dependencies}
-        if "require_owner" not in deps:
-            raise RuntimeError("admin router without require_owner dependency")
+        if not deps & {"require_owner", "require_manager"}:
+            raise RuntimeError("admin router without an authentication dependency")
         app.include_router(router)
     return app
 

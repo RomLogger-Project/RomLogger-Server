@@ -332,14 +332,13 @@ def test_password_change_rotates_and_revokes(app):
 
 
 # --------------------------------------------------------------------------- roles
-def test_viewer_forbidden_on_admin_and_settings(app, c):
+def test_viewer_forbidden_on_settings(app, c):
     _, pw = add_user(app, "ned", "viewer")
     s = authenticate(c, "ned", pw)
     h = {"X-RomLogger-CSRF": s["csrf_token"]}
-    for path in ("/api/admin/vehicles", "/api/auth/settings"):
-        r = c.get(path)
-        assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden"
-    for path in ("/api/admin/vehicles", "/api/auth/settings/mode", "/api/auth/settings/unlink"):
+    r = c.get("/api/auth/settings")
+    assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden"
+    for path in ("/api/auth/settings/mode", "/api/auth/settings/unlink"):
         assert post(c, path, {"mode": "local"}, **h).status_code == 403
 
 

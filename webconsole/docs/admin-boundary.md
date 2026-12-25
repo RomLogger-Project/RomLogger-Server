@@ -12,7 +12,7 @@ Web Console は製品 DB を **読むだけ** です。車両・端末・ペア�
 
 ```
 ブラウザ ──（アプリのログイン、Cookie、X-RomLogger-CSRF）──▶ web
-  web: guard がセッション・owner・Origin/CSRF を検査（viewer は 403 forbidden）
+  web: guard がセッション・owner・Origin/CSRF を検査（オーナー以外の可否は admin-api が車両ごとに決める）
   web ──（X-RomLogger-Admin-Client: 内部トークン ＋ X-RomLogger-Admin-Assertion: 署名 JWT）──▶ admin-api（内部 network のみ）
   admin-api: 内部トークン・assertion（HS256、iss/aud/sub/role/amr/iat/exp/jti/htm/htu）を検査 → 業務ルール → 監査
 ```
@@ -26,7 +26,8 @@ Web Console は製品 DB を **読むだけ** です。車両・端末・ペア�
 
 | 想定 | 結果 |
 | --- | --- |
-| 未ログイン・viewer がブラウザから管理 API を叩く | Web が 401／403。admin-api まで届かない |
+| 未ログインでブラウザから管理 API を叩く | Web が 401。admin-api まで届かない |
+| 車両を管理していない利用者が管理 API を叩く | admin-api が 403（管理していない車両は 404） |
 | 内部 network から admin-api へ直接到達（内部トークンだけ持つ） | assertion が無い・偽造・期限切れ・別メソッド/パス・再利用はすべて 401、`role≠owner` は 403 |
 | owner/email/role を名乗るヘッダーを付ける | 読まない。署名した assertion だけが根拠 |
 | Web 自体の侵害 | 鍵と内部トークンを読めるため管理操作も可能（Web が利用者認証を担う構成上の残余リスク）。緩和：Web の最小権限、短い期限、`htm/htu` 束縛、`jti`、監査 |

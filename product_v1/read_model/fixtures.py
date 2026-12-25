@@ -165,6 +165,7 @@ class MockReadModel:
         c.check_keys(args, {"vehicle_id", "parameter_ids", "window_seconds", "include_synthetic",
                             "stale_after_seconds"})
         pids = c.parse_parameter_ids(args.get("parameter_ids"), "parameter_ids", 0)
+        c.check_position(principal, vid, pids)
         window = c.parse_int(args.get("window_seconds"), "window_seconds", 60, 1,
                              c.STATUS_WINDOW_MAX)
         synth = c.parse_bool(args.get("include_synthetic"), "include_synthetic")
@@ -176,7 +177,7 @@ class MockReadModel:
         if not synth:
             notes.append(c.NOTE_SYNTHETIC_EXCLUDED)
         if not pids:
-            seen = sorted({p for r in rows[:c.STATUS_AUTO_SCAN_ROWS] for p in r["values"]})
+            seen = c.shown(principal, vid, sorted({p for r in rows[:c.STATUS_AUTO_SCAN_ROWS] for p in r["values"]}))
             if len(seen) > c.MAX_PARAMETER_IDS:
                 notes.append(c.NOTE_PARAMETERS_TRUNCATED)
             pids = seen[:c.MAX_PARAMETER_IDS]
@@ -226,7 +227,7 @@ class MockReadModel:
         caps = self.data["capabilities"].get(vid, {})
         return c.parameter_list(
             [(prid, p["created_at"], p["sensor_kind"],
-              [(pid, nm, un) for pid, (nm, un) in p["params"].items()]) for prid, p in profiles],
+              [(pid, *p["params"][pid]) for pid in c.shown(principal, vid, p["params"])]) for prid, p in profiles],
             last, caps)
 
     def list_measurement_runs(self, principal, **args):

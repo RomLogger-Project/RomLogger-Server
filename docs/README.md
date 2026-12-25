@@ -44,6 +44,7 @@
 | [能力情報 v1](interfaces/capability_snapshot_v1.md) | 計測できる項目の送信内容、更新・失効、端末ごとの選択、合成例 | 実装済み（S11-B） |
 | [表示設定の配送 v1](interfaces/display_delivery_v1.md) | 車載表示の変更要求・配送・結果報告、[合成JSON例](interfaces/examples/display_v1/) | 実装済み（S12-C） |
 | [記録開始の指示・計画の待機・停止状態 v1](interfaces/recording_start_v1.md) | AI からの記録開始、記録していない間の計画の待機、停止の理由 | Server 実装済み（PR #177、2026-12-24 に本番反映）。端末側は未実装 |
+| [車両ごとの権限 v1](interfaces/vehicle_access_v1.md) | 利用者と車両の役割、位置情報・期限・AI、1台のスマホで複数車両を使う場合 | 実装済み（#192） |
 | [ロガー定義XMLの登録と配送 v1](interfaces/logger_definition_delivery_v1.md) | 所有者による登録、端末の確認・取得、応答の区別 | 実装済み（#164） |
 | [S2〜S4 共有契約](interfaces/server_s2_s4_shared_contracts.md) | 参照層・MCP・計画の関数境界（状態欄 v0.4） | 実装済み |
 | [MCP インターフェース（設計）](interfaces/mcp.md) | AI からのツールと生データアクセスの設計目標 | 一部のみ実装。現行ツールは[運用ガイド §6](ops/product_mcp.md) |

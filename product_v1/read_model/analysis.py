@@ -19,7 +19,6 @@ REPORT_MAX_RANGE = timedelta(days=92)
 REPORT_MAX_RUNS = 50
 POINTS_DEFAULT, POINTS_MAX = 40, 200
 MAX_CELLS = 1500                          # parameters x slices; keeps one answer readable by an LLM
-POSITION_IDS = frozenset({"gnss.latitude", "gnss.longitude"})
 
 MAX_CONDITIONS = 4
 OPS = {"<": "<", "<=": "<=", ">": ">", ">=": ">="}
@@ -31,6 +30,7 @@ CONTEXT_MAX_SECONDS = 60
 MAX_CONTEXT_IDS = 30
 
 NOTE_POSITION = "latitude/longitude are left out unless named in parameter_ids"
+NOTE_POSITION_HIDDEN = "latitude/longitude of this vehicle are not shared with this account"
 NOTE_CONSTANT = "series is null where the value never changed (min = max)"
 NOTE_FEWER_POINTS = "fewer points than requested to keep the answer small; name fewer parameter_ids for finer steps"
 NOTE_PARAMETERS = f"only the first {c.MAX_PARAMETER_IDS} parameters are included"
@@ -64,6 +64,7 @@ def _scope(principal, args: dict, now: datetime) -> dict:
             raise c.ReadError("limit_exceeded", "time range exceeds 92 days",
                               {"field": "from", "max": REPORT_MAX_RANGE.days})
     return {"vehicle_id": vid, "run_ids": runs, "from": start, "to": end,
+            "position_hidden": principal.hides_position(vid),
             "newest": not runs and start is None,
             "include_synthetic": c.parse_bool(args.get("include_synthetic"), "include_synthetic")}
 
@@ -73,6 +74,7 @@ def parse_report(principal, args: dict, now: datetime) -> dict:
     q = _scope(principal, args, now)
     c.check_keys(args, {"vehicle_id", "run_ids", "from", "to", "parameter_ids", "points", "include_synthetic"})
     q["parameter_ids"] = c.parse_parameter_ids(args.get("parameter_ids"), "parameter_ids", 0)
+    c.check_position(principal, q["vehicle_id"], q["parameter_ids"])
     q["points"] = c.parse_int(args.get("points"), "points", POINTS_DEFAULT, 0, POINTS_MAX)
     return q
 
@@ -93,9 +95,9 @@ def plan_report(q: dict, spans: list, profiles: dict) -> dict:
     if q["parameter_ids"]:
         pids = q["parameter_ids"]
     else:
-        pids = sorted(set(declared) - POSITION_IDS)
-        if set(declared) & POSITION_IDS:
-            notes.append(NOTE_POSITION)
+        pids = sorted(set(declared) - c.POSITION_IDS)
+        if set(declared) & c.POSITION_IDS:
+            notes.append(NOTE_POSITION_HIDDEN if q["position_hidden"] else NOTE_POSITION)
         if len(pids) > c.MAX_PARAMETER_IDS:
             pids = pids[:c.MAX_PARAMETER_IDS]
             notes.append(NOTE_PARAMETERS)
@@ -218,6 +220,8 @@ def parse_moments(principal, args: dict, now: datetime) -> dict:
              merge_gap=c.parse_float(args.get("merge_gap_seconds"), "merge_gap_seconds",
                                      MERGE_GAP_DEFAULT, 0, MERGE_GAP_MAX),
              limit=c.parse_int(args.get("limit"), "limit", MOMENTS_DEFAULT, 1, MOMENTS_MAX))
+    # Conditions too: whether "latitude > x" matches already tells where the car was.
+    c.check_position(principal, q["vehicle_id"], q["parameter_ids"])
     return q
 
 
