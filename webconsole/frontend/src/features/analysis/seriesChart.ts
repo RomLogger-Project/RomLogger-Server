@@ -1,6 +1,7 @@
 // Builds the ECharts option of the analysis chart from a SeriesResponse.
 // Pure (no DOM) so it can be unit-tested. Rules: nulls stay breaks, units are never
 // converted or merged, times are formatted in the display TZ (ECharts would use the browser TZ).
+import { CHART_FONT } from '@/shared/charts/font'
 import { eventLabel } from '@/shared/labels'
 import { store } from '@/shared/store'
 import type { EChartsOption } from 'echarts'
@@ -91,7 +92,7 @@ export function buildChart(inp: ChartInput): ChartBuild {
 
   const option: EChartsOption = {
     backgroundColor: 'transparent', animation: false, color: SERIES_COLORS,
-    textStyle: { color: fg },
+    textStyle: { color: fg, fontFamily: CHART_FONT },
     tooltip: {
       trigger: 'axis', confine: true, transitionDuration: 0,
       axisPointer: { type: 'line', snap: false, lineStyle: { color: inp.dark ? '#8b949e' : '#57606a' } },

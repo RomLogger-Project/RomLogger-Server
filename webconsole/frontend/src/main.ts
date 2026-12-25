@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import App from '@/app/App.vue'
 import { router } from '@/app/router'
 import { vuetify } from '@/app/vuetify'
+import '@fontsource-variable/noto-sans-jp/wght.css'
 import '@/app/typography.css'
 import '@/app/chrome.css'
 

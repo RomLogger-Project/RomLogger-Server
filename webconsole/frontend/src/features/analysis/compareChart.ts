@@ -1,6 +1,7 @@
 // Overlay of the same parameter from several targets on an elapsed-time axis
 // (seconds from each target's start). Pure; breaks (null) are kept, nothing is
 // resampled or aligned beyond shifting each target by its own start time.
+import { CHART_FONT } from '@/shared/charts/font'
 import type { EChartsOption } from 'echarts'
 import type { Series } from '@/shared/api'
 import { TARGET_COLORS } from './targets'
@@ -17,7 +18,7 @@ export function toElapsed(points: Series['points'], startMs: number): [number, n
 export function buildOverlay(title: string, unit: string | null, inputs: OverlayInput[], dark: boolean): EChartsOption {
   const fg = dark ? '#c9d1d9' : '#3b4252', split = dark ? '#323238' : '#e6e9ed', line = dark ? '#57575f' : '#c5cbd3'
   return {
-    backgroundColor: 'transparent', animation: false, textStyle: { color: fg },
+    backgroundColor: 'transparent', animation: false, textStyle: { color: fg, fontFamily: CHART_FONT },
     title: { text: title, left: 8, top: 0, textStyle: { color: fg, fontSize: 12, fontWeight: 'normal' } },
     legend: { top: 0, right: 8, textStyle: { color: fg, fontSize: 11 } },
     tooltip: { trigger: 'axis', confine: true, axisPointer: { snap: false }, valueFormatter: (v) => (v === null || v === undefined ? '—' : `${fmtNum(Number(v), 3)} ${unit ?? ''}`) },

@@ -1,4 +1,12 @@
 /*
+ * Noto Sans JP (OFL-1.1) is bundled, so the text looks the same on every device. The browser
+ * loads only the parts of the font that hold the characters on the screen.
+ * shared/charts/font.ts holds the same list for the charts (canvas).
+ */
+:root { --v-font-body: 'Noto Sans JP Variable', 'Hiragino Sans', 'Yu Gothic UI', Meiryo, sans-serif; }
+.leaflet-container { font-family: var(--v-font-body); }
+
+/*
  * Vuetify 4 dropped the MD2 text classes (text-h6, text-caption, ...) used throughout the
  * screens, which silently fell back to the surrounding size. They are defined here with the
  * MD2 sizes. Not in a @layer on purpose: unlayered rules win over Vuetify's component styles

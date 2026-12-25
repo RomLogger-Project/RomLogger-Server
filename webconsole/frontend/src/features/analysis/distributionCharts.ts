@@ -1,6 +1,7 @@
 // Pure ECharts option builders for the distribution view (histogram, scatter).
 // Rules: bins are shared by all targets of one unit (server decides the edges), counts
 // are raw values only, scatter points are real sample pairs (never interpolated).
+import { CHART_FONT } from '@/shared/charts/font'
 import type { EChartsOption } from 'echarts'
 import type { HistogramGroup, PairCell, Axis, TargetInfo } from './analysisApi'
 import { TARGET_COLORS } from './targets'
@@ -30,7 +31,7 @@ export function buildHistogram(g: HistogramGroup, targets: TargetInfo[], mode: H
   const cats = centres.map((_, i) => `${fmtNum(g.edges[i], digits)}–${fmtNum(g.edges[i + 1], digits)}`)
   const label = (key: string) => targets.find((t) => t.key === key)?.label ?? key
   return {
-    backgroundColor: 'transparent', animation: false, textStyle: { color: c.fg },
+    backgroundColor: 'transparent', animation: false, textStyle: { color: c.fg, fontFamily: CHART_FONT },
     legend: { top: 0, textStyle: { color: c.fg, fontSize: 11 } },
     tooltip: { trigger: 'axis', confine: true, axisPointer: { type: 'shadow' }, valueFormatter: (v) => (mode === 'ratio' ? `${fmtNum(Number(v) * 100, 1)}%` : fmtNum(Number(v), 0)) },
     grid: { left: 56, right: 16, top: 36, bottom: 56 },
@@ -51,7 +52,7 @@ export function buildScatter(x: Axis, y: Axis, cells: PairCell[], targets: Targe
   const c = colors(dark)
   const label = (key: string) => targets.find((t) => t.key === key)?.label ?? key
   return {
-    backgroundColor: 'transparent', animation: false, textStyle: { color: c.fg },
+    backgroundColor: 'transparent', animation: false, textStyle: { color: c.fg, fontFamily: CHART_FONT },
     legend: { top: 0, textStyle: { color: c.fg, fontSize: 11 } },
     tooltip: {
       trigger: 'item', confine: true,

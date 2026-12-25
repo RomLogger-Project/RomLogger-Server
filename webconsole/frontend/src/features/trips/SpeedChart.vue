@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // GNSS speed over time for the trips of the day. Hovering reports the time under the
 // cursor so the map can show the nearest track point (time cursor link).
+import { CHART_FONT } from '@/shared/charts/font'
 import { computed, ref } from 'vue'
 import { useTheme } from 'vuetify'
 import type { EChartsOption } from 'echarts'
@@ -18,7 +19,7 @@ const option = computed<EChartsOption>(() => {
   const dark = theme.current.value.dark
   const fg = dark ? '#c9d1d9' : '#3b4252', line = dark ? '#57575f' : '#c5cbd3'
   return {
-    backgroundColor: 'transparent', animation: false, textStyle: { color: fg },
+    backgroundColor: 'transparent', animation: false, textStyle: { color: fg, fontFamily: CHART_FONT },
     grid: { left: 44, right: 14, top: 26, bottom: 26 },
     tooltip: {
       trigger: 'axis', confine: true, transitionDuration: 0, axisPointer: { type: 'line', snap: false },
