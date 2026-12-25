@@ -118,7 +118,7 @@ export class AdminMock {
     const vehicle = (vid: string) => this.vehicles.find((v) => v.vehicle_id === vid)
 
     if (method === 'GET' && path === 'me') {
-      return { status: 200, body: { subject_hint: '3f2a9c0d1b7e', roles: ['admin', 'approver', 'planner', 'reader'], vehicle_count: this.vehicles.length, features: { enrollment: this.enrollment } } }
+      return { status: 200, body: { subject_hint: '3f2a9c0d1b7e', roles: ['admin', 'approver', 'planner', 'reader'], owner: true, vehicle_count: this.vehicles.length, features: { enrollment: this.enrollment } } }
     }
     if (method === 'GET' && path === 'vehicles') {
       const list = [...this.vehicles].sort((a, b) => a.display_name.localeCompare(b.display_name) || a.vehicle_id.localeCompare(b.vehicle_id))

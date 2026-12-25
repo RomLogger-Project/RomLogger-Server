@@ -74,6 +74,8 @@ curl -s http://127.0.0.1:18090/healthz        # {"status":"ok",...}（DB/付与�
 
 ## 5. 利用者の付与（管理CLI、MCPには非公開）
 
+> `MCP_AUTH_PROVIDER=local` でオーナー以外の利用者には、この付与ではなく車両の共有（[車両ごとの権限 §5](../interfaces/vehicle_access_v1.md)）を使います。
+
 1. 利用者がChatGPTで接続し、ツール `get_my_access` を呼ぶ → `subject`（`<issuer>|<sub>`）が表示される（付与前は `granted: false`）。
 2. サーバーで付与（下はローカル開発用 Compose の例。**本番では `product-mcp` の実行ロールが付与表を変更できないため**、owner 接続の `--profile ops run --rm mcp-admin …` を使う。[production_readiness §2.1](production_readiness.md)）：
 

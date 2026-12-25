@@ -36,7 +36,8 @@ SENSOR_KINDS = ("ecu", "gnss", "imu")
 PARAM_RE = re.compile(r"^[A-Za-z0-9_.:\-]{1,120}$")
 
 ERROR_CODES = frozenset({"not_found", "forbidden", "invalid_argument", "limit_exceeded",
-                         "invalid_cursor", "unsupported", "timeout", "unavailable"})
+                         "invalid_cursor", "unsupported", "timeout", "unavailable",
+                         "position_not_shared"})
 
 
 class ReadError(Exception):
@@ -76,6 +77,21 @@ def authorize_vehicle(principal, raw) -> UUID:
     if not principal.may_access(vid):
         raise ReadError("not_found", "vehicle not found")
     return vid
+
+
+POSITION_IDS = frozenset({"gnss.latitude", "gnss.longitude"})
+
+
+def shown(principal, vid: UUID, parameter_ids) -> list:
+    """``parameter_ids`` without those that are not shared with this caller."""
+    hidden = POSITION_IDS if principal.hides_position(vid) else ()
+    return [pid for pid in parameter_ids if pid not in hidden]
+
+
+def check_position(principal, vid: UUID, parameter_ids) -> None:
+    """Refuse latitude/longitude when they are not shared with this caller."""
+    if principal.hides_position(vid) and POSITION_IDS.intersection(parameter_ids):
+        raise ReadError("position_not_shared", "the position of this vehicle is not shared with you")
 
 
 # ---- argument parsing ---------------------------------------------------------
@@ -271,6 +287,7 @@ def parse_query_args(principal, args: dict, *, for_stats: bool, now: datetime) -
                                     SENSOR_KINDS),
         "include_synthetic": include_synthetic,
     }
+    check_position(principal, vid, q["parameter_ids"])
     if not for_stats:
         order = args.get("order") or {"by": "captured_at", "direction": "asc"}
         if not isinstance(order, dict):

@@ -2,7 +2,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 契約版 | **0.3**（2026-12-22、#164：§3.5 を追加。0.2 は W6-C：認証を §1.2 へ置換。0.1 は W3-A。W3-B が mock で使えるよう先行確定。実装で変わる場合は版を上げて差分を §9 に書く） |
+| 契約版 | **0.6**（2026-12-25。版の履歴は §11。0.3 は 2026-12-22、#164：§3.5 を追加。0.2 は W6-C：認証を §1.2 へ置換。0.1 は W3-A。W3-B が mock で使えるよう先行確定。実装で変わる場合は版を上げて差分を §9 に書く） |
 | 対象 | [Server #129](https://github.com/RomLogger-Project/RomLogger-Server/issues/129)（W3）。計測計画は別文書 `admin_api_v1_plans.md`（W4-A） |
 | 共通規則 | [Web Console W1〜W4 共有契約](web_w1_w4_shared_contracts.md) §3（エラー形式・監査）。**認証は 0.2 から [Web 認証 共有契約 v1](web_auth_v1.md) §6（Web 署名の内部 assertion、本書 §1.2）**。この文書はその上に W3 のエンドポイントを定める |
 | 実装 | `product_v1/admin_api/routers/{vehicles,devices,enrollment,logger_definition}.py`、監査 `product_v1/admin_api/audit.py`、migration `0009_admin_audit` |
@@ -13,7 +13,7 @@
 ## 1. 共通
 
 - ベースパス `/admin/v1`。Web からは `/api/admin/{path}` 経由（Web backend が転送、共有契約 §4）。
-- すべてのリクエストに `X-RomLogger-Admin-Client`（内部トークン）と `X-RomLogger-Admin-Assertion`（Web が署名した owner assertion、§1.2）が必要。無い・不正は 401、owner 以外は 403。Cloudflare Access の JWT・メール・役割ヘッダーは読まない。
+- すべてのリクエストに `X-RomLogger-Admin-Client`（内部トークン）と `X-RomLogger-Admin-Assertion`（Web が署名した owner assertion、§1.2）が必要。無い・不正は 401、オーナー以外は、管理している車両が無ければ 403（0.6、[車両ごとの権限](vehicle_access_v1.md)）。Cloudflare Access の JWT・メール・役割ヘッダーは読まない。
 - 変更系は **POST + `Content-Type: application/json`** だけ（違えば 415）。本文が要らない操作も `{}` を送る。GET は状態を変えない。
 - 本文の未知フィールドは 422（`extra=forbid`）。
 - 全応答 `Cache-Control: no-store`。日時は ISO 8601（UTC オフセット付き）。ID は UUID 文字列。
@@ -28,7 +28,7 @@
 | HTTP | code | 意味 |
 | --- | --- | --- |
 | 401 | `unauthorized` | assertion・内部トークンが無い／不正（署名・claim・期限・メソッド/パス不一致・再利用） |
-| 403 | `forbidden` | 署名は正しいが `role` が `owner` でない |
+| 403 | `forbidden` | オーナーだけの操作、または管理している車両が無い |
 | 404 | `not_found` | 対象が無い（車両・端末） |
 | 409 | `conflict` | 状態が操作を許さない（例：確認 ID の不一致） |
 | 415 | `unsupported_media_type` | 変更系で JSON 以外 |
@@ -42,7 +42,7 @@
 ### 1.2 認証：Web 署名の内部 assertion（0.2、W6-C #140）
 
 Web Console が自分のログイン（local パスワード／OIDC、[web_auth_v1](web_auth_v1.md) §2〜5）で認証し、
-auth store 上で `role=owner` の principal についてだけ、転送 1 回ごとに新しい assertion を署名して送る。
+ログイン中の principal について、auth store 上の役割を入れ、転送 1 回ごとに新しい assertion を署名して送る。
 
 | 項目 | 値 |
 | --- | --- |
@@ -52,7 +52,7 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 | 時刻 | `exp - iat ≤ 120` 秒（Web は 60 秒で発行）、leeway 30 秒、`iat` が未来 30 秒超なら拒否 |
 | 用途の限定 | `htm` = 実リクエストのメソッド、`htu` = 実リクエストのパス（`/admin/v1/...`、クエリなし）。別ルート・別メソッドへの流用は 401 |
 | 再利用 | 同じ `jti` は有効期間内に 1 回だけ（admin-api プロセス内のメモリ）。2 回目は 401 |
-| 役割 | `role == "owner"` のときだけ通す（それ以外は 403）。admin-api 内の役割は従来どおり reader/planner/approver/admin、車両は DB の全車両 |
+| 役割 | `role == "owner"` は全車両。それ以外は `v1_vehicle_access` で管理者になっている車両だけで、無ければ 403。オーナーだけの操作は §8・§9 と車両の削除・復元（0.6）。以下はオーナーの場合：admin-api 内の役割は従来どおり reader/planner/approver/admin、車両は DB の全車両 |
 | 呼び出し主体 | `Principal.subject = sub`（`web:<user_id>`）。監査は SHA-256、`/me` の `subject_hint` は SHA-256 先頭 12 桁 |
 | 起動 | `ROMLOGGER_ADMIN_API_ENABLED=true`、内部トークン（32 バイト以上）、assertion 鍵（32 バイト以上・内部トークンと異なる）が揃わなければ起動しない（fail closed） |
 
@@ -295,3 +295,5 @@ auth store 上で `role=owner` の principal についてだけ、転送 1 回�
 - 0.2（2026-12-21、W6-C #140）：認証を Cloudflare Access JWT から Web 署名の内部 assertion（§1.2）へ置換。`ROMLOGGER_ADMIN_ACCESS_AUD/ISSUER/JWKS_URL/JWKS_FILE`・`ROMLOGGER_ADMIN_OWNER_EMAILS` を廃止し `ROMLOGGER_ADMIN_WEB_ASSERTION_KEY` を追加。エンドポイント・本文・役割・監査の形は不変。
 - 0.3（2026-12-22、#164）：ロガー定義XMLの登録・照会・削除（§3.5）を追加。既存のエンドポイントは不変。
 - 0.4（2026-12-25）：サーバー設定（§8）、AI の権限（§9）、端末ごとの遠隔変更の許可（§4.3）を追加。既存のエンドポイントは不変。
+- 0.5（2026-12-25）：車両の削除と復元（§3.4.1）、端末名（§4.4）を追加。
+- 0.6（2026-12-25、#192）：車両の共有（[vehicle_access_v1 §4.2](vehicle_access_v1.md)）を追加。車両の管理者が、管理している車両について呼び出せる。

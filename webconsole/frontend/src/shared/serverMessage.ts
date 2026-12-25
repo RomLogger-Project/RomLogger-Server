@@ -11,6 +11,7 @@ const BY_CODE: Record<string, MessageKey> = {
   db_timeout: 'server.timeout', db_unavailable: 'server.dbUnavailable', unavailable: 'server.dbUnavailable', not_configured: 'server.dbUnavailable',
   schema_mismatch: 'server.schemaMismatch', admin_unavailable: 'server.adminUnavailable', audit_failed: 'server.auditFailed',
   invalid_public_url: 'server.invalidPublicUrl', public_url_needs_https: 'server.publicUrlNeedsHttps', setting_locked: 'server_settings.fixed',
+  position_not_shared: 'trips.positionNotShared', user_not_found: 'server.userNotFound', user_is_owner: 'server.userIsOwner', expiry_in_past: 'server.expiryInPast',
   invalid_value: 'server.invalidInput', invalid_subject: 'server.invalidSubject', unknown_vehicle: 'server.notFound', invalid_timezone: 'server.invalidInput',
   enrollment_unavailable: 'server.enrollmentUnavailable',
 }

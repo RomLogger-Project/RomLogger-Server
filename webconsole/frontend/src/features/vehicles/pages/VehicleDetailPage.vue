@@ -7,6 +7,7 @@ import { adminErrorMessage } from '../rules'
 import { useAdminMe } from '../useAdminMe'
 import { fmtAge, fmtDateTime } from '@/shared/time'
 import { loadVehicles, store } from '@/shared/store'
+import { isOwner } from '@/shared/auth'
 import { icons } from '@/shared/icons'
 import StateBlock from '@/shared/components/StateBlock.vue'
 import AdminGate from '../components/AdminGate.vue'
@@ -16,6 +17,7 @@ import IssueCodeDialog from '../components/IssueCodeDialog.vue'
 import DevicesTable from '../components/DevicesTable.vue'
 import CodeHistoryTable from '../components/CodeHistoryTable.vue'
 import LoggerDefinitionCard from '../components/LoggerDefinitionCard.vue'
+import SharingCard from '../components/SharingCard.vue'
 import RemoveVehicleDialog from '../components/RemoveVehicleDialog.vue'
 import RevokeDeviceDialog from '../components/RevokeDeviceDialog.vue'
 
@@ -90,7 +92,7 @@ function onRevoked(r: RevokeDeviceResult) {
           <div class="d-flex flex-wrap align-center ga-2 mb-1">
             <h2 class="text-title-large" data-test="vehicle-title">{{ vehicle.display_name }}</h2>
             <v-btn size="small" variant="text" data-test="vehicle-rename" @click="renameOpen = true">{{ tx('vehicles.rename') }}</v-btn>
-            <v-btn size="small" variant="text" color="error" data-test="vehicle-remove" @click="removeOpen = true">{{ tx('vehicles.remove') }}</v-btn>
+            <v-btn v-if="isOwner" size="small" variant="text" color="error" data-test="vehicle-remove" @click="removeOpen = true">{{ tx('vehicles.remove') }}</v-btn>
             <v-spacer />
             <v-btn variant="text" :prepend-icon="icons.refresh" :loading="loading" @click="load">{{ tx('vehicles.refresh') }}</v-btn>
           </div>
@@ -116,6 +118,8 @@ function onRevoked(r: RevokeDeviceResult) {
               </StateBlock>
             </v-card-text>
           </v-card>
+
+          <SharingCard :vehicle-id="vehicle.vehicle_id" class="mb-4" />
 
           <LoggerDefinitionCard :key="definitionKey" :vehicle-id="vehicle.vehicle_id" class="mb-4" />
 

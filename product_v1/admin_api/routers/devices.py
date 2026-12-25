@@ -15,12 +15,12 @@ from pydantic import StrictBool
 from ... import credentials, vehicles
 from ...measurement import approval
 from ...principal import Principal
-from ..auth import require_owner
+from ..auth import require_manager
 from ..errors import AdminHTTPError, conflict, not_found
 from .common import Body, audited, deny
 from .vehicles import inventory_error
 
-router = APIRouter(prefix="/admin/v1", dependencies=[Depends(require_owner)])
+router = APIRouter(prefix="/admin/v1", dependencies=[Depends(require_manager)])
 
 
 class RevokeBody(Body):
@@ -38,7 +38,7 @@ class DeviceNameBody(Body):
 @router.get("/devices")
 def list_devices(vehicle_id: UUID | None = None,
                  state: Literal["active", "revoked", "all"] = "all",
-                 p: Principal = Depends(require_owner)):
+                 p: Principal = Depends(require_manager)):
     try:
         return {"devices": vehicles.list_devices(p.vehicle_ids, vehicle_id, state)}
     except vehicles.InventoryError as exc:
@@ -46,7 +46,7 @@ def list_devices(vehicle_id: UUID | None = None,
 
 
 @router.post("/devices/{device_id}/revoke")
-def revoke_device(device_id: UUID, body: RevokeBody, p: Principal = Depends(require_owner)):
+def revoke_device(device_id: UUID, body: RevokeBody, p: Principal = Depends(require_manager)):
     try:
         if body.confirm_device_id != device_id:
             raise conflict("確認用の端末 ID が一致しません")
@@ -63,7 +63,7 @@ def revoke_device(device_id: UUID, body: RevokeBody, p: Principal = Depends(requ
 
 
 @router.post("/devices/{device_id}/remote-changes")
-def set_remote_changes(device_id: UUID, body: RemoteChangesBody, p: Principal = Depends(require_owner)):
+def set_remote_changes(device_id: UUID, body: RemoteChangesBody, p: Principal = Depends(require_manager)):
     vid = vehicles.device_vehicle(device_id)
     if vid is None or not p.may_access(vid):
         raise deny(p, "device.remote_changes", "device", device_id, not_found("端末"))
@@ -73,7 +73,7 @@ def set_remote_changes(device_id: UUID, body: RemoteChangesBody, p: Principal = 
 
 
 @router.post("/devices/{device_id}/display-name")
-def rename_device(device_id: UUID, body: DeviceNameBody, p: Principal = Depends(require_owner)):
+def rename_device(device_id: UUID, body: DeviceNameBody, p: Principal = Depends(require_manager)):
     vid = vehicles.device_vehicle(device_id)
     if vid is None or not p.may_access(vid):
         raise deny(p, "device.rename", "device", device_id, not_found("端末"))

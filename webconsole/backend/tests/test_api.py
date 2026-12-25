@@ -259,7 +259,7 @@ def test_export_synthetic_and_date_range(client, va):
 def test_export_row_limit(pg, va, run_ids):
     s = make_settings(pg["web_url"], export_max_rows=1000)
     db = Database(s)
-    with logged_in(create_app(s, db), "viewer") as c:
+    with logged_in(create_app(s, db), "owner") as c:
         r = c.get(f"/api/vehicles/{va}/export.csv", params={"run_id": run_ids["gap"]})
         assert r.status_code == 413 and r.json()["error"]["code"] == "export_too_large"
     db.close()

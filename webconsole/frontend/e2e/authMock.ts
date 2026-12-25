@@ -18,11 +18,13 @@ export interface AuthMockOptions {
   loggedInAs?: { username: string; method: 'local' | 'oidc' }
   ssoVerified?: boolean
   admin?: 'ok' | 'disabled' | 'unavailable'
+  /** what a user who is not an owner may do with the vehicle (null: nothing is shared) */
+  access?: { role: 'viewer' | 'manager'; show_position: boolean } | null
 }
 
 export const OWNER: MockUser = { id: 'u-owner', username: 'owner1', password: 'correct-horse-battery', role: 'owner', sso_linked: true }
 export const VIEWER: MockUser = { id: 'u-viewer', username: 'viewer1', password: 'viewer-password-1', role: 'viewer' }
-const VEHICLE = { vehicle_id: '00000000-0000-4000-8000-0000000000a1', display_name: '合成車両（架空・認証試験）', created_at: null, devices: [] }
+export const VEHICLE = { vehicle_id: '00000000-0000-4000-8000-0000000000a1', display_name: '合成車両（架空・認証試験）', created_at: null, devices: [] }
 
 export async function installAuthMock(page: Page, opts: AuthMockOptions = {}) {
   const users = opts.users ?? [OWNER, VIEWER]
@@ -66,7 +68,10 @@ export async function installAuthMock(page: Page, opts: AuthMockOptions = {}) {
         admin: opts.admin ?? 'ok',
       })
     }
-    if (p === '/api/vehicles') return json(route, 200, { items: [VEHICLE] })
+    if (p === '/api/vehicles') {
+      const access = state.session.user.role === 'owner' ? { role: 'owner', show_position: true } : opts.access === undefined ? { role: 'viewer', show_position: false } : opts.access
+      return json(route, 200, { items: access ? [{ ...VEHICLE, access }] : [] })
+    }
     if (p.endsWith('/overview')) {
       return json(route, 200, { vehicle_id: VEHICLE.vehicle_id, latest: [], latest_other_class_window_days: 7, runs: 0, counts_scope_runs: 0, real_observations: 0, synthetic_observations: 0, gap_records: 0, event_records: 0, first_captured_at: null, table_row_estimates: {}, parameters: [], recent_runs: [] })
     }

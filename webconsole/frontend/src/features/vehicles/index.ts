@@ -7,7 +7,7 @@ import type { FeatureDef } from '@/app/feature'
 export default {
   id: 'vehicles',
   nav: { to: '/vehicles', title: tx('common.vehiclesDevices'), icon: 'vehicle', order: 60, group: 'admin' },
-  requiresAdmin: true,
+  manages: 'any',
   routes: [
     { path: '/vehicles', component: () => import('./pages/VehiclesPage.vue'), meta: { title: tx('common.vehiclesDevices') } },
     { path: '/vehicles/devices', component: () => import('./pages/DevicesPage.vue'), meta: { title: tx('common.device') } },

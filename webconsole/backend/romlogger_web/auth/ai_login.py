@@ -113,9 +113,12 @@ class AiLogin:
     def introspect(self, token: str) -> dict:
         row = self.store.one("SELECT * FROM oauth_tokens WHERE token_hash = ? AND kind = 'access'",
                              (sha256_hex(token),))
+        user = row and self.store.user_by_id(row["user_id"])
         if row is None or row["expires_at"] <= self.store.now() or not self._user_ok(row):
             return {"active": False}
-        return {"active": True, "iss": ISSUER, "sub": row["user_id"], "client_id": CLIENT_ID,
+        # web_role: whether the MCP server uses the owner's grants or the shared vehicles.
+        return {"active": True, "iss": ISSUER, "sub": row["user_id"], "web_role": user["role"],
+                "client_id": CLIENT_ID,
                 "scope": row["scope"], "exp": int(row["expires_at"]), "token_type": "Bearer"}
 
 

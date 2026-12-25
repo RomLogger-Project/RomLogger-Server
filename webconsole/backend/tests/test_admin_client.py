@@ -141,10 +141,17 @@ def test_client_supplied_admin_headers_dropped(client):
     assert "x-romlogger-admin-role" not in h
 
 
-@pytest.mark.parametrize("who", ["viewer", "none"])
-def test_non_owner_refused_without_forwarding(client, who):
-    for r in (client.get("/api/admin/vehicles", headers={"X-Test-Principal": who}),
-              post(client, "/api/admin/vehicles", **{"X-Test-Principal": who})):
+def test_other_users_are_forwarded_with_their_own_role(client):
+    """The management API decides which vehicles they manage; the role cannot be raised."""
+    r = client.get("/api/admin/vehicles", headers={"X-Test-Principal": "viewer", "X-RomLogger-Admin-Role": "owner"})
+    assert r.status_code == 200
+    c = verify(SEEN[-1][2]["x-romlogger-admin-assertion"], "GET", "/admin/v1/vehicles")
+    assert c["role"] == "viewer" and c["sub"] == "web:" + PRINCIPALS["viewer"].user_id
+
+
+def test_no_principal_refused_without_forwarding(client):
+    for r in (client.get("/api/admin/vehicles", headers={"X-Test-Principal": "none"}),
+              post(client, "/api/admin/vehicles", **{"X-Test-Principal": "none"})):
         assert r.status_code == 403 and r.json()["error"]["code"] == "forbidden"
     assert SEEN == []
 

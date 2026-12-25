@@ -7,22 +7,24 @@ import { navItems } from './nav'
 import UserMenu from './UserMenu.vue'
 import BrandMark from './BrandMark.vue'
 import ScopeControls from './ScopeControls.vue'
-import { bootstrap, resetData, store } from '@/shared/store'
+import { bootstrap, canManage, resetData, store } from '@/shared/store'
 import { auth, isOwner } from '@/shared/auth'
 import { icons } from '@/shared/icons'
 
 const { mdAndUp, smAndUp } = useDisplay()
+const route = useRoute()
 const drawer = ref<boolean | null>(null)
 const theme = useTheme()
 watch(() => store.theme, (t) => theme.change(t), { immediate: true })
 function cycleTheme() { store.theme = store.theme === 'light' ? 'dark' : store.theme === 'dark' ? 'system' : 'light' }
 const themeLabel = computed(() => ({ light: tx('common.light'), dark: tx('common.dark'), system: tx('common.system') })[store.theme])
 const contractBad = computed(() => store.status && !store.status.contract.ok)
-const nav = computed(() => navItems({ adminOk: store.status?.admin === 'ok', owner: isOwner.value }))
+const nav = computed(() => navItems({ adminOk: store.status?.admin === 'ok', owner: isOwner.value, manages: canManage('any') }))
+/** The vehicles are known only after loading, so this is decided here and not in the route guard. */
+const notAllowed = computed(() => !!route.meta.manages && !canManage(route.meta.manages))
 const GROUP_LABEL = { admin: tx('common.management'), settings: tx('common.settings') } as const
 /** Heading shown above the first entry of a menu group. */
 const groupHeading = (i: number) => { const g = nav.value[i].group; return g && g !== nav.value[i - 1]?.group ? GROUP_LABEL[g] : null }
-const route = useRoute()
 // Data APIs are called only once a login session exists; a user change reloads them.
 watch(() => auth.session?.user.id ?? null, (id, prev) => {
   if (prev && id !== prev) resetData()
@@ -70,9 +72,10 @@ watch(() => auth.session?.user.id ?? null, (id, prev) => {
           {{ tx('common.theDatabaseDoesNotMatch') }}
         </v-alert>
         <v-alert v-if="store.loaded && !store.vehicles.length && !store.vehiclesError && !contractBad" type="info" variant="tonal" class="mb-3">
-          {{ tx('common.thereAreNoVehiclesTo') }}
+          {{ isOwner ? tx('common.thereAreNoVehiclesTo') : tx('common.noVehicleIsShared') }}
         </v-alert>
-        <router-view v-if="store.loaded" :key="String(store.vehicleId)" />
+        <v-alert v-if="store.loaded && notAllowed" type="info" variant="tonal" data-test="view-only">{{ tx('common.viewOnly') }}</v-alert>
+        <router-view v-else-if="store.loaded" :key="String(store.vehicleId)" />
         <div v-else class="pa-6"><v-progress-circular indeterminate /></div>
       </v-container>
     </v-main>
