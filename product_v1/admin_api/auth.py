@@ -163,7 +163,8 @@ def authenticate(request: Request) -> Principal:
     if not v.consume(claims):                      # replayed assertion
         raise unauthorized()
     with store.connect() as db:
-        vids = frozenset(r["vehicle_id"] for r in db.execute("SELECT vehicle_id FROM v1_vehicles"))
+        vids = frozenset(r["vehicle_id"] for r in db.execute(
+            "SELECT vehicle_id FROM v1_vehicles WHERE removed_at IS NULL"))
     return Principal(subject=claims["sub"], roles=OWNER_ROLES, vehicle_ids=vids)
 
 

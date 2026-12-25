@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { AdminError } from '@/shared/adminClient'
-import { adminErrorMessage, checkDisplayName, fmtCountdown, secondsLeft, shortId, checkDefinitionFile, DEFINITION_MAX_BYTES, toBase64 } from './rules'
+import { adminErrorMessage, checkDisplayName, fmtCountdown, secondsLeft, checkDefinitionFile, DEFINITION_MAX_BYTES, toBase64 } from './rules'
+import { shortId } from '@/shared/deviceName'
 
 describe('checkDisplayName', () => {
   it('trims and accepts 1–80 chars', () => {

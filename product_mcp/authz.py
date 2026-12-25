@@ -77,7 +77,8 @@ class PgGrantStore:
                 "SELECT role FROM v1_mcp_role_grants WHERE subject = %s", (subject,)))
             vehicles = frozenset(r[0] for r in db.execute(
                 "SELECT g.vehicle_id FROM v1_mcp_vehicle_grants g "
-                "JOIN v1_vehicles v ON v.vehicle_id = g.vehicle_id WHERE g.subject = %s", (subject,)))
+                "JOIN v1_vehicles v ON v.vehicle_id = g.vehicle_id "
+                "WHERE g.subject = %s AND v.removed_at IS NULL", (subject,)))
         return roles, vehicles
 
 

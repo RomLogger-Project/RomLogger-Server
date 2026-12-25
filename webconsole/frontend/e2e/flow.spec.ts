@@ -102,6 +102,11 @@ test('日付 → run → 解析 → 走行履歴 → CSV（外部通信なし）
   expect(cspErrors).toEqual([])
 })
 
+test('端末は名前で表示される', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('[data-test="dash-vehicle"]')).toContainText('Test phone')
+})
+
 test('合成データは画面に出ない', async ({ page }) => {
   // A browser that used the old switch must not keep showing synthetic data.
   await page.goto('/')
@@ -120,7 +125,7 @@ test('合成データは画面に出ない', async ({ page }) => {
 
 test('情報ページは契約状態と地図タイル既定OFFを示す', async ({ page }) => {
   await page.goto('/info')
-  await expect(page.getByText('0009_admin_audit').first()).toBeVisible()
+  await expect(page.getByText('0018_vehicle_device_admin').first()).toBeVisible()
   await expect(page.getByText('OpenStreetMap').first()).toBeVisible()
 })
 

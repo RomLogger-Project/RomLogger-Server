@@ -16,7 +16,7 @@ Three kinds of connection, one database:
   command's content; no DDL, no PoC tables. (Its INSERT/status grants are wider than what
   its code does: only ``measurement.direct`` uses them.)
 * **admin** (optional management API for the Web Console, W3/W4 #129/#128) —
-  vehicles (create/rename), pairing-code issue/revoke, device revocation, plan
+  vehicles (create/rename/remove/restore), pairing-code issue/revoke, device revocation, plan
   draft/approve/reject/revoke/simulated issue, append-only ``v1_admin_audit`` INSERT.
   Never reads ``v1_devices.token_sha256`` or ``v1_enrollment_codes.code_hmac``
   (column-level SELECT, ``COLUMN_SELECT``), no DDL, no PoC tables. Since 0016 it also edits
@@ -78,7 +78,7 @@ RID = ("SELECT", "INSERT", "DELETE")
 # table-wide: see COLUMN_UPDATE.
 POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "v1_alembic_version":       (R,   R,   R),
-    "v1_vehicles":              (R,   R,   RI),   # admin: create; rename via COLUMN_UPDATE
+    "v1_vehicles":              (R,   R,   RI),   # admin: create; rename/remove via COLUMN_UPDATE
     "v1_devices":               (RI,  (),  ()),   # RI: #101 exchange; admin: COLUMN_SELECT
     "v1_profile_revisions":     (RI,  R,   R),
     "v1_runs":                  (RI,  R,   R),
@@ -123,7 +123,7 @@ COLUMN_SELECT: dict[str, dict[str, tuple[str, ...]]] = {
     },
     "admin": {
         "v1_devices": ("device_id", "vehicle_id", "revoked_at", "created_at",
-                       "plan_delivery_mode"),                       # not token_sha256
+                       "plan_delivery_mode", "display_name"),                       # not token_sha256
         "v1_enrollment_codes": ("enrollment_id", "vehicle_id", "created_at", "expires_at",
                                 "consumed_at", "device_id", "revoked_at"),  # not code_hmac
         "v1_logger_definitions": ("definition_id", "vehicle_id", "sha256", "size_bytes",
@@ -155,9 +155,9 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
         "v1_recording_requests": ("status", "status_reason", "updated_at"),   # 0013 close expired
     },
     "admin": {
-        "v1_vehicles": ("display_name",),        # rename; also enables SELECT ... FOR UPDATE
-        # credentials.revoke_device; which device may receive remote changes (Web Console)
-        "v1_devices": ("revoked_at", "plan_delivery_mode"),
+        "v1_vehicles": ("display_name", "removed_at"),   # rename, remove/restore; also enables SELECT ... FOR UPDATE
+        # credentials.revoke_device; device name; which device may receive remote changes (Web Console)
+        "v1_devices": ("revoked_at", "plan_delivery_mode", "display_name"),
         "v1_enrollment_codes": ("revoked_at",),  # supersede/revoke pending codes
         "v1_tasks": ("state",),                  # measurement.approval (W4)
         "v1_approval_scopes": ("revoked_at",),
