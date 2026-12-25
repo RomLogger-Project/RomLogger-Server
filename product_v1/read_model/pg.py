@@ -1,4 +1,4 @@
-"""PostgreSQL implementation of the six read functions (contract §3).
+"""PostgreSQL implementation of the read functions (contract §3, read_model_v1 §8).
 
 - Fixed SQL with parameter binding only; no caller-supplied SQL fragments.
 - Each call runs in one REPEATABLE READ, READ ONLY transaction with a 5 s
@@ -17,6 +17,7 @@ import psycopg
 
 from .. import store
 from . import _common as c
+from . import analysis as a
 
 _OBS = "r.vehicle_id=%(v)s AND r.kind='observation' AND (%(synth)s OR r.source_kind<>'synthetic')"
 
@@ -51,6 +52,21 @@ _STATS = f"""SELECT v.parameter_id, r.profile_revision_id, count(*) AS n, min(v.
     ON v.record_id=r.record_id AND v.parameter_id = ANY(%(pids)s::text[])
   WHERE {_SCOPE}
   GROUP BY v.parameter_id, r.profile_revision_id"""
+
+# The same from the ten-second summaries kept by ingest (store._update_buckets), for the part of
+# the scope made of whole ten seconds. Reading the records of a long run hit the time limit.
+_STATS_BUCKETS = """SELECT parameter_id, profile_revision_id, sum(n)::bigint AS n, min(lo) AS lo,
+    max(hi) AS hi, sum(total) AS total, min(first_at) AS first, max(last_at) AS last,
+    bool_or(synthetic) AS synth_seen
+  FROM v1_value_buckets
+  WHERE vehicle_id=%(v)s AND parameter_id = ANY(%(pids)s::text[]) AND (%(synth)s OR NOT synthetic)
+    AND (profile_revision_id = ANY(%(real)s::uuid[]) AND NOT synthetic
+         OR profile_revision_id = ANY(%(syn)s::uuid[]) AND synthetic)
+    AND (cardinality(%(runs)s::uuid[])=0 OR run_id = ANY(%(runs)s::uuid[]))
+    AND (cardinality(%(segs)s::uuid[])=0 OR segment_id = ANY(%(segs)s::uuid[]))
+    AND (%(from)s::timestamptz IS NULL OR bucket_start >= %(from)s::timestamptz)
+    AND (%(to)s::timestamptz IS NULL OR bucket_start < %(to)s::timestamptz)
+  GROUP BY parameter_id, profile_revision_id"""
 
 # Latest observation per parameter by capture time; ingest_seq breaks ties so a
 # late-arriving *older* capture never replaces a newer one. ``v1_latest_values`` is kept by
@@ -329,12 +345,132 @@ def get_telemetry_stats(principal, **args):
         profiles = _profiles(db, q["vehicle_id"])
         prids = [k for k, p in profiles.items() if any(x in p["params"] for x in q["parameter_ids"])]
         groups, synthetic = {}, False
-        if prids:
-            for r in db.execute(_STATS, {**_scope_params(q, prids), "pids": q["parameter_ids"]}):
+        for part, (sql, scope) in enumerate(_stats_parts(q, prids, profiles) if prids else ()):
+            for r in db.execute(sql, scope):
                 synthetic = synthetic or r["synth_seen"]
-                groups[(r["parameter_id"], r["profile_revision_id"])] = _group(
+                groups[(r["parameter_id"], (r["profile_revision_id"], part))] = _group(
                     r, _unit(profiles, r["profile_revision_id"], r["parameter_id"]))
     return c.stats_result(q["parameter_ids"], groups, synthetic)
+
+
+def _stats_parts(q: dict, prids: list, profiles: dict):
+    """Whole ten seconds from the summaries, the cut ends of the range from the records."""
+    raw = {**_scope_params(q, prids), "pids": q["parameter_ids"]}
+    step, tick = timedelta(seconds=a.BUCKET_SECONDS), timedelta(microseconds=1)
+    start, end = q["from"], q["to"]
+    lo = hi = None
+    if start is not None:
+        lo = a.floor_bucket(start)
+        lo = lo if lo == start else lo + step
+    if end is not None:
+        hi = a.floor_bucket(end)      # ``to`` is inclusive: its own ten seconds are never whole
+    if start is not None and end is not None and lo >= hi:
+        return [(_STATS, raw)]
+
+    def wanted(prid, synthetic):
+        kind = profiles[prid]["sensor_kind"]
+        source = "synthetic" if synthetic else "ecu" if kind == "ecu" else "device_sensor"
+        return ((not q["sensor_kinds"] or kind in q["sensor_kinds"])
+                and (not q["source_kinds"] or source in q["source_kinds"]))
+    parts = [(_STATS_BUCKETS, {**raw, "from": lo, "to": hi, "real": [p for p in prids if wanted(p, False)],
+                               "syn": [p for p in prids if wanted(p, True)]})]
+    if start is not None and lo != start:
+        parts.append((_STATS, {**raw, "to": lo - tick}))
+    if end is not None:
+        parts.append((_STATS, {**raw, "from": hi}))
+    return parts
+
+
+# ---- whole-drive analysis (analysis.py) ------------------------------------------
+_BUCKET_SCOPE = """b.vehicle_id=%(v)s AND (%(synth)s OR NOT b.synthetic)
+    AND (cardinality(%(runs)s::uuid[])=0 OR b.run_id = ANY(%(runs)s::uuid[]))
+    AND (%(from)s::timestamptz IS NULL OR b.bucket_start >= %(from)s::timestamptz)
+    AND (%(to)s::timestamptz IS NULL OR b.bucket_start < %(to)s::timestamptz)"""
+
+_SPANS = f"""SELECT b.run_id, b.segment_id, b.profile_revision_id, min(b.first_at) AS first,
+    max(b.last_at) AS last FROM v1_value_buckets b WHERE {_BUCKET_SCOPE} GROUP BY 1,2,3"""
+
+_REPORT = f"""SELECT b.run_id, b.profile_revision_id, b.parameter_id, b.synthetic,
+    floor(extract(epoch FROM b.bucket_start - o.lo) / %(width)s)::int AS slice,
+    sum(b.n)::bigint AS n, count(DISTINCT b.bucket_start) AS buckets, sum(b.total) AS total,
+    min(b.lo) AS lo, max(b.hi) AS hi
+  FROM v1_value_buckets b
+  JOIN unnest(%(orun)s::uuid[], %(olo)s::timestamptz[]) AS o(run_id, lo) ON o.run_id=b.run_id
+  WHERE {_BUCKET_SCOPE} AND b.parameter_id = ANY(%(pids)s::text[]) GROUP BY 1,2,3,4,5"""
+
+_CONTEXT = """SELECT w.i, v.parameter_id, r.profile_revision_id, count(*) AS n, sum(v.value) AS total,
+    min(v.value) AS lo, max(v.value) AS hi
+  FROM unnest(%(i)s::int[], %(wrun)s::uuid[], %(wlo)s::timestamptz[], %(whi)s::timestamptz[])
+    AS w(i, run_id, lo, hi)
+  JOIN v1_records r ON r.vehicle_id=%(v)s AND r.captured_at BETWEEN w.lo AND w.hi AND r.run_id=w.run_id
+    AND r.kind='observation' AND (%(synth)s OR r.source_kind<>'synthetic')
+  JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id = ANY(%(pids)s::text[])
+  GROUP BY 1,2,3"""
+
+
+def _analysis_scope(db, q: dict) -> dict:
+    p = {"v": q["vehicle_id"], "synth": q["include_synthetic"], "runs": q["run_ids"],
+         "from": None if q["from"] is None else a.floor_bucket(q["from"]), "to": q["to"]}
+    if q["newest"]:
+        row = db.execute(f"""SELECT b.run_id FROM v1_value_buckets b WHERE {_BUCKET_SCOPE}
+            ORDER BY b.bucket_start DESC, b.last_at DESC, b.run_id DESC LIMIT 1""", p).fetchone()
+        p["runs"] = [row["run_id"]] if row else [q["vehicle_id"]]   # no data: matches no run
+    return p
+
+
+def get_drive_report(principal, **args):
+    q = a.parse_report(principal, args, _now())
+    with _read() as db:
+        _vehicle(db, principal, args.get("vehicle_id"))
+        profiles = _profiles(db, q["vehicle_id"])
+        scope = _analysis_scope(db, q)
+        plan = a.plan_report(q, db.execute(_SPANS, scope).fetchall(), profiles)
+        rows = db.execute(_REPORT, {**scope, "pids": plan["parameter_ids"], "width": plan["width"],
+                                    "orun": list(plan["bounds"]),
+                                    "olo": [lo for lo, _ in plan["bounds"].values()]}).fetchall()
+    return a.build_report(q, plan, rows, profiles)
+
+
+def find_moments(principal, **args):
+    q = a.parse_moments(principal, args, _now())
+    ops = [(f"c{i}", a.OPS[op]) for i, (_, op, _) in enumerate(q["conditions"])]
+    params = {f"c{i}p": pid for i, (pid, _, _) in enumerate(q["conditions"])}
+    params |= {f"c{i}v": value for i, (_, _, value) in enumerate(q["conditions"])}
+    # A ten-second summary can only contain a match if its minimum/maximum satisfies the condition.
+    possible = [f"(b.parameter_id=%({k}p)s AND b.{'lo' if op[0] == '<' else 'hi'} {op} %({k}v)s)" for k, op in ops]
+    candidates = f"""SELECT b.segment_id, b.bucket_start FROM v1_value_buckets b
+        WHERE {_BUCKET_SCOPE} AND ({' OR '.join(possible)})
+        GROUP BY b.segment_id, b.bucket_start, b.synthetic
+        HAVING {' AND '.join(f'bool_or({p})' for p in possible)}
+        ORDER BY b.bucket_start, b.segment_id LIMIT {a.MAX_CANDIDATE_BUCKETS + 1}"""
+    joins = " ".join(f"JOIN v1_values {k} ON {k}.record_id=r.record_id AND {k}.parameter_id=%({k}p)s"
+                     f" AND {k}.value {op} %({k}v)s" for k, op in ops)
+    matching = f"""SELECT r.run_id, r.captured_at FROM (SELECT DISTINCT * FROM
+          unnest(%(segs)s::uuid[], %(starts)s::timestamptz[]) AS u(segment_id, lo)) w
+        JOIN v1_records r ON r.vehicle_id=%(v)s AND r.captured_at >= w.lo
+          AND r.captured_at < w.lo + interval '{a.BUCKET_SECONDS} seconds' AND r.segment_id=w.segment_id
+          AND r.kind='observation' AND (%(synth)s OR r.source_kind<>'synthetic')
+          AND (%(xfrom)s::timestamptz IS NULL OR r.captured_at >= %(xfrom)s::timestamptz)
+          AND (%(to)s::timestamptz IS NULL OR r.captured_at < %(to)s::timestamptz)
+        {joins} ORDER BY r.captured_at, r.record_id"""
+    with _read() as db:
+        _vehicle(db, principal, args.get("vehicle_id"))
+        profiles = _profiles(db, q["vehicle_id"])
+        params |= _analysis_scope(db, q) | {"xfrom": q["from"]}
+        found = db.execute(candidates, params).fetchall()
+        next_from = None
+        if len(found) > a.MAX_CANDIDATE_BUCKETS:
+            next_from = found[-1]["bucket_start"]
+            found = [f for f in found if f["bucket_start"] < next_from]
+        moments = a.group_moments(q, db.execute(matching, {
+            **params, "segs": [f["segment_id"] for f in found],
+            "starts": [f["bucket_start"] for f in found]}).fetchall())
+        shown = moments[:q["limit"]]
+        context = db.execute(_CONTEXT, {
+            "v": q["vehicle_id"], "synth": q["include_synthetic"], "pids": q["parameter_ids"],
+            "i": list(range(len(shown))), "wrun": [m["run_id"] for m in shown],
+            "wlo": [m["lo"] for m in shown], "whi": [m["hi"] for m in shown]}).fetchall()
+    return a.build_moments(q, moments, next_from, context, profiles)
 
 
 # ---- internals ----------------------------------------------------------------

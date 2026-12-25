@@ -16,7 +16,7 @@ from conftest import (CHATGPT_CB, INIT, authorize, base_env, call, free_port, id
 V1 = "00000000-0000-4000-8000-0000000000a1"
 V2 = "00000000-0000-4000-8000-0000000000a2"
 READ_TOOLS = {"get_my_access", "list_vehicles", "get_vehicle_status", "list_parameters",
-              "list_measurement_runs", "query_telemetry", "get_telemetry_stats",
+              "list_measurement_runs", "query_telemetry", "get_telemetry_stats", "get_drive_report", "find_moments",
               "list_plannable_parameters", "get_plan_status", "get_display_status",
               "get_recording_status"}
 

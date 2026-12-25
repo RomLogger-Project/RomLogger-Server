@@ -106,6 +106,10 @@ $O mcp-admin grant-role --subject '<iss|sub>' --role reader --actor <氏名>   #
 
 `v1_latest_values` は、`romlogger_app` が読取り・追記と最新値の列の更新、`romlogger_mcp` が読取りだけ。`romlogger_admin` と `romlogger_web` は権限なし。
 
+### 4.5 10秒ごとの集計（0015）の権限
+
+`v1_value_buckets` は、`romlogger_app` が読取り・追記と集計値の列の更新、`romlogger_mcp` が読取りだけ。`romlogger_admin` と `romlogger_web` は権限なし。
+
 ## 5. 公開前チェックリスト
 
 1つでも NG／未確認なら**公開 BLOCKED**。公開・DNS・Firewall の変更はオーナーの個別承認後に行う。

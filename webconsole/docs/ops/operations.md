@@ -37,7 +37,7 @@ networks:
 | --- | --- | --- |
 | `WEB_DATABASE_URL` | （必須） | `romlogger_web` ロールの接続 URL |
 | `WEB_DISPLAY_TZ` | `Asia/Tokyo` | 表示タイムゾーン（IANA 名） |
-| `WEB_SCHEMA_VERSIONS` | `0008_device_enrollment,0009_admin_audit,0010_command_resolutions,0011_display_requests,0012_logger_definitions,0013_recording_requests,0014_latest_values` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
+| `WEB_SCHEMA_VERSIONS` | `0008_device_enrollment,0009_admin_audit,0010_command_resolutions,0011_display_requests,0012_logger_definitions,0013_recording_requests,0014_latest_values,0015_value_buckets` | 検証済みの alembic 版（カンマ区切り）。これ以外では停止 |
 | `WEB_ACCESS_TEAM_DOMAIN` / `WEB_ACCESS_AUD` | 空 | 任意の外側の層。両方設定すると Cloudflare Access JWT を全リクエスト（`/api/health` を含む）で再検証。アプリのログインの代わりにはならない |
 | `WEB_STATEMENT_TIMEOUT_MS` | 5000 | 1 問い合わせの上限 |
 | `WEB_DB_POOL_MAX` | 4 | 接続数上限（ロール側 CONNECTION LIMIT 5） |
@@ -143,6 +143,14 @@ networks:
 - `db_roles apply` を省くと、`api-v1` が新しい表に書けず受信が失敗する。`romlogger_web` の権限は変わらない。
 - `WEB_SCHEMA_VERSIONS` を明示している場合だけ `0014_latest_values` を加える。旧イメージは 0014 の DB では起動しない。
 - `v1_records` や `v1_values` を SQL で直接変更すると、`v1_latest_values` は追従しない。
+
+### 6.5.4 0014→0015（10秒ごとの集計）の更新
+
+`0015_value_buckets` は `v1_value_buckets` を1表追加し、既存の記録から埋める。既存の表は変わらない。手順と注意は §6.5.3 と同じ（0014→0015 に読み替える）。
+
+- `api-v1` を止めてから適用する。埋める時間は開発環境で53万件・約557万値に約5秒（本番では未測定）。
+- `db_roles apply` を省くと、`api-v1` が新しい表に書けず受信が失敗する。
+- `v1_records` や `v1_values` を SQL で直接変更すると、`v1_value_buckets` は追従しない。
 
 ### 6.6 #139 の構成（0009 稼働中・Web は loopback の閲覧のみ）からの移行（W6、別承認）
 

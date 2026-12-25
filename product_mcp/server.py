@@ -54,6 +54,8 @@ INSTRUCTIONS = (
     "and starting the recording). "
     "Values carry unit, captured_at/received_at, freshness and synthetic flags; "
     "missing values are null with missing_reason and are never filled in. "
+    "To analyse recorded drives, call get_drive_report first (whole runs in one call), then find_moments; "
+    "use query_telemetry only for the raw rows of a short time. "
     "Different parameters' latest values may come from different observations (see record_id). "
     "To change what is measured, call apply_measurement_plan once with the wanted items; no separate "
     "approval is needed. It only queues the change: the device fetches and applies it later, so report "
@@ -84,6 +86,13 @@ class Filters(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_kinds: list[Literal["ecu", "device_sensor", "synthetic"]] | None = None
     sensor_kinds: list[Literal["ecu", "gnss", "imu"]] | None = None
+
+
+class Condition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    parameter_id: str
+    op: Literal["<", "<=", ">", ">="]
+    value: float
 
 
 class Order(BaseModel):
@@ -252,7 +261,8 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
         anchor: dict | None = None,
     ) -> dict:
         """Raw observations (one row per acquisition) for chosen parameters, with unit, provenance and
-        missing reasons. Page with next_cursor to reach all data; nothing is down-sampled.
+        missing reasons, for a short time range: a whole drive needs hundreds of pages, so use get_drive_report
+        or find_moments for that. Page with next_cursor to reach all data; nothing is down-sampled.
         'where' and 'anchor' are not supported in this version."""
         return await _call("query_telemetry", "reader", read.query_telemetry, vehicle_id,
                            select=_dump(select), scope=_dump(scope), filters=_dump(filters),
@@ -273,6 +283,52 @@ def build_server(settings: Settings, backends: Backends, grants: GrantStore, aut
         return await _call("get_telemetry_stats", "reader", read.get_telemetry_stats, vehicle_id,
                            select=_dump(select), scope=_dump(scope), filters=_dump(filters),
                            include_synthetic=include_synthetic, where=where, anchor=anchor)
+
+    @mcp.tool(auth=read_auth, annotations=READ_ONLY)
+    async def get_drive_report(
+        vehicle_id: str,
+        run_ids: Annotated[list[str], Field(max_length=50, description="omit for the newest run")] = [],  # noqa: B006
+        from_: Annotated[str | None, Field(alias="from", description=(
+            "ISO 8601 start; from/to instead of run_ids covers all runs in the range, at most 92 days"))] = None,
+        to: str | None = None,
+        parameter_ids: Annotated[list[str], Field(max_length=80, description="empty = everything measured")] = [],  # noqa: B006
+        points: Annotated[int, Field(ge=0, le=200, description="time steps over all runs; 0 = totals only")] = 40,
+        include_synthetic: bool = False,
+    ) -> dict:
+        """START HERE to analyse recorded drives: one call summarizes whole runs. Returns which items were
+        measured when, and for every item count/min/max/mean plus its course over time (mean/min/max per
+        slice; slices[i] gives the time of position i). Then use find_moments for what stands out."""
+        kwargs: dict[str, Any] = {"run_ids": list(run_ids), "to": to, "parameter_ids": list(parameter_ids),
+                                  "points": points, "include_synthetic": include_synthetic}
+        if from_ is not None:
+            kwargs["from"] = from_
+        return await _call("get_drive_report", "reader", read.get_drive_report, vehicle_id, **kwargs)
+
+    @mcp.tool(auth=read_auth, annotations=READ_ONLY)
+    async def find_moments(
+        vehicle_id: str,
+        conditions: Annotated[list[Condition], Field(min_length=1, max_length=4, description=(
+            "all must hold in the same observation, e.g. knock correction < 0"))],
+        context_parameter_ids: Annotated[list[str], Field(max_length=30, description=(
+            "other items to report for each moment, e.g. engine speed, load, A/F"))] = [],  # noqa: B006
+        run_ids: Annotated[list[str], Field(max_length=50, description="omit for the newest run")] = [],  # noqa: B006
+        from_: Annotated[str | None, Field(alias="from", description="ISO 8601 start; may be combined with run_ids")] = None,
+        to: str | None = None,
+        around_seconds: Annotated[float, Field(ge=0, le=10, description="also cover this long before and after")] = 1.0,
+        merge_gap_seconds: Annotated[float, Field(gt=0, le=60, description="matches closer than this are one moment")] = 2.0,
+        limit: Annotated[int, Field(ge=1, le=50)] = 20,
+        include_synthetic: bool = False,
+    ) -> dict:
+        """Find when something happened in recorded drives and what the other items were at that time
+        (min/max/mean per moment), without reading raw rows. When truncated, repeat with the same
+        run_ids and from=next_from, or tighten the conditions."""
+        kwargs: dict[str, Any] = {
+            "conditions": [x.model_dump() for x in conditions], "run_ids": list(run_ids), "to": to,
+            "context_parameter_ids": list(context_parameter_ids), "around_seconds": around_seconds,
+            "merge_gap_seconds": merge_gap_seconds, "limit": limit, "include_synthetic": include_synthetic}
+        if from_ is not None:
+            kwargs["from"] = from_
+        return await _call("find_moments", "reader", read.find_moments, vehicle_id, **kwargs)
 
     plan = backends.plan
     if plan is not None:

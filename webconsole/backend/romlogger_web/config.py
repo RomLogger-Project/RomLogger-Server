@@ -17,7 +17,8 @@ KNOWN_SCHEMA_VERSIONS = ("0008_device_enrollment", "0009_admin_audit",
                          "0011_display_requests",
                          "0012_logger_definitions",
                          "0013_recording_requests",
-                         "0014_latest_values")  # 0009: W3-A admin audit, 0010: M3 #144, 0011: S12 #94, 0012: definition XML, 0013: recording start, 0014: latest values (none readable by web)
+                         "0014_latest_values",
+                         "0015_value_buckets")  # 0009: W3-A admin audit, 0010: M3 #144, 0011: S12 #94, 0012: definition XML, 0013: recording start, 0014: latest values, 0015: ten-second summaries (none readable by web)
 
 
 def _int(name: str, default: int, lo: int, hi: int) -> int:

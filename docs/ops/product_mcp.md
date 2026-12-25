@@ -91,7 +91,7 @@ docker compose ... exec product-mcp python -m product_mcp.admin grant-vehicle --
 | ツール | スコープ | 役割 | 備考 |
 | --- | --- | --- | --- |
 | `get_my_access` | （認証のみ） | 不要 | 自分の subject・役割・車両数 |
-| `list_vehicles` / `get_vehicle_status` / `list_parameters` / `list_measurement_runs` / `query_telemetry` / `get_telemetry_stats` | telemetry.read | reader | 契約§3の薄いadapter。`where`/`anchor` は `unsupported` |
+| `list_vehicles` / `get_vehicle_status` / `list_parameters` / `list_measurement_runs` / `query_telemetry` / `get_telemetry_stats` / `get_drive_report` / `find_moments` | telemetry.read | reader | 契約§3の薄いadapter。`where`/`anchor` は `unsupported` |
 | `list_plannable_parameters` / `get_plan_status` | telemetry.read | reader | S3-C が在るときのみ登録 |
 | `submit_plan_draft` | telemetry.read＋plan.draft | planner | draft保存のみ。承認・配送・車両適用はしない |
 | `apply_measurement_plan` | telemetry.read＋plan.draft | planner | #154。技術検証に合格すると、許可済みの端末へ1回で配送登録する。結果は `get_plan_status` の `outcome`。変更系（`readOnlyHint=false`、いまの項目を置き換えるため `destructiveHint=true`）と宣言しており、クライアントが確認を求めることがある |

@@ -10,7 +10,7 @@ from psycopg.types.json import Jsonb
 
 from . import sensors
 
-SCHEMA_VERSION = "0014_latest_values"
+SCHEMA_VERSION = "0015_value_buckets"
 
 
 class DomainError(Exception):
@@ -202,6 +202,7 @@ def _insert_records(db, vehicle_id, records, values):
               SELECT * FROM unnest(%s::uuid[],%s::text[],%s::float8[])""",
             (list(record_ids), list(parameter_ids), [float(n) for n in numbers]))
         _update_latest(db, values)
+        _update_buckets(db, record_ids, parameter_ids, numbers)
 
 
 def _update_latest(db, values):
@@ -229,6 +230,25 @@ def _update_latest(db, values):
             record_id=EXCLUDED.record_id, captured_at=EXCLUDED.captured_at, ingest_seq=EXCLUDED.ingest_seq
           WHERE (l.captured_at,l.ingest_seq) < (EXCLUDED.captured_at,EXCLUDED.ingest_seq)""",
         ([k[0] for k in newest], [record_id for _, record_id in newest.values()]))
+
+
+def _update_buckets(db, record_ids, parameter_ids, numbers):
+    """Add the new values to their ten-second summaries (v1_value_buckets).
+
+    Only values stored by this batch are passed in, so a resent record is never counted twice."""
+    db.execute("""INSERT INTO v1_value_buckets AS b (segment_id,parameter_id,synthetic,bucket_start,
+            vehicle_id,run_id,profile_revision_id,n,total,lo,hi,first_at,last_at)
+          SELECT r.segment_id, x.parameter_id, r.source_kind='synthetic',
+            date_bin('10 seconds', r.captured_at, 'epoch'), r.vehicle_id, r.run_id, r.profile_revision_id,
+            count(*), sum(x.value), min(x.value), max(x.value), min(r.captured_at), max(r.captured_at)
+          FROM unnest(%s::uuid[],%s::text[],%s::float8[]) AS x(record_id,parameter_id,value)
+          JOIN v1_records r ON r.record_id=x.record_id
+          GROUP BY 1,2,3,4,5,6,7
+          ON CONFLICT (segment_id,parameter_id,synthetic,bucket_start) DO UPDATE SET
+            n=b.n+EXCLUDED.n, total=b.total+EXCLUDED.total,
+            lo=least(b.lo,EXCLUDED.lo), hi=greatest(b.hi,EXCLUDED.hi),
+            first_at=least(b.first_at,EXCLUDED.first_at), last_at=greatest(b.last_at,EXCLUDED.last_at)""",
+        (list(record_ids), list(parameter_ids), [float(v) for v in numbers]))
 
 
 def ingest_batch(device: dict, payload: dict):

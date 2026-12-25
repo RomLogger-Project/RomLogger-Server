@@ -268,6 +268,9 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch, api):
     monkeypatch.setenv("READ_CURSOR_SECRET", CURSOR_SECRET)
     assert [v["vehicle_id"] for v in rm.list_vehicles(who)["vehicles"]] == [a["vehicle_id"]]
     rm.get_vehicle_status(who, vehicle_id=a["vehicle_id"], parameter_ids=["P8"])
+    rm.get_drive_report(who, vehicle_id=a["vehicle_id"], include_synthetic=True)
+    rm.find_moments(who, vehicle_id=a["vehicle_id"], conditions=[
+        {"parameter_id": "P8", "op": ">", "value": 0}], include_synthetic=True)
 
     # M3.1 #154: the runtime role really can run the direct change.
     from product_v1 import measurement
@@ -345,6 +348,7 @@ def test_mcp_role_reads_and_cannot_escalate(roles, monkeypatch, api):
                  "INSERT INTO v1_command_resolutions SELECT * FROM v1_command_resolutions LIMIT 0",
                  "INSERT INTO v1_records SELECT * FROM v1_records LIMIT 0",
                  "INSERT INTO v1_latest_values SELECT * FROM v1_latest_values LIMIT 0",
+                 "INSERT INTO v1_value_buckets SELECT * FROM v1_value_buckets LIMIT 0",
                  "UPDATE v1_vehicles SET display_name='x'",
                  "UPDATE v1_display_requests SET preset='{}'",
                  "DELETE FROM v1_display_requests",

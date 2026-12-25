@@ -85,6 +85,7 @@ POLICY: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
     "v1_records":               (RI,  R,   R),    # admin: last received, plan observation check
     "v1_values":                (RI,  R,   R),
     "v1_latest_values":         (RI,  R,   ()),   # 0014: ingest upsert via COLUMN_UPDATE
+    "v1_value_buckets":         (RI,  R,   ()),   # 0015: ingest upsert via COLUMN_UPDATE
     "v1_device_status":         (RI,  R,   R),
     "v1_capability_snapshots":  (RI,  R,   R),
     "v1_capability_parameters": (RI,  R,   R),
@@ -137,6 +138,7 @@ COLUMN_UPDATE: dict[str, dict[str, tuple[str, ...]]] = {
         "v1_segments": ("profile_revision_id",),
         "v1_ingest_clock": ("last_seq",),
         "v1_latest_values": ("record_id", "captured_at", "ingest_seq"),
+        "v1_value_buckets": ("n", "total", "lo", "hi", "first_at", "last_at"),
         "v1_device_status": ("reported_at", "received_at", "state"),
         "v1_command_requests": ("status", "lease_until", "updated_at"),
         "v1_enrollment_codes": ("consumed_at", "device_id"),

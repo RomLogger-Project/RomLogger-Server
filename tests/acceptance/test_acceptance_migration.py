@@ -82,7 +82,7 @@ def test_upgrade_existing_product_db_preserves_data(seed_revision, disposable, a
     after = dpg.data_digest(url, only_columns=cols_before)
     for table, digest in data_before.items():
         assert after[table] == digest, f"pre-existing rows changed in {table}"
-    # 0014 is the only new table filled from existing rows: exactly the newest value of each item.
+    # 0014 and 0015 are the only new tables filled from existing rows. 0014: exactly the newest value of each item.
     assert scalar(url, """SELECT count(*) FROM v1_latest_values""") == scalar(url, """
         SELECT count(*) FROM (SELECT DISTINCT r.vehicle_id, v.parameter_id, r.source_kind='synthetic'
           FROM v1_records r JOIN v1_values v USING (record_id)) x""") > 0
@@ -92,7 +92,10 @@ def test_upgrade_existing_product_db_preserves_data(seed_revision, disposable, a
           WHERE r.vehicle_id=l.vehicle_id AND v.parameter_id=l.parameter_id
             AND (r.source_kind='synthetic')=l.synthetic
             AND (r.captured_at, r.ingest_seq) > (l.captured_at, l.ingest_seq))""") == 0
-    for table in set(after) - set(data_before) - {"v1_latest_values"}:
+    # 0015: every stored value is in exactly one ten-second summary.
+    assert scalar(url, "SELECT sum(n) FROM v1_value_buckets") == scalar(
+        url, "SELECT count(*) FROM v1_values")
+    for table in set(after) - set(data_before) - {"v1_latest_values", "v1_value_buckets"}:
         assert after[table]["rows"] == 0, f"migration invented rows in new table {table}"
     assert dpg.data_digest(url, prefix="samples") == poc_before, "PoC table was modified"
     if seed_revision == "0003_commands":
