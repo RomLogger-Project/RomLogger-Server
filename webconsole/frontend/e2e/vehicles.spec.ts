@@ -6,6 +6,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { AdminMock } from '../src/features/vehicles/mock/adminMock'
 import { csrfOf, login } from './login'
+import { pickOption } from './pickOption'
 
 const SHOTS = process.env.E2E_SHOTS_DIR
 
@@ -208,7 +209,7 @@ test('コードは期限切れで消去され、取消・状態表示が反映�
   await page.goto(`/vehicles/${vid}`)
   await page.locator('[data-test="detail-issue"]').click()
   await page.locator('[data-test="ttl-select"]').click()
-  await page.getByRole('option', { name: '1分' }).click()
+  await pickOption(page, '1分')
   await page.locator('[data-test="issue-submit"]').click()
   await expect(page.locator('[data-test="pairing-code"]')).toBeVisible()
   expect(mock.calls.at(-1)!.body).toEqual({ vehicle_id: vid, ttl_seconds: 60 })
