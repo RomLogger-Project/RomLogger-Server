@@ -21,36 +21,30 @@ OVERVIEW_RECENT_RUNS = 5
 def overview(conn, vid: UUID, tz: str) -> dict:
     """Bounded-cost overview: no query scans the whole vehicle history.
 
-    - latest per sensor: newest observation via the (vehicle, sensor, captured_at)
-      index; the other data class is searched only within LATEST_OTHER_CLASS_DAYS
-      before that newest observation.
+    - latest per sensor and data class: from the per-segment summary, then the records of that
+      one moment. (Searching the records for a class that has none read days of them.) The older
+      class is shown only within LATEST_OTHER_CLASS_DAYS of the newer one.
     - counts: over the OVERVIEW_RECENT_RUNS most recently created runs (labelled);
       totals are the run count and PostgreSQL row estimates.
     """
     latest = []
+    newest: dict = {}       # sensor -> class -> newest capture time
+    for r in conn.execute(
+            """SELECT sensor_kind AS sensor, source_kind = 'synthetic' AS synthetic, max(last_at) AS last
+               FROM v1_segment_summary WHERE vehicle_id=%s GROUP BY 1, 2""", (vid,)):
+        newest.setdefault(r["sensor"], {})[SYNTH if r["synthetic"] else REAL] = r["last"]
     for sensor in ("ecu", "gnss", "imu"):
-        cond = "r.sensor_kind IS NULL" if sensor == "ecu" else "r.sensor_kind = %(s)s"
-        base = f"""SELECT r.captured_at, r.received_at, r.source_kind FROM v1_records r
-                   WHERE r.vehicle_id=%(v)s AND r.kind='observation' AND {cond}"""
-        newest = conn.execute(base + " ORDER BY r.captured_at DESC LIMIT 1", {"v": vid, "s": sensor}).fetchone()
-        if newest is None and sensor == "ecu":
-            newest = conn.execute(base.replace("r.sensor_kind IS NULL", "r.sensor_kind = 'ecu'")
-                                  + " ORDER BY r.captured_at DESC LIMIT 1", {"v": vid}).fetchone()
-        if newest is None:
-            continue
-        found = {SYNTH if newest["source_kind"] == "synthetic" else REAL: newest}
-        other = REAL if SYNTH in found else SYNTH
-        hit = conn.execute(base + f" AND {_cls(other)} AND r.captured_at >= %(since)s"
-                           " ORDER BY r.captured_at DESC LIMIT 1",
-                           {"v": vid, "s": sensor,
-                            "since": newest["captured_at"] - timedelta(days=LATEST_OTHER_CLASS_DAYS)}).fetchone()
-        if hit:
-            found[other] = hit
+        found = newest.get(sensor, {})
         for cls in (REAL, SYNTH):
-            if cls in found:
-                latest.append({"sensor_kind": sensor, "data": cls,
-                               "last_captured_at": _iso(found[cls]["captured_at"]),
-                               "last_received_at": _iso(found[cls]["received_at"])})
+            if cls not in found or found[cls] < max(found.values()) - timedelta(days=LATEST_OTHER_CLASS_DAYS):
+                continue
+            received = conn.execute(
+                f"""SELECT max(r.received_at) AS at FROM v1_records r
+                    WHERE r.vehicle_id=%(v)s AND r.captured_at=%(t)s AND r.kind='observation'
+                      AND COALESCE(r.sensor_kind,'ecu')=%(s)s AND {_cls(cls)}""",
+                {"v": vid, "t": found[cls], "s": sensor}).fetchone()["at"]
+            latest.append({"sensor_kind": sensor, "data": cls,
+                           "last_captured_at": _iso(found[cls]), "last_received_at": _iso(received)})
     total_runs = conn.execute("SELECT count(*) AS n FROM v1_runs WHERE vehicle_id=%s", (vid,)).fetchone()["n"]
     recent = runs(conn, vid, None, None, "all", tz, OVERVIEW_RECENT_RUNS, 0)["items"]
     est = conn.execute(
