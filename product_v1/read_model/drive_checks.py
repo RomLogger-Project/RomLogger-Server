@@ -197,7 +197,27 @@ def _steps_to_read(chosen: dict) -> tuple[list, bool]:
     return sorted(order[:MAX_STEPS_READ], key=lambda k: (k[1], str(k[0]))), len(order) > MAX_STEPS_READ
 
 
-def _episodes(items: list, limit: tuple, interval: float) -> list:
+def _step(at: datetime) -> datetime:
+    return datetime.fromtimestamp(at.timestamp() // 10 * 10, timezone.utc)
+
+
+def _intervals(cells: list) -> dict:
+    """bucket_start -> usual seconds between two readings of the item in the segment(s) of that step.
+
+    Per segment, not per run: the device reads slowly changing items less often when many items are
+    measured, and the items can be changed during a run."""
+    gaps: dict = {}
+    for x in cells:
+        gaps.setdefault(x["segment_id"], []).extend(
+            [_seconds(x["first_at"], x["last_at"]) / (x["n"] - 1)] if x["n"] > 1 else [])
+    usual = {s: sorted(g)[len(g) // 2] if g else 10.0 for s, g in gaps.items()}
+    out: dict = {}
+    for x in cells:
+        out[x["bucket_start"]] = max(out.get(x["bucket_start"], 0.0), usual[x["segment_id"]])
+    return out
+
+
+def _episodes(items: list, limit: tuple, intervals: dict) -> list:
     """items: (start, end, lo, hi, n) in time order -> episodes outside the limit."""
     out, broken = [], True
     for start, end, lo, hi, n in items:
@@ -206,7 +226,8 @@ def _episodes(items: list, limit: tuple, interval: float) -> list:
             continue
         worst = lo if _excess(lo, limit) >= _excess(hi, limit) else hi
         gap = _seconds(out[-1]["to"], start) if out else math.inf
-        if gap <= (MERGE_SECONDS if broken else max(MERGE_SECONDS, 3 * interval)):
+        usual = max(intervals.get(_step(t), 0.0) for t in (out[-1]["to"], start)) if out else 0.0
+        if gap <= (MERGE_SECONDS if broken else max(MERGE_SECONDS, 3 * usual)):
             e = out[-1]
             e["to"], e["readings"] = max(e["to"], end), e["readings"] + n
             if _excess(worst, limit) > _excess(e["worst"], limit):
@@ -292,7 +313,7 @@ def evaluate(profiles: dict, cells: list, read_raw) -> dict:
             records.append((at, segment, values))
     in_step: dict = {}
     for at, segment, values in records:
-        start = datetime.fromtimestamp(at.timestamp() // 10 * 10, timezone.utc)
+        start = _step(at)
         for p, x in values.items():
             in_step.setdefault((segment, start, p), []).append((at, at, x, x, 1))
 
@@ -331,12 +352,10 @@ def evaluate(profiles: dict, cells: list, read_raw) -> dict:
             if not got:
                 skipped.append({"check": check.key, "reason": "no_full_throttle"})
                 continue
-        gaps = sorted(_seconds(x["first_at"], x["last_at"]) / (x["n"] - 1) for x in own if x["n"] > 1)
-        interval = gaps[len(gaps) // 2] if gaps else 10.0
         # Summaries that were not read (limit reached) may be only partly outside: one instant each.
         shown = [(s, s, lo, hi, n) if _outside(lo, limit) != _outside(hi, limit) else (s, e, lo, hi, n)
                  for s, e, lo, hi, n in got]
-        episodes = _episodes(shown, limit, interval)
+        episodes = _episodes(shown, limit, _intervals(own))
         if not episodes and check.condition == "always" and (
                 _seconds(got[0][0], max(i[1] for i in got)) < MIN_SPAN_SECONDS
                 or sum(i[4] for i in got) < MIN_READINGS):
