@@ -35,22 +35,26 @@ def drive(seconds=120, change=None, drop=(), hz=4, extra=None):
     return out
 
 
-def check(rows, names=NAMES):
-    seg, prid = uuid4(), uuid4()
+def check(rows, names=NAMES, changes=()):
+    """changes: seconds at which the measured items were changed (a new segment each time)."""
+    segs, prid = [uuid4() for _ in range(len(changes) + 1)], uuid4()
+
+    def seg_of(at):
+        return segs[sum(at >= T0 + timedelta(seconds=c) for c in changes)]
     profiles = {prid: {"sensor_kind": "ecu", "params": names}}
     known, cells, reads = dc.resolve(profiles), {}, []
     for at, values in rows:
         for p, x in values.items():
             if p in known:
-                k = cells.setdefault((floor_bucket(at), p), {
-                    "segment_id": seg, "profile_revision_id": prid, "parameter_id": p,
+                k = cells.setdefault((floor_bucket(at), str(seg_of(at)), p), {
+                    "segment_id": seg_of(at), "profile_revision_id": prid, "parameter_id": p,
                     "bucket_start": floor_bucket(at), "n": 0, "lo": x, "hi": x, "first_at": at})
                 k.update(n=k["n"] + 1, lo=min(k["lo"], x), hi=max(k["hi"], x), last_at=at)
 
     def read(steps):
         reads.append(len(steps))
-        return [{"record_id": i, "segment_id": seg, "captured_at": at, "parameter_id": p, "value": x}
-                for i, (at, values) in enumerate(rows) if (seg, floor_bucket(at)) in steps
+        return [{"record_id": i, "segment_id": seg_of(at), "captured_at": at, "parameter_id": p, "value": x}
+                for i, (at, values) in enumerate(rows) if (seg_of(at), floor_bucket(at)) in steps
                 for p, x in values.items() if p in known]
     out = dc.evaluate(profiles, [cells[k] for k in sorted(cells)], read)
     json.dumps(out)
@@ -110,6 +114,28 @@ def test_low_all_the_time_is_a_finding_without_a_fall():
     finding, = out["findings"]
     assert finding["kind"] == "low" and "fall" not in finding and out["reads"] == 0
     assert finding["evidence"]["from"] == at(0) and of(out, "iam")["longest_seconds"] == 119.8
+
+
+def many_items(pause=0):
+    """200 s with few items at 20 Hz, then 90 s with 32 items at 1.5 Hz, where the IAM is in every fourth record."""
+    rows = [(T0 + timedelta(seconds=i / 20), {**NORMAL, "iam": .5625}) for i in range(4000)]
+    for i in range(135):
+        values = {**NORMAL, "iam": .5625}
+        if i % 4:
+            del values["iam"]
+        rows.append((T0 + timedelta(seconds=200 + i / 1.5 + (pause if i >= 60 else 0)), values))
+    return rows
+
+
+def test_a_slowly_read_item_is_one_episode():
+    """Owner's car, 2026-12-26: IAM 0.5625 all the time was counted as 9 episodes."""
+    x = of(check(many_items(), changes=(200,)), "iam")
+    assert (x["episode_count"], x["longest_seconds"], x["level"]) == (1, 288.0, "attention")
+
+
+def test_a_real_pause_of_a_slowly_read_item_still_separates():
+    x = of(check(many_items(pause=17), changes=(200,)), "iam")
+    assert x["episode_count"] == 2
 
 
 @pytest.mark.parametrize("times, value, level", [
