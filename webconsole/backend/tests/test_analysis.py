@@ -245,9 +245,10 @@ def test_pairs_fail_instead_of_truncating(client, va, runs, monkeypatch):
     assert r.status_code == 422 and r.json()["error"]["code"] == "range_too_large"
 
 
-def test_series_of_a_run_reads_records_from_the_index_only(owner, pg, va, runs):
-    """v1_records rows hold the whole received record; a graph that reads them takes seconds when
-    they are not in memory. A column missing from v1_records_run_time would bring that back."""
+def test_series_of_a_run_reads_only_that_run(owner, pg, va, runs):
+    """A graph must not depend on how much history there is: reads that are not in memory take
+    seconds. Counting uses the index alone; values come from the records of the run, never
+    from v1_values, whose rows are spread over the whole table."""
     import importlib
 
     from psycopg.rows import dict_row
@@ -275,8 +276,30 @@ def test_series_of_a_run_reads_records_from_the_index_only(owner, pg, va, runs):
 
     owner.execute("VACUUM v1_records")
     owner.execute("SET enable_seqscan=off")              # the test table is small enough to be read whole
-    owner.execute("SET enable_bitmapscan=off")
     for sql, params in seen:
-        plan = [x["QUERY PLAN"] for x in owner.execute("EXPLAIN " + sql, params, prepare=False)]
-        scans = [x for x in plan if " on v1_records" in x]
-        assert len(scans) == 1 and "Index Only Scan using v1_records_run_time" in scans[0], "\n".join(plan)
+        counting = "jsonb_to_recordset" not in sql
+        owner.execute(f"SET enable_bitmapscan={'off' if counting else 'on'}")
+        plan = "\n".join(x["QUERY PLAN"] for x in owner.execute("EXPLAIN " + sql, params, prepare=False))
+        assert "Index Cond: ((run_id = " in plan or "Index Cond: (run_id = " in plan, plan
+        assert "v1_values" not in plan, plan
+        assert not counting or "Index Only Scan using v1_records_run_time" in plan, plan
+
+
+def test_series_equals_the_stored_values(client, owner, va, runs):
+    """The graph reads the received records; the other screens read v1_values. Same numbers."""
+    want = {r[0]: r[1:] for r in owner.execute(
+        """SELECT v.parameter_id, count(*), min(v.value), max(v.value)
+           FROM v1_records r JOIN v1_values v USING (record_id) WHERE r.run_id=%s GROUP BY 1""", (runs["gap"],))}
+    ids = sorted(want)[:4]
+    r = client.get(f"/api/vehicles/{va}/series", params={"run_id": runs["gap"], "parameter_ids": ",".join(ids)}).json()
+    got = {x["parameter_id"]: (x["stats"]["count"], x["stats"]["min"], x["stats"]["max"]) for x in r["series"]}
+    assert got == {p: want[p] for p in ids}
+
+
+def test_screens_do_not_join_the_values_table():
+    """See RECORD_VALUES: a join to v1_values makes the first view of a drive time out."""
+    import pathlib
+
+    from romlogger_web import queries
+    for name in ("analysis", "pairing", "quality", "series", "trips"):
+        assert "JOIN v1_values" not in (pathlib.Path(queries.__file__).parent / f"{name}.py").read_text("utf-8"), name

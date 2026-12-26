@@ -64,6 +64,7 @@ CENTRE = (35.3000, 138.7000)
 class Writer:
     def __init__(self):
         self.records, self.values = [], []
+        self.by_record: dict = {}
         self.seq: dict = {}
 
     def rec(self, vid, did, run, seg, kind, seqno, t, src, sensor, prid, payload, recv):
@@ -76,6 +77,14 @@ class Writer:
 
     def val(self, rid, pid, v):
         self.values.append((rid, pid, float(v)))
+        self.by_record.setdefault(rid, []).append({"parameter_id": pid, "value": float(v)})
+
+
+def with_values(row, by_record) -> str:
+    """The stored payload of a record. As on the Server, an observation carries its own values."""
+    if row[5] != "observation":
+        return row[11]
+    return json.dumps({**json.loads(row[11]), "values": by_record.get(row[0], [])})
 
 
 def drive(w: Writer, rng, vid, did, run, start, minutes, src_ecu, src_dev, prof, *, ecu_hz=4,
@@ -297,7 +306,7 @@ def seed(url: str, bulk_hours: float = 0.0, history_days: int = 0) -> dict:
                 kind, sequence, captured_at, source_kind, profile_revision_id, content_hash, payload,
                 ingest_seq, received_at, sensor_kind) FROM STDIN""") as cp:
             for row in w.records:
-                cp.write_row(row)
+                cp.write_row(row[:11] + (with_values(row, w.by_record),) + row[12:])
         with db.cursor().copy("COPY v1_values(record_id, parameter_id, value) FROM STDIN") as cp:
             for row in w.values:
                 cp.write_row(row)

@@ -59,7 +59,10 @@ class Database:
             with pool.connection() as conn:
                 with conn.transaction():
                     conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-                    conn.execute("SELECT set_config('statement_timeout', %s, true)",
+                    # effective_io_concurrency: the default (1) waits for one page at a time, which
+                    # is what makes the first read of a drive slow when it is not in memory.
+                    conn.execute("SELECT set_config('statement_timeout', %s, true),"
+                                 " set_config('effective_io_concurrency', '100', true)",
                                  (str(self.settings.statement_timeout_ms),))
                     yield conn
         except DataError:

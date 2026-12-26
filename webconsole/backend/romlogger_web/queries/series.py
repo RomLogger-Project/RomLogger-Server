@@ -6,8 +6,8 @@ from datetime import datetime, timedelta, timezone  # noqa: F401
 from uuid import UUID  # noqa: F401
 
 from ..config import Settings  # noqa: F401
-from .common import (MARKER_CLASS, POSITION_IDS, REAL, SYNTH, UNKNOWN, _cls, _iso, _marker_keep,  # noqa: F401
-                     _ms, _run_cls_ctes)
+from .common import (MARKER_CLASS, POSITION_IDS, REAL, RECORD_VALUES, SYNTH, UNKNOWN, _cls, _iso,  # noqa: F401
+                     _marker_keep, _ms, _run_cls_ctes)
 from .analysis import target_profiles, unit_groups
 from .logs import markers
 
@@ -23,8 +23,8 @@ def _scope(data: str) -> str:
 
 # prepare=False below: after a few calls psycopg prepares a statement and PostgreSQL may switch
 # to a plan that ignores the number of parameters and the length of the range (2-3 x slower).
-_JOIN = """v1_records r JOIN v1_values v ON v.record_id=r.record_id
-    AND v.parameter_id = ANY(%(pids)s::text[])"""
+_JOIN = f"v1_records r CROSS JOIN {RECORD_VALUES}"
+_WANTED = "v.parameter_id = ANY(%(pids)s::text[])"
 
 
 def _items(wanted, only) -> dict:
@@ -48,7 +48,7 @@ def _bucket_rows(conn, data: str, xcol: str, params: dict, wanted, spans: dict, 
                   count(*) AS n, sum(v.value) AS total, min({xcol}) AS first, max({xcol}) AS last,
                   min({e}) AS emin, max({e}) AS emax,
                   min(ARRAY[v.value, {e}]) AS lo, max(ARRAY[v.value, -{e}]) AS hi
-                FROM {_JOIN} WHERE {_scope(data)}
+                FROM {_JOIN} WHERE {_scope(data)} AND {_WANTED}
                 GROUP BY 1, 2, 3, width_bucket({e}, %(e0)s, %(e1)s, %(nb)s)
                 ORDER BY emin""",
             {**params, "nb": nb, "e0": e0, "e1": e1, "pids": sorted({pid for _, pid in item})},
@@ -69,7 +69,7 @@ def _raw_rows(conn, data: str, xcol: str, params: dict, wanted, only: list[int])
     for r in conn.execute(
             f"""SELECT r.profile_revision_id AS prid, v.parameter_id AS pid, {xcol} AS t, v.value,
                   r.run_id, r.segment_id
-                FROM {_JOIN} WHERE {_scope(data)} ORDER BY {xcol}, r.record_id""",
+                FROM {_JOIN} WHERE {_scope(data)} AND {_WANTED} ORDER BY {xcol}, r.record_id""",
             {**params, "pids": sorted({pid for _, pid in item})},
             prepare=False):
         i = item.get((r["prid"], r["pid"]))
