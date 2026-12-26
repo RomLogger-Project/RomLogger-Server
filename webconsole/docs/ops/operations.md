@@ -188,7 +188,7 @@ networks:
 
 - `api-v1` を止めてから適用する（索引を作る間は受信を書き込めない）。作る時間は開発環境で約18万件に約0.2秒、索引は約23 MB（本番では未測定）。
 - `WEB_SCHEMA_VERSIONS` を明示している場合は `0022_run_time_index` を加える。
-- 更新直後に `VACUUM (ANALYZE) v1_records, v1_values` を1回実行すると、すぐに速くなる。実行しなくても autovacuum が後から行う。
+- 更新直後に `VACUUM (ANALYZE, PARALLEL 0) v1_records, v1_values` を1回実行すると、すぐに速くなる。実行しなくても autovacuum が後から行う。`PARALLEL 0` を省くと、DB コンテナの共有メモリー（既定 64 MB）が足りずに失敗する。
 
 ### 6.5.10 「点検」の追加（DB の版は変わらない）
 

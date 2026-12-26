@@ -27,6 +27,13 @@ def _cls(data: str) -> str:
     return "TRUE"
 
 
+# The values of record ``r``, to be joined to v1_records. They come from the received record itself,
+# not from v1_values: its rows are spread over the whole table, so reading one drive meant reading
+# most of it (tens of seconds when not in memory). The records of a drive lie next to each other.
+# Ingest writes both from the same list.
+RECORD_VALUES = "LATERAL jsonb_to_recordset(r.payload->'values') AS v(parameter_id text, value float8)"
+
+
 def _iso(t: datetime | None) -> str | None:
     return None if t is None else t.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 

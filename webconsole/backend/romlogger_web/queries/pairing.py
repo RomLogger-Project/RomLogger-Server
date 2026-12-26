@@ -15,6 +15,7 @@ from uuid import UUID
 
 from ..db import DataError
 from .analysis import Target, _profs_cache, scope_sql, unit_groups
+from .common import RECORD_VALUES
 
 MAX_RAW_PER_PARAM = 200_000     # raw samples fetched per parameter and target
 MAX_RAW_PER_REQUEST = 400_000   # all fetches of one request together (memory/time bound)
@@ -70,7 +71,7 @@ def _fetch(conn, vid, t: Target, prids, pid, data, limit: int) -> list:
     p = {"v": vid, "lo": t.lo, "hi": t.hi, "run": t.run_id, "prids": prids, "pid": pid, "lim": limit + 1}
     rows = conn.execute(
         f"""SELECT extract(epoch FROM r.captured_at)::float8 * 1000 AS t, v.value, r.run_id
-            FROM v1_records r JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id=%(pid)s
+            FROM v1_records r JOIN {RECORD_VALUES} ON v.parameter_id=%(pid)s
             WHERE {scope_sql(data)} ORDER BY r.captured_at, r.record_id LIMIT %(lim)s""", p).fetchall()
     if len(rows) > limit:
         raise DataError(422, "range_too_large",
