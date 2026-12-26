@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { AdminMock } from '../src/features/vehicles/mock/adminMock'
 import { login } from './login'
+import { pickOption } from './pickOption'
 import { IDS, installPlansMock } from './plansMock'
 
 // English screens: no Japanese may be left except the names stored in the test database.
@@ -46,7 +47,7 @@ test('英語の画面に日本語が残らず、設定で日本語へ切り替�
 
   await page.goto('/info')
   await page.locator('[data-test="language-select"]').click()
-  await page.getByRole('option', { name: '日本語' }).click()
+  await pickOption(page, '日本語')
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
   await expect(page.locator('[data-test="info-settings"]')).toContainText('表示設定')
   await page.reload()

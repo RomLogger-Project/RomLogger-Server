@@ -84,11 +84,13 @@ CELLS_SQL = """SELECT segment_id, profile_revision_id, parameter_id, bucket_star
     AND synthetic=%(synth)s AND parameter_id = ANY(%(pids)s::text[])
   ORDER BY bucket_start, segment_id, parameter_id"""
 
+# One index range per step; OFFSET 0 keeps PostgreSQL from reading every record of the vehicle instead.
 RAW_SQL = """SELECT r.record_id, r.segment_id, r.captured_at, v.parameter_id, v.value
   FROM (SELECT DISTINCT * FROM unnest(%(segs)s::uuid[], %(starts)s::timestamptz[]) AS u(segment_id, lo)) w
-  JOIN v1_records r ON r.vehicle_id=%(v)s AND r.captured_at >= w.lo
-    AND r.captured_at < w.lo + interval '10 seconds' AND r.segment_id=w.segment_id
-    AND r.kind='observation' AND (r.source_kind='synthetic')=%(synth)s
+  CROSS JOIN LATERAL (SELECT r.record_id, r.segment_id, r.captured_at FROM v1_records r
+    WHERE r.vehicle_id=%(v)s AND r.captured_at >= w.lo AND r.captured_at < w.lo + interval '10 seconds'
+      AND r.segment_id=w.segment_id AND r.kind='observation'
+      AND (r.source_kind='synthetic')=%(synth)s OFFSET 0) r
   JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id = ANY(%(pids)s::text[])
   ORDER BY r.captured_at, r.record_id"""
 

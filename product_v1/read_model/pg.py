@@ -190,9 +190,8 @@ def list_vehicles(principal, **args):
         return {"vehicles": []}
     with _read() as db:
         rows = db.execute("""SELECT v.vehicle_id, v.display_name,
-              (SELECT r.received_at FROM v1_records r WHERE r.vehicle_id=v.vehicle_id
-                 AND r.kind='observation' AND r.source_kind<>'synthetic'
-               ORDER BY r.ingest_seq DESC LIMIT 1) AS last_received_at
+              (SELECT max(s.last_received) FROM v1_segment_summary s WHERE s.vehicle_id=v.vehicle_id
+                 AND s.source_kind<>'synthetic') AS last_received_at
             FROM v1_vehicles v WHERE v.vehicle_id = ANY(%s::uuid[])
             ORDER BY v.vehicle_id""", (sorted(principal.vehicle_ids, key=str),)).fetchall()
     return {"vehicles": [{"vehicle_id": str(r["vehicle_id"]), "display_name": r["display_name"],
@@ -401,12 +400,15 @@ _REPORT = f"""SELECT b.run_id, b.profile_revision_id, b.parameter_id, b.syntheti
   JOIN unnest(%(orun)s::uuid[], %(olo)s::timestamptz[]) AS o(run_id, lo) ON o.run_id=b.run_id
   WHERE {_BUCKET_SCOPE} AND b.parameter_id = ANY(%(pids)s::text[]) GROUP BY 1,2,3,4,5"""
 
+# One index range per moment. OFFSET 0 keeps PostgreSQL from turning it into a join over all records
+# of the vehicle: it cannot estimate BETWEEN with bounds that come from another row.
 _CONTEXT = """SELECT w.i, v.parameter_id, r.profile_revision_id, count(*) AS n, sum(v.value) AS total,
     min(v.value) AS lo, max(v.value) AS hi
   FROM unnest(%(i)s::int[], %(wrun)s::uuid[], %(wlo)s::timestamptz[], %(whi)s::timestamptz[])
     AS w(i, run_id, lo, hi)
-  JOIN v1_records r ON r.vehicle_id=%(v)s AND r.captured_at BETWEEN w.lo AND w.hi AND r.run_id=w.run_id
-    AND r.kind='observation' AND (%(synth)s OR r.source_kind<>'synthetic')
+  CROSS JOIN LATERAL (SELECT r.record_id, r.profile_revision_id FROM v1_records r
+    WHERE r.vehicle_id=%(v)s AND r.captured_at BETWEEN w.lo AND w.hi AND r.run_id=w.run_id
+      AND r.kind='observation' AND (%(synth)s OR r.source_kind<>'synthetic') OFFSET 0) r
   JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id = ANY(%(pids)s::text[])
   GROUP BY 1,2,3"""
 
