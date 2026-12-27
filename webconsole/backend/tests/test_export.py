@@ -422,6 +422,25 @@ def test_zip_position_class_and_scope(edge):
     assert c.get(f"/api/vehicles/{vb}/export.zip", params={"data": "synthetic"}).json()["error"]["code"] == "no_data"
 
 
+def test_zip_of_one_run_or_days_with_selected_items(edge):
+    c, va = edge["client"], edge["va"]
+    run = {"run_id": edge["runs"]["edge"], "parameter_ids": "X1,X2"}
+    r, z = _zip(c, va, **run)
+    want = _get(c, va, **run).content
+    assert [z.read(n) for n in z.namelist()] == [want] and want.count(b"\r\n") > 1
+    assert len(r.content) < len(want)
+    _, z = _zip(c, va, parameter_ids="gnss.speed", include_markers="false", **RANGE)
+    lines = [x for n in z.namelist() for x in z.read(n).split(b"\r\n")[1:] if x]
+    want = _get(c, va, parameter_ids="gnss.speed", include_markers="false", **RANGE).content
+    assert lines and sorted(lines) == sorted(x for x in want.split(b"\r\n")[1:] if x)
+    _, z = _zip(c, va, run_id=run["run_id"], parameter_ids="not.measured", include_markers="false")
+    assert z.namelist() == ["NO_DATA.txt"]
+    url = f"/api/vehicles/{va}/export.zip"
+    for p in ({"parameter_ids": "X1"}, {**run, "format": "romraider"},
+              {**run, "parameter_ids": "gnss.latitude"}):
+        assert c.get(url, params=p).status_code == 422
+
+
 def test_zip_splits_large_runs(edge, monkeypatch):
     c, va = edge["client"], edge["va"]
     _, whole = _zip(c, va)

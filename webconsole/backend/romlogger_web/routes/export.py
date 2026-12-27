@@ -1,10 +1,10 @@
 """Long-format CSV export (streamed), all runs as one ZIP, and the pre-check estimate.
 
 - ``export.csv``: one run or local calendar days as one CSV.
-- ``export.zip``: every run of the vehicle, one CSV per run (split at
-  ``ZIP_PART_ROWS`` so each file opens in a spreadsheet). No item selection.
+- ``export.zip``: every run of the vehicle, one run or a range of days, one CSV per run
+  (split at ``ZIP_PART_ROWS`` so each file opens in a spreadsheet). No row limit.
   ``format=romraider`` writes RomRaider Logger compatible files instead (``romraider.py``:
-  ECU items only, one file per set of measured items), also for one run or a range of days.
+  ECU items only, one file per set of measured items; no item selection).
 - ``export/estimate``: an upper estimate of the rows, for the page. It is only a hint:
   when it cannot be computed in time ``rows`` is null and the download still works.
 
@@ -52,6 +52,7 @@ INCOMPLETE_LIMIT = ("\r\n#EXPORT_INCOMPLETE: 出力行数が上限を超えた�
                     "このファイルは不完全です\r\n")
 INCOMPLETE_ERROR = "\r\n#EXPORT_INCOMPLETE: 出力が途中で中断されました。このファイルは不完全です\r\n"
 INCOMPLETE_ZIP = "出力が途中で中断されました。この ZIP には一部の記録しか入っていません。\r\n"
+NO_MATCHING_DATA = "条件に合うデータがありません。\r\n"
 NO_ECU_DATA = "この対象には、RomRaider 形式で出力できる ECU の記録がありません。\r\n"
 STEP_RECORDS = 1000        # records per step (one record has up to ~64 values)
 STEP_MIN_RECORDS = 10      # smallest step tried after timeouts
@@ -203,6 +204,7 @@ def _header_line(tz: str) -> str:
 
 def _long_files(z: zipfile.ZipFile, reader: _Reader, runs: list[tuple[str, _Scope]]):
     """Write one CSV per run; ``runs`` = (file name without extension, scope)."""
+    empty = True
     for name, scope in runs:
         part, written, f = 0, 0, None
         try:
@@ -213,6 +215,7 @@ def _long_files(z: zipfile.ZipFile, reader: _Reader, runs: list[tuple[str, _Scop
                     part, written = part + 1, 0
                     f = z.open(f"{name}{f'_part{part}' if part > 1 else ''}.csv", "w")
                     f.write(_header_line(scope.tz).encode("utf-8"))
+                    empty = False
                 f.write("".join(lines).encode("utf-8"))
                 written += len(lines)
                 yield
@@ -223,6 +226,8 @@ def _long_files(z: zipfile.ZipFile, reader: _Reader, runs: list[tuple[str, _Scop
         finally:
             if f is not None:
                 f.close()
+    if empty:
+        z.writestr("NO_DATA.txt", NO_MATCHING_DATA.encode("utf-8-sig"))
 
 
 def _romraider_files(z: zipfile.ZipFile, reader: _WideReader, runs: list[tuple[str, _Scope]]):
@@ -433,11 +438,14 @@ def register(app, c: Ctx) -> None:
     @app.get("/api/vehicles/{vid}/export.zip")
     def export_zip(request: Request, vid: UUID, data: DataQ = "real", include_position: bool = False,
                    include_markers: bool = True, tz: str | None = None, format: FormatQ = "long",
-                   run_id: UUID | None = None, from_date: str | None = None, to_date: str | None = None):
+                   run_id: UUID | None = None, from_date: str | None = None, to_date: str | None = None,
+                   parameter_ids: str | None = None):
         """Every run that has observations of the data class (or one run, or the runs in a
         range of days): one CSV per run, or RomRaider format files."""
+        if parameter_ids and (format == "romraider" or not (run_id or from_date or to_date)):
+            raise bad("項目は、標準の形式で記録または期間を指定したときだけ選べます")
         if run_id or from_date or to_date:
-            base = _scope(request, vid, data, run_id, from_date, to_date, None, include_position,
+            base = _scope(request, vid, data, run_id, from_date, to_date, parameter_ids, include_position,
                           include_markers, tz)
         else:
             base = _all_scope(request, vid, data, include_position, include_markers, tz)

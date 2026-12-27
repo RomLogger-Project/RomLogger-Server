@@ -157,7 +157,8 @@ export const api = {
   /** RomRaider Logger compatible files (ZIP): everything, one run or a range of days. */
   exportRomRaiderUrl: (vid: string, p: { data: DataClass; run_id?: string; from_date?: string; to_date?: string }) =>
     `/api/vehicles/${vid}/export.zip?${new URLSearchParams({ format: 'romraider', ...p }).toString()}`,
-  exportUrl: (vid: string, p: { data: DataClass; run_id?: string; from_date?: string; to_date?: string; parameter_ids?: string[]; include_position?: boolean; include_markers?: boolean }) => {
+  /** One run or a range of days: a ZIP with one CSV per run, or one plain CSV. */
+  exportUrl: (vid: string, p: { zip: boolean; data: DataClass; run_id?: string; from_date?: string; to_date?: string; parameter_ids?: string[]; include_position?: boolean; include_markers?: boolean }) => {
     const sp = new URLSearchParams()
     sp.set('data', p.data)
     if (p.run_id) sp.set('run_id', p.run_id)
@@ -166,6 +167,6 @@ export const api = {
     if (p.parameter_ids?.length) sp.set('parameter_ids', p.parameter_ids.join(','))
     if (p.include_position) sp.set('include_position', 'true')
     if (p.include_markers === false) sp.set('include_markers', 'false')
-    return `/api/vehicles/${vid}/export.csv?${sp.toString()}`
+    return `/api/vehicles/${vid}/export.${p.zip ? 'zip' : 'csv'}?${sp.toString()}`
   },
 }
