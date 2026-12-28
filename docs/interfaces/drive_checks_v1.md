@@ -47,7 +47,7 @@
 
 ### 正しく読み取れていない値（`wrong_readings`）
 
-ECU の応答を読み損ねると、255 や −40 ℃ のようなありえない値が入る。項目ごとの物理的な範囲を超えた値があれば、**同じ観測のほかの値も判定に使わず**、件数・例・時刻を別に返す。記録・統計・グラフ・エクスポートからは除かない。範囲内の誤った値は見分けられない。
+ECU の応答を読み損ねると、255 や −40 ℃ のようなありえない値が入る。項目ごとの物理的な範囲を超えた値があれば、**同じ観測のほかの値も判定に使わず**、件数・例・時刻を別に返す。点検しない吸気温（−39〜150 ℃）と車速（254 km/h まで）も、読み損ねを見つけるために見る。スロットル 100 % のように、読み損ねた値がありえる値と重なる項目があるため。マニホールド絶対圧の 255 kPa は、過給圧の高い車では実際に出うるので使わない。記録・統計・グラフ・エクスポートからは除かない。範囲内の誤った値は見分けられない。
 
 ## 3. 結果
 
@@ -56,15 +56,15 @@ ECU の応答を読み損ねると、255 や −40 ℃ のようなありえな�
 | `findings[]` | `check, kind(fell/low/outside), from, to, worst, limit{min,max}, unit, related[], evidence{from,to,parameter_ids}`。`fell` は `fall{at,before,after}`、IAM は `last, recovered`、`outside` は `episode_count, longest_seconds` |
 | `checks[]` | 判定できた全項目：`check, level, parameter_ids, name, unit, limit, condition, readings, min, max, episode_count, longest_seconds, episodes[]`（大きい順に10回まで、時刻順に並べる） |
 | `not_judged[]`・`wrong_readings[]` | §2 |
-| `parameters` | 点検に使った項目 ID と役割（`rpm`・`boost`・`throttle`・`pedal`・`battery` を含む） |
+| `parameters` | 点検に使った項目 ID と役割（`rpm`・`boost`・`throttle`・`pedal`・`battery`・`intake_temp`・`speed` を含む） |
 | `truncated` | 元の記録を読む10秒区間が180を超え、残りを10秒ごとの最小・最大だけで判定した |
 
 MCP はこれに `run`（ID・開始・終了・合成か）と `notes` を加える。`run_id` を省くと最新の run。位置情報は読まない。
 
 ## 4. 仕組みと性能
 
-`v1_value_buckets`（10秒ごとの最小・最大、[read_model_v1 §8](read_model_v1.md)）で範囲内と分かる区間は元の記録を読まない。分からない区間だけ読む。結果は保存せず、その都度計算する。
+`v1_value_buckets`（10秒ごとの最小・最大、[read_model_v1 §8](read_model_v1.md)）で範囲内と分かる区間は元の記録を読まない。分からない区間だけ読み、値は `v1_records` の受信内容から取り出す。結果は保存せず、その都度計算する。
 
-合成データの 84分の記録（約14.6万記録、外れなし）で約70 ms（クラウドセッションの PG16）。本番と、外れの多い長い記録では未測定。
+合成データの 84分の記録（約14.6万記録、外れなし）で約70 ms（クラウドセッションの PG16）。本番の3つの記録（2026-12-26、値を `v1_values` から読む版）は 18分で0.2〜0.3秒、61分で0.9〜1.5秒、外れの多い79分で約6秒。受信内容から読む版は、合成データ約106万記録で180区間を読むとき、ディスクからの読み取りが約28,300から7,800ブロックに、時間が約2.2秒から0.7秒に減り、結果は同じ（クラウドセッションの PG16、再起動直後）。本番では未測定。
 
 Web のロールは `v1_value_buckets` の読み取りが必要。更新手順は [operations.md §6.5.7](../../webconsole/docs/ops/operations.md)。

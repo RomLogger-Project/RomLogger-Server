@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Series } from '@/shared/api'
 import type { Finding } from './analysisApi'
 import { buildCheckChart, outsideData } from './checkChart'
-import { barOf, findingText, limitText, rangeText, valueText } from './checkText'
+import { barOf, findingText, limitText, rangeText, roleName, valueText } from './checkText'
 import { oneAtATime } from './queue'
 
 const at = (s: number) => new Date(Date.UTC(2026, 11, 23, 8, 49, s)).toISOString()
@@ -23,6 +23,9 @@ describe('finding in words', () => {
   it('gives count and length for a value outside its range', () => {
     const t = findingText({ check: 'coolant', kind: 'outside', from: at(1), to: at(20), worst: 108, limit: { min: null, max: 102 }, unit: 'C', episode_count: 2, longest_seconds: 19, related: [], evidence: fell.evidence }, 'UTC')
     expect([t.title, t.big, t.when, t.facts.length]).toEqual(['水温が高い', '108℃', '08:49:01 から 08:49:20', 2])
+  })
+  it('names the items that are only read to notice wrong readings', () => {
+    expect([roleName('intake_temp'), roleName('speed'), roleName('other')]).toEqual(['吸気温', '車速（ECU）', undefined])
   })
   it('writes ranges with their unit', () => {
     expect(limitText({ min: -20, max: 20 }, '%')).toBe('目安 -20〜20 %')
