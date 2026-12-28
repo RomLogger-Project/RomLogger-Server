@@ -246,6 +246,22 @@ def test_continuing_from_next_from_finds_every_matching_record_once(drive, monke
     assert records == len(expected) and starts == sorted(set(starts)) and starts[0] == c.iso(min(expected))
 
 
+def test_moments_within_a_range_of_one_item(drive):
+    expected = [r["at"] for r in drive["raw"] if r["run"] == drive["run"] and r["source"] == "ecu"
+                and 2000 < r["values"].get("rpm", 0) < 2500]
+    out = moments(drive, [("rpm", ">", 2000), ("rpm", "<", 2500)], limit=50)
+    assert expected and not out["truncated"]
+    assert sum(m["records"] for m in out["moments"]) == len(expected)
+
+
+def test_moments_do_not_read_the_scattered_value_table(drive):
+    """v1_values is locked here, so a query that touches it runs into the time limit."""
+    expected = moments(drive, [("rpm", ">", 0)], context_parameter_ids=["knock"])
+    with store.connect() as db:
+        db.execute("LOCK TABLE v1_values IN ACCESS EXCLUSIVE MODE")
+        assert moments(drive, [("rpm", ">", 0)], context_parameter_ids=["knock"]) == expected
+
+
 def test_long_moment_limits_its_context(drive):
     out = moments(drive, [("rpm", ">", 0)], around_seconds=0)
     m, = out["moments"]
