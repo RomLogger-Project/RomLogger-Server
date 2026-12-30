@@ -42,7 +42,7 @@ mock = MockReadModel(); mock.query_telemetry(principal, vehicle_id=…, …)   #
 | `snapshot_reference` | `ingest_seq:<N>`（車両ごとの取込境界）。解析記録の参照元として保存できる |
 | list_parameters | 最新 profile revision の name/unit/sensor_kind を代表値にし、全単位を `units_seen`。`last_captured_at` は合成除外（`include_synthetic` で含む）。`capability_availability` は最新 capability snapshot の値 |
 | list_vehicles | `last_received_at` は合成を除く実測観測の最終受信時刻（合成だけの車両は null） |
-| list_measurement_runs | `segments` は `include_synthetic` の下で観測が見える segment のみ（実測と合成が混在する run の合成 segment は既定で出ない）。観測を持つ run を `last_captured_at DESC, run_id DESC`。`from`/`to` は run の観測期間との重なりで判定（7日制限なし）。合成のみの run は既定で出ない |
+| list_measurement_runs | `segments` は `include_synthetic` の下で観測が見える segment のみ（実測と合成が混在する run の合成 segment は既定で出ない）。観測を持つ run を `last_captured_at DESC, run_id DESC`。`from`/`to` は run の観測期間との重なりで判定（7日制限なし）。合成のみの run は既定で出ない。件数と時刻は `v1_segment_summary` から求め、続きのページで、最初のページより後に受信があった run だけ記録から数え直す |
 
 ## 3. SQL・トランザクション方針
 

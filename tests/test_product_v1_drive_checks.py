@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from product_v1 import read_model as rm
+from product_v1 import read_model as rm, store
 from product_v1.principal import Principal
 from product_v1.read_model import MockReadModel, drive_checks as dc, fixtures as f
 from product_v1.read_model.analysis import floor_bucket
@@ -19,7 +19,8 @@ NAMES = {"iam": ("IAM", "multiplier"), "knock": ("Knock Correction", "deg"),
          "afl": ("A/F Learning #1", "%"), "ect": ("Coolant Temperature", "C"), "be": ("Boost Error*", "kPa"),
          "thr": ("Throttle Opening Angle", "%"), "rpm": ("Engine Speed", "rpm"),
          "boost": ("Manifold Relative Pressure", "kPa"), "stored": ("A/F Learning #1 B (Stored)*", "%"),
-         "advance": ("Knock Correction Advance", "degrees")}
+         "advance": ("Knock Correction Advance", "degrees"),
+         "iat": ("Intake Air Temperature", "C"), "speed": ("Vehicle Speed", "km/h")}
 NORMAL = {"iam": 1.0, "knock": 0.0, "flkc": 0.0, "afc": 1.0, "afl": 2.0, "ect": 88.0, "be": 40.0, "thr": 20.0,
           "rpm": 2000.0, "boost": -30.0}
 
@@ -166,6 +167,28 @@ def test_wrong_readings_are_shown_apart_and_not_judged():
     assert reason(out, "coolant") == "unusable_readings" and out["wrong_readings"][0]["readings"] == 480
 
 
+@pytest.mark.parametrize("item, unit, normal, misread", [
+    ("iat", "C", 25.0, 215.0), ("iat", "C", 25.0, -40.0), ("iat", "F", 77.0, 419.0),
+    ("speed", "km/h", 60.0, 255.0), ("speed", "mph", 37.0, 158.4)])
+def test_a_misread_record_is_noticed_from_an_item_that_has_no_check(item, unit, normal, misread):
+    """Seen in a real drive: 0xFF replies where only intake temperature and speed were impossible.
+    Their throttle of 100 % must not count as full throttle, nor their knock as knock."""
+    def change(t, v):
+        if 40 <= t < 44:
+            v.update({item: misread, "thr": 100.0, "knock": -9.0, "be": 90.0})
+    out = check(drive(change=change, extra={item: normal}), {**NAMES, item: (NAMES[item][0], unit)})
+    assert out["findings"] == [] and of(out, "knock")["min"] == 0
+    assert reason(out, "boost_error") == "no_full_throttle"
+    wrong, = out["wrong_readings"]
+    assert (wrong["parameter_id"], wrong["readings"], wrong["from"], wrong["to"]) == (item, 16, at(40), at(43.75))
+
+
+@pytest.mark.parametrize("extra", [{"iat": 95.0}, {"iat": -30.0}, {"speed": 0.0}, {"speed": 240.0}])
+def test_hot_cold_and_fast_are_not_misread(extra):
+    out = check(drive(extra=extra))
+    assert out["wrong_readings"] == [] and out["findings"] == []
+
+
 def test_boost_error_counts_only_at_settled_full_throttle():
     def change(t, v):
         if 30 <= t < 34:
@@ -226,6 +249,15 @@ def test_postgres_gives_the_same_result_as_the_rules_alone(stored):
         for key in ("findings", "checks", "not_judged", "wrong_readings", "truncated"):
             assert out[key] == expected[key], key
     assert out["findings"][0]["kind"] == "fell" and out["wrong_readings"]
+
+
+def test_the_scattered_value_table_is_not_read(stored):
+    """v1_values is locked here, so a query that touches it runs into the time limit."""
+    dev, run, _ = stored
+    expected = rm.check_drive(reader(dev), vehicle_id=dev["vehicle"], run_id=str(run))
+    with store.connect() as db:
+        db.execute("LOCK TABLE v1_values IN ACCESS EXCLUSIVE MODE")
+        assert rm.check_drive(reader(dev), vehicle_id=dev["vehicle"], run_id=str(run)) == expected
 
 
 def test_scope(stored, client):  # noqa: F811

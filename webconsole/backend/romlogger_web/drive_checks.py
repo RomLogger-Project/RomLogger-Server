@@ -55,8 +55,12 @@ CONTEXT = {
     "pedal": ((r"^accelerator pedal",), (0, 100.5)),
     "boost": ((r"^manifold relative pressure",), (-300, 500)),
     "battery": ((r"^battery voltage",), (0, 20.3)),
+    # Not judged. A reply that was not read correctly (0xFF: 215 C, 255 km/h) shows in these two,
+    # while the same reply gives values that look possible elsewhere, e.g. a throttle of 100 %.
+    "intake_temp": ((r"^intake air temperature",), (-39, 400)),
+    "speed": ((r"^vehicle speed",), (0, 254)),
 }
-_COOLANT_C = (-39, 150)
+_BY_UNIT = {("coolant", "c"): (-39, 150), ("intake_temp", "c"): (-39, 150), ("speed", "mph"): (0, 158)}
 
 
 def _rank(patterns, name) -> int | None:
@@ -85,13 +89,16 @@ CELLS_SQL = """SELECT segment_id, profile_revision_id, parameter_id, bucket_star
   ORDER BY bucket_start, segment_id, parameter_id"""
 
 # One index range per step; OFFSET 0 keeps PostgreSQL from reading every record of the vehicle instead.
+# The values come from the received record itself: the rows of v1_values are spread over the whole
+# table, so a long drive meant reading much of it from disk. Ingest writes both from the same list.
 RAW_SQL = """SELECT r.record_id, r.segment_id, r.captured_at, v.parameter_id, v.value
   FROM (SELECT DISTINCT * FROM unnest(%(segs)s::uuid[], %(starts)s::timestamptz[]) AS u(segment_id, lo)) w
-  CROSS JOIN LATERAL (SELECT r.record_id, r.segment_id, r.captured_at FROM v1_records r
+  CROSS JOIN LATERAL (SELECT r.record_id, r.segment_id, r.captured_at, r.payload FROM v1_records r
     WHERE r.vehicle_id=%(v)s AND r.captured_at >= w.lo AND r.captured_at < w.lo + interval '10 seconds'
       AND r.segment_id=w.segment_id AND r.kind='observation'
       AND (r.source_kind='synthetic')=%(synth)s OFFSET 0) r
-  JOIN v1_values v ON v.record_id=r.record_id AND v.parameter_id = ANY(%(pids)s::text[])
+  CROSS JOIN LATERAL jsonb_to_recordset(r.payload->'values') AS v(parameter_id text, value float8)
+  WHERE v.parameter_id = ANY(%(pids)s::text[]) AND v.value IS NOT NULL
   ORDER BY r.captured_at, r.record_id"""
 
 
@@ -131,9 +138,8 @@ def _excess(value: float, limit: tuple) -> float:
 
 
 def _possible(role: str, unit: str | None) -> tuple:
-    if role == "coolant" and (unit or "").lower() == "c":
-        return _COOLANT_C
-    return next((ch.possible for ch in CHECKS if ch.key == role), None) or CONTEXT[role][1]
+    by_unit = _BY_UNIT.get((role, (unit or "").lower().lstrip("°")))
+    return by_unit or next((ch.possible for ch in CHECKS if ch.key == role), None) or CONTEXT[role][1]
 
 
 def _pick(cells: list, roles: dict, profiles: dict) -> dict:

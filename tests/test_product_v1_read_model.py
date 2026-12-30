@@ -432,6 +432,37 @@ def test_list_parameters_and_runs(car):
                 cursor=both["next_cursor"]).code == "invalid_cursor"
 
 
+def test_the_list_of_runs_does_not_read_the_records(car):
+    """v1_records is locked here, so a query that touches it runs into the time limit."""
+    p, vid = reader(car["dev"]), car["dev"]["vehicle"]
+    calls = [{}, {"include_synthetic": True}, {"include_synthetic": True, "limit": 1}]
+    expected = [rm.list_measurement_runs(p, vehicle_id=vid, **x)["runs"] for x in calls]
+    with store.connect() as db:
+        db.execute("LOCK TABLE v1_records IN ACCESS EXCLUSIVE MODE")
+        assert [rm.list_measurement_runs(p, vehicle_id=vid, **x)["runs"] for x in calls] == expected
+
+
+def test_later_pages_of_the_list_of_runs_ignore_what_arrived_since(client):
+    dev = make_device(client)
+    prof = register(dev, (("P8", "rpm"),))
+    p, t0 = reader(dev), datetime(2026, 12, 2, tzinfo=timezone.utc)
+    old, mid, new, seg = uuid4(), uuid4(), uuid4(), [uuid4() for _ in range(5)]
+    for i, run in enumerate((old, mid, new)):
+        post(dev, run, [obs(prof, n, seg[i], t0 + timedelta(hours=i, seconds=n), {"P8": 1.0}) for n in range(3)])
+    whole = rm.list_measurement_runs(p, vehicle_id=dev["vehicle"])["runs"]
+    page = rm.list_measurement_runs(p, vehicle_id=dev["vehicle"], limit=1)
+    post(dev, old, [obs(prof, 3, seg[0], t0 + timedelta(hours=9), {"P8": 1.0}),       # grows past the others
+                    obs(prof, 4, seg[3], t0 + timedelta(hours=9, seconds=1), {"P8": 1.0})])
+    post(dev, uuid4(), [obs(prof, 0, seg[4], t0 + timedelta(minutes=30), {"P8": 1.0})])  # a run not seen before
+    got = page["runs"]
+    while page["next_cursor"]:
+        page = rm.list_measurement_runs(p, vehicle_id=dev["vehicle"], limit=1, cursor=page["next_cursor"])
+        got += page["runs"]
+    assert got == whole and [r["run_id"] for r in got] == [str(new), str(mid), str(old)]
+    again = rm.list_measurement_runs(p, vehicle_id=dev["vehicle"])["runs"]
+    assert again[0]["run_id"] == str(old) and again[0]["observation_count"] == 5 and len(again) == 4
+
+
 def test_items_without_recent_values_do_not_scan_the_records(client, monkeypatch):
     """Items that stopped, or never had a value, stay fast in a long recording that declares them."""
     dev = make_device(client)
@@ -632,3 +663,15 @@ def test_future_captured_at_is_never_fresh(client):
     assert p2["future_timestamp"] is False and p2["stale"] is False
     assert rm.NOTE_FUTURE_TIMESTAMP in s["notes"] if hasattr(rm, "NOTE_FUTURE_TIMESTAMP") \
         else any("future" in n for n in s["notes"])
+
+
+def test_reads_fetch_several_pages_at_a_time_and_only_there(client):  # noqa: F811
+    """The default waits for one page at a time: the first search after a restart took up to 5 s."""
+    from product_v1.read_model import pg
+    show = "SELECT current_setting('effective_io_concurrency') AS io, current_setting('statement_timeout') AS t"
+    with pg._connect() as db:
+        default = db.execute(show).fetchone()["io"]
+    with pg._read() as db:
+        assert db.execute(show).fetchone() == {"io": "100", "t": "5s"}
+        db.execute("COMMIT")
+        assert db.execute(show).fetchone()["io"] == default != "100"

@@ -93,10 +93,20 @@ _WINDOW = f"""SELECT v.parameter_id, r.profile_revision_id, count(*) AS n, min(v
   WHERE {_OBS} AND r.captured_at >= %(since)s
   GROUP BY v.parameter_id, r.profile_revision_id"""
 
-_RUNS = f"""WITH agg AS (
-    SELECT r.run_id, min(r.captured_at) AS first, max(r.captured_at) AS last, count(*) AS n
-    FROM v1_records r WHERE {_OBS} AND r.ingest_seq <= %(snap)s GROUP BY r.run_id)
-  SELECT a.run_id, a.first, a.last, a.n, ru.device_id FROM agg a JOIN v1_runs ru USING (run_id)
+# Observations are counted in v1_segment_summary, which ingest keeps up to date: the records of the
+# vehicle are not read. The summary knows nothing about the snapshot of a cursor, so the runs that
+# received something since then (%(grown)s) are counted from their records (_GROWN_RUNS).
+_GROWN_RUNS = f"""UNION ALL
+    SELECT r.run_id, r.segment_id, min(r.captured_at), max(r.captured_at), count(*)
+    FROM v1_records r WHERE {_OBS} AND r.run_id = ANY(%(grown)s::uuid[]) AND r.ingest_seq <= %(snap)s
+    GROUP BY 1,2"""
+_RUNS = """WITH seg AS (
+    SELECT run_id, segment_id, first_at, last_at, n FROM v1_segment_summary
+    WHERE vehicle_id=%(v)s AND (%(synth)s OR source_kind<>'synthetic') AND run_id <> ALL(%(grown)s::uuid[])
+    {grown}), agg AS (
+    SELECT run_id, min(first_at) AS first, max(last_at) AS last, sum(n)::bigint AS n,
+      array_agg(DISTINCT segment_id) AS segments FROM seg GROUP BY run_id)
+  SELECT a.run_id, a.first, a.last, a.n, a.segments, ru.device_id FROM agg a JOIN v1_runs ru USING (run_id)
   WHERE (%(from)s::timestamptz IS NULL OR a.last >= %(from)s::timestamptz)
     AND (%(to)s::timestamptz IS NULL OR a.first <= %(to)s::timestamptz)
     AND (%(ak)s::timestamptz IS NULL OR (a.last, a.run_id) < (%(ak)s::timestamptz, %(ar)s::uuid))
@@ -128,7 +138,10 @@ def _read():
     try:
         with conn as db:
             db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            db.execute("SELECT set_config('statement_timeout', %s, true)",
+            # effective_io_concurrency: the default (1) waits for one page at a time, which is slow
+            # when the records are not in memory. The Web Console reads the same way.
+            db.execute("SELECT set_config('statement_timeout', %s, true),"
+                       " set_config('effective_io_concurrency', '100', true)",
                        (str(c.STATEMENT_TIMEOUT_MS),))
             yield db
     except psycopg.errors.QueryCanceled:
@@ -273,25 +286,23 @@ def list_measurement_runs(principal, **args):
     with _read() as db:
         _vehicle(db, principal, args.get("vehicle_id"))
         snapshot, after = _page_start(db, principal, q, "runs")
-        rows = db.execute(_RUNS, {"v": q["vehicle_id"], "synth": q["include_synthetic"],
-                                  "snap": snapshot, "from": q["from"], "to": q["to"],
-                                  "ak": after[0] if after else None,
-                                  "ar": after[1] if after else None,
-                                  "lim": q["limit"] + 1}).fetchall()
+        grown = [r["run_id"] for r in db.execute(
+            """SELECT DISTINCT run_id FROM v1_records WHERE vehicle_id=%s AND ingest_seq > %s
+               AND kind='observation'""", (q["vehicle_id"], snapshot))] if after else []
+        rows = db.execute(_RUNS.format(grown=_GROWN_RUNS if grown else ""), {
+            "v": q["vehicle_id"], "synth": q["include_synthetic"],
+            "snap": snapshot, "grown": grown, "from": q["from"], "to": q["to"],
+            "ak": after[0] if after else None, "ar": after[1] if after else None,
+            "lim": q["limit"] + 1}).fetchall()
         page, more = rows[:q["limit"]], len(rows) > q["limit"]
         profiles = _profiles(db, q["vehicle_id"])
         segs: dict = {}
         if page:
             # Only segments with observations visible under include_synthetic
             # (a synthetic segment of a mixed run is hidden by default).
-            for s in db.execute("""SELECT s.segment_id, s.run_id, s.profile_revision_id
-                    FROM v1_segments s WHERE s.run_id = ANY(%(runs)s::uuid[]) AND EXISTS (
-                      SELECT 1 FROM v1_records r WHERE r.run_id=s.run_id
-                        AND r.segment_id=s.segment_id AND r.kind='observation'
-                        AND (%(synth)s OR r.source_kind<>'synthetic') AND r.ingest_seq <= %(snap)s)
-                    ORDER BY s.segment_id""",
-                                {"runs": [r["run_id"] for r in page],
-                                 "synth": q["include_synthetic"], "snap": snapshot}):
+            for s in db.execute("""SELECT segment_id, run_id, profile_revision_id FROM v1_segments
+                    WHERE segment_id = ANY(%s::uuid[]) ORDER BY segment_id""",
+                                ([x for r in page for x in r["segments"]],)):
                 prof = profiles.get(s["profile_revision_id"])
                 segs.setdefault(s["run_id"], []).append({
                     "segment_id": str(s["segment_id"]),

@@ -17,6 +17,7 @@ const WORDS: Record<CheckKey, Words> = {
 export const checkName = (k: CheckKey): string => tx(WORDS[k].name)
 const CONDITION: Record<string, MessageKey> = {
   rpm: 'analysis.engineSpeed', throttle: 'analysis.throttleOpening', pedal: 'analysis.condPedal', boost: 'analysis.condBoost', battery: 'analysis.condBattery',
+  intake_temp: 'analysis.intakeAirTemperature', speed: 'analysis.vehicleSpeedEcu',
 }
 /** Name of a check or of a driving condition; undefined for anything else. */
 export const roleName = (role: string): string | undefined => {
