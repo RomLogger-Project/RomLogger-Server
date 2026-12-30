@@ -91,25 +91,31 @@ CELLS_SQL = """SELECT segment_id, profile_revision_id, parameter_id, bucket_star
 # One index range per step; OFFSET 0 keeps PostgreSQL from reading every record of the vehicle instead.
 # The values come from the received record itself: the rows of v1_values are spread over the whole
 # table, so a long drive meant reading much of it from disk. Ingest writes both from the same list.
-RAW_SQL = """SELECT r.record_id, r.segment_id, r.captured_at, v.parameter_id, v.value
+# One row per record: with one row per value, handing over the rows took longer than reading them.
+RAW_SQL = """SELECT r.segment_id, r.captured_at, v.pids, v.numbers
   FROM (SELECT DISTINCT * FROM unnest(%(segs)s::uuid[], %(starts)s::timestamptz[]) AS u(segment_id, lo)) w
   CROSS JOIN LATERAL (SELECT r.record_id, r.segment_id, r.captured_at, r.payload FROM v1_records r
     WHERE r.vehicle_id=%(v)s AND r.captured_at >= w.lo AND r.captured_at < w.lo + interval '10 seconds'
       AND r.segment_id=w.segment_id AND r.kind='observation'
       AND (r.source_kind='synthetic')=%(synth)s OFFSET 0) r
-  CROSS JOIN LATERAL jsonb_to_recordset(r.payload->'values') AS v(parameter_id text, value float8)
-  WHERE v.parameter_id = ANY(%(pids)s::text[]) AND v.value IS NOT NULL
+  CROSS JOIN LATERAL (SELECT array_agg(v.parameter_id) AS pids, array_agg(v.value) AS numbers
+    FROM jsonb_to_recordset(r.payload->'values') AS v(parameter_id text, value float8)
+    WHERE v.parameter_id = ANY(%(pids)s::text[]) AND v.value IS NOT NULL) v
+  WHERE v.pids IS NOT NULL
   ORDER BY r.captured_at, r.record_id"""
 
 
 def check_run(db, vehicle_id, run_id, profiles: dict, synthetic: bool = False) -> dict:
     """``db``: a connection whose rows are dicts. Reads only."""
     pids = sorted(resolve(profiles))
+    # For this transaction only: compiling RAW_SQL (JIT) takes longer than it saves.
+    db.execute("SELECT set_config('jit', 'off', true)")
     cells = db.execute(CELLS_SQL, {"run": run_id, "synth": synthetic, "pids": pids}).fetchall()
 
     def read(steps):
-        return db.execute(RAW_SQL, {"v": vehicle_id, "synth": synthetic, "pids": pids,
+        rows = db.execute(RAW_SQL, {"v": vehicle_id, "synth": synthetic, "pids": pids,
                                     "segs": [s for s, _ in steps], "starts": [t for _, t in steps]}).fetchall()
+        return [(r["captured_at"], r["segment_id"], dict(zip(r["pids"], r["numbers"]))) for r in rows]
     return evaluate(profiles, cells, read)
 
 
@@ -232,7 +238,7 @@ def _episodes(items: list, limit: tuple, intervals: dict) -> list:
             continue
         worst = lo if _excess(lo, limit) >= _excess(hi, limit) else hi
         gap = _seconds(out[-1]["to"], start) if out else math.inf
-        usual = max(intervals.get(_step(t), 0.0) for t in (out[-1]["to"], start)) if out else 0.0
+        usual = max(intervals.get(_step(t), 0.0) for t in (out[-1]["to"], start)) if MERGE_SECONDS < gap < math.inf else 0.0
         if gap <= (MERGE_SECONDS if broken else max(MERGE_SECONDS, 3 * usual)):
             e = out[-1]
             e["to"], e["readings"] = max(e["to"], end), e["readings"] + n
@@ -292,7 +298,8 @@ def _level(check: Check, limit: tuple, episodes: list, falls: list) -> str:
 
 
 def evaluate(profiles: dict, cells: list, read_raw) -> dict:
-    """cells: rows of CELLS_SQL; read_raw([(segment_id, bucket_start)]) -> rows of RAW_SQL."""
+    """cells: rows of CELLS_SQL; read_raw([(segment_id, bucket_start)]) -> the records of those steps
+    in time order: (captured_at, segment_id, {parameter_id: value})."""
     roles = resolve(profiles)
     chosen = _pick(cells, roles, profiles)
     pid_of = {(role, x["segment_id"]): x["parameter_id"] for role, own in chosen.items() for x in own}
@@ -301,36 +308,36 @@ def evaluate(profiles: dict, cells: list, read_raw) -> dict:
     name_of = {x["parameter_id"]: x["name"] for own in chosen.values() for x in own}
     steps, truncated = _steps_to_read(chosen)
 
-    by_record: dict = {}
-    for r in read_raw(steps) if steps else ():
-        if r["parameter_id"] in role_of:
-            by_record.setdefault(r["record_id"], (r["captured_at"], r["segment_id"], {}))[2][
-                r["parameter_id"]] = r["value"]
     # One impossible value means the reply of the ECU was not read correctly: the other values of
     # the same record are not used for judging either. Nothing is deleted.
+    possible = {p: _possible(role, unit_of[p]) for p, role in role_of.items()}
     records, wrong = [], {}
-    for at, segment, values in by_record.values():
-        bad = [p for p, x in values.items()
-               if not _possible(role_of[p], unit_of[p])[0] <= x <= _possible(role_of[p], unit_of[p])[1]]
+    for at, segment, values in read_raw(steps) if steps else ():
+        bad = [p for p, x in values.items() if p in possible and not possible[p][0] <= x <= possible[p][1]]
         for p in bad:
             w = wrong.setdefault(p, {"readings": 0, "from": at, "to": at, "example": values[p]})
             w["readings"], w["to"] = w["readings"] + 1, at
         if not bad:
             records.append((at, segment, values))
+    judged = {p for p, role in role_of.items() if role not in CONTEXT}
     in_step: dict = {}
-    for at, segment, values in records:
-        start = _step(at)
-        for p, x in values.items():
-            in_step.setdefault((segment, start, p), []).append((at, at, x, x, 1))
+    key = own = None
+    for at, segment, values in records:                # in time order: look the step up only when it changes
+        if (now := (segment, _step(at))) != key:
+            key, own = now, in_step.setdefault(now, {})
+        for p in judged & values.keys():
+            own.setdefault(p, []).append((at, at, values[p], values[p], 1))
 
     read = set(steps)
     items: dict = {}
     for role, own in chosen.items():
+        if role in CONTEXT:
+            continue
         out = items[role] = []
         for x in own:
             key = (x["segment_id"], x["bucket_start"])
             if key in read:
-                out += in_step.get((*key, x["parameter_id"]), [])
+                out += in_step.get(key, {}).get(x["parameter_id"], [])
             elif not _wrong(x, _possible(role, x["unit"])):
                 out.append((x["first_at"], x["last_at"], x["lo"], x["hi"], x["n"]))
         out.sort(key=lambda i: i[0])
@@ -359,7 +366,7 @@ def evaluate(profiles: dict, cells: list, read_raw) -> dict:
                 skipped.append({"check": check.key, "reason": "no_full_throttle"})
                 continue
         # Summaries that were not read (limit reached) may be only partly outside: one instant each.
-        shown = [(s, s, lo, hi, n) if _outside(lo, limit) != _outside(hi, limit) else (s, e, lo, hi, n)
+        shown = [(s, s, lo, hi, n) if lo != hi and _outside(lo, limit) != _outside(hi, limit) else (s, e, lo, hi, n)
                  for s, e, lo, hi, n in got]
         episodes = _episodes(shown, limit, _intervals(own))
         if not episodes and check.condition == "always" and (
