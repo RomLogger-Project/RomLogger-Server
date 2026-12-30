@@ -5,10 +5,12 @@ from datetime import datetime, timedelta
 
 import psycopg
 import pytest
+from psycopg.rows import dict_row
 
 from authutil import logged_in, make_settings
 from romlogger_web.app import create_app
 from romlogger_web.db import Database
+from romlogger_web.queries import logs
 from romlogger_web.queries.logs import calendar
 
 
@@ -73,6 +75,27 @@ def test_overview_latest_is_the_newest_record_of_each_class(client, owner, va):
            for x in client.get(f"/api/vehicles/{va}/overview").json()["latest"]}
     newest = {s: max(at for (k, _), (at, _) in want.items() if k == s) for s, _ in want}
     assert got == {k: v for k, v in want.items() if v[0] >= newest[k[0]] - timedelta(days=7)}
+
+
+def test_run_markers_match_the_records(owner, va):
+    """Runs whose +-1 day spans overlap: each marker is counted once, for its own run only."""
+    with owner.transaction():
+        cur = owner.cursor(row_factory=dict_row)
+        ids = [r["run_id"] for r in cur.execute("SELECT run_id FROM v1_runs WHERE vehicle_id=%s", (va,)).fetchall()]
+        rows = logs.run_aggregates(cur, va, ids)
+        assert cur.execute("SHOW enable_indexscan").fetchone()["enable_indexscan"] == "on"
+        assert len(rows) == len(ids) and any(r["gaps"] for r in rows) and any(r["events"] for r in rows)
+        for r in rows:
+            want = cur.execute(
+                """WITH o AS (SELECT min(captured_at) AS lo, max(captured_at) AS hi FROM v1_records
+                              WHERE run_id=%(r)s AND kind='observation')
+                   SELECT count(*) FILTER (WHERE kind='gap') AS gaps, count(*) FILTER (WHERE kind='event') AS events,
+                          min(captured_at) AS first, max(captured_at) AS last,
+                          array_agg(DISTINCT source_kind ORDER BY source_kind) AS sources
+                   FROM v1_records, o WHERE run_id=%(r)s
+                     AND captured_at BETWEEN o.lo - interval '1 day' AND o.hi + interval '1 day'""",
+                {"r": r["run_id"]}).fetchone()
+            assert {k: r[k] for k in want} == want
 
 
 def test_calendar_classes_tokyo(client, va):

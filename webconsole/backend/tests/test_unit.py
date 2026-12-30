@@ -8,6 +8,7 @@ from romlogger_web import queries as q
 from authutil import logged_in, make_settings
 from romlogger_web.app import create_app, csv_safe, local_day_bounds
 from romlogger_web.contract import REQUIRED_COLUMNS, evaluate
+from romlogger_web.queries import logs
 
 
 def _cols(extra=(), drop=()):
@@ -15,6 +16,13 @@ def _cols(extra=(), drop=()):
             for t, cs in REQUIRED_COLUMNS.items() for c in cs if (t, c) not in drop]
     rows += [{"relname": t, "attname": c, "can_select": True, "can_write": False} for t, c in extra]
     return rows
+
+
+def test_merged_spans_do_not_overlap():
+    t = [datetime(2026, 12, d, tzinfo=timezone.utc) for d in range(1, 10)]
+    assert logs._merged([(t[4], t[6]), (t[0], t[2]), (t[1], t[3]), (t[5], t[5])]) == [(t[0], t[3]), (t[4], t[6])]
+    assert logs._merged([(t[0], t[1]), (t[1], t[2])]) == [(t[0], t[2])]
+    assert logs._merged([]) == []
 
 
 def test_contract_ok():

@@ -92,18 +92,47 @@ _RUN_AGG_OBS = """
   FROM v1_segment_summary WHERE run_id = ANY(%(ids)s::uuid[]) AND vehicle_id=%(v)s
   GROUP BY run_id"""
 
-# Markers up to one day before/after the observations of their run belong to its span.
+# Markers up to one day before/after the observations of their run belong to its span. The spans
+# of neighbouring runs overlap, so each stretch of time is read once and then split by run.
 _RUN_AGG_MARKERS = """
-  SELECT r.run_id, count(*) FILTER (WHERE r.kind='gap') AS gaps,
-    count(*) FILTER (WHERE r.kind='event') AS events,
-    min(r.captured_at) AS mfirst, max(r.captured_at) AS mlast,
-    array_agg(DISTINCT r.source_kind) AS msources
-  FROM v1_records r
+  WITH m AS MATERIALIZED (
+    SELECT r.run_id, r.kind, r.captured_at, r.source_kind
+    FROM unnest(%(from)s::timestamptz[], %(to)s::timestamptz[]) AS w(lo, hi)
+    JOIN v1_records r ON r.captured_at >= w.lo AND r.captured_at <= w.hi
+    WHERE r.vehicle_id=%(v)s AND r.kind IN ('gap','event'))
+  SELECT m.run_id, count(*) FILTER (WHERE m.kind='gap') AS gaps,
+    count(*) FILTER (WHERE m.kind='event') AS events,
+    min(m.captured_at) AS mfirst, max(m.captured_at) AS mlast,
+    array_agg(DISTINCT m.source_kind) AS msources
+  FROM m
   JOIN unnest(%(ids)s::uuid[], %(los)s::timestamptz[], %(his)s::timestamptz[]) AS o(run_id, lo, hi)
-    ON o.run_id = r.run_id AND r.captured_at >= o.lo AND r.captured_at <= o.hi
-  WHERE r.vehicle_id=%(v)s AND r.kind IN ('gap','event')
-    AND r.captured_at >= %(lo)s AND r.captured_at <= %(hi)s
-  GROUP BY r.run_id"""
+    ON o.run_id = m.run_id AND m.captured_at >= o.lo AND m.captured_at <= o.hi
+  GROUP BY m.run_id"""
+
+
+def _merged(spans: list) -> list:
+    """The same stretches of time without overlaps, in order."""
+    out: list = []
+    for lo, hi in sorted(spans):
+        if out and lo <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], hi))
+        else:
+            out.append((lo, hi))
+    return out
+
+
+def _run_markers(conn, vid: UUID, ids: list, los: list, his: list) -> dict:
+    windows = _merged(list(zip(los, his)))
+    # A plain index scan waits for the scattered pages one at a time (seconds when they are not in
+    # memory); a bitmap scan asks for many at once (effective_io_concurrency).
+    conn.execute("SELECT set_config('enable_indexscan', 'off', true)")
+    found = {m["run_id"]: m for m in conn.execute(_RUN_AGG_MARKERS, {
+        "v": vid, "ids": ids, "los": los, "his": his,
+        "from": [w[0] for w in windows], "to": [w[1] for w in windows]})}
+    # Not in a finally: after an error the transaction is over, and the setting with it.
+    conn.execute("SELECT set_config('enable_indexscan', 'on', true)")
+    return found
+
 
 _RUN_AGG_MARKERS_ONLY = """
   SELECT r.run_id, min(r.captured_at) AS first, max(r.captured_at) AS last,
@@ -123,9 +152,7 @@ def run_aggregates(conn, vid: UUID, ids: list, lo=None, hi=None) -> list[dict]:
     if rows:
         day = timedelta(days=1)
         los, his = [r["ofirst"] - day for r in rows], [r["olast"] + day for r in rows]
-        marks = {m["run_id"]: m for m in conn.execute(_RUN_AGG_MARKERS, {
-            "v": vid, "ids": [r["run_id"] for r in rows], "los": los, "his": his,
-            "lo": min(los), "hi": max(his)})}
+        marks = _run_markers(conn, vid, [r["run_id"] for r in rows], los, his)
         for r in rows:
             m = marks.get(r["run_id"])
             r.update(gaps=m["gaps"] if m else 0, events=m["events"] if m else 0,
