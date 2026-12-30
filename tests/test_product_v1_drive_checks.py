@@ -54,9 +54,7 @@ def check(rows, names=NAMES, changes=()):
 
     def read(steps):
         reads.append(len(steps))
-        return [{"record_id": i, "segment_id": seg_of(at), "captured_at": at, "parameter_id": p, "value": x}
-                for i, (at, values) in enumerate(rows) if (seg_of(at), floor_bucket(at)) in steps
-                for p, x in values.items() if p in known]
+        return [(at, seg_of(at), values) for at, values in rows if (seg_of(at), floor_bucket(at)) in steps]
     out = dc.evaluate(profiles, [cells[k] for k in sorted(cells)], read)
     json.dumps(out)
     out["reads"] = sum(reads)
@@ -258,6 +256,21 @@ def test_the_scattered_value_table_is_not_read(stored):
     with store.connect() as db:
         db.execute("LOCK TABLE v1_values IN ACCESS EXCLUSIVE MODE")
         assert rm.check_drive(reader(dev), vehicle_id=dev["vehicle"], run_id=str(run)) == expected
+
+
+def test_a_record_is_one_row(stored, monkeypatch):
+    """One row per value made a long drive slow: 30,000 records were 350,000 rows."""
+    dev, run, rows = stored
+    fetched, evaluate = [], dc.evaluate
+
+    def spy(profiles, cells, read):
+        return evaluate(profiles, cells, lambda steps: fetched.extend(read(steps)) or fetched)
+    monkeypatch.setattr(dc, "evaluate", spy)
+    rm.check_drive(reader(dev), vehicle_id=dev["vehicle"], run_id=str(run))
+    times = [at for at, _, _ in fetched]
+    assert times == sorted(set(times)) and set(times) <= {t for t, _ in rows}
+    at0, _, values = fetched[0]
+    assert values and values.items() <= dict(rows)[at0].items()
 
 
 def test_scope(stored, client):  # noqa: F811
