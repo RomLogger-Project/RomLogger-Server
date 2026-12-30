@@ -61,7 +61,7 @@ export type AdviceLevel = 'empty' | 'ok' | 'large' | 'over' | 'unknown'
 export interface Advice { level: AdviceLevel; summary: string; hints: string[] }
 
 /** What to tell the user before the download. Pure (unit-tested). */
-export function exportAdvice(e: ExportEstimate, ctx: { target: ExportTarget; selectedParams: number; format?: ExportFormat }): Advice {
+export function exportAdvice(e: ExportEstimate, ctx: { target: ExportTarget; selectedParams: number; format?: ExportFormat; zip?: boolean }): Advice {
   if (e.rows === null || e.estimated_bytes === null || e.estimated_gzip_bytes === null) {
     return { level: 'unknown', summary: tx('export.thereIsALotOf'), hints: [] }
   }
@@ -70,7 +70,7 @@ export function exportAdvice(e: ExportEstimate, ctx: { target: ExportTarget; sel
   }
   if (e.rows === 0) return { level: 'empty', summary: tx('export.noDataMatches'), hints: [] }
   const rows = fmtNum(e.rows, 0)
-  if (ctx.target === 'all' || ctx.format === 'romraider') {
+  if (ctx.target === 'all' || ctx.format === 'romraider' || ctx.zip) { // a ZIP has no row limit
     return { level: e.rows > LARGE_ROWS ? 'large' : 'ok', hints: [],
       summary: tx('export.upToRowsZipAbout', { rows, zip: fmtBytes(e.estimated_gzip_bytes), size: fmtBytes(e.estimated_bytes) })
         + (e.rows > LARGE_ROWS ? tx('export.thisCanTakeAFew') : '') }
@@ -79,7 +79,7 @@ export function exportAdvice(e: ExportEstimate, ctx: { target: ExportTarget; sel
   const hints: string[] = []
   if (ctx.selectedParams === 0) hints.push(tx('export.selectingFewerParametersReducesThe'))
   if (e.over_limit) {
-    hints.push(tx('export.selectAllAsTheTarget'))
+    hints.push(tx('export.zipHasNoRowLimit'))
     return { level: 'over', summary: tx('export.cannotExportUpToRows', { rows, max: fmtNum(e.max_rows ?? 0, 0) }), hints }
   }
   if (e.rows > SHEET_ROWS) hints.push(tx('export.excelOpensOnlyAbout1'))

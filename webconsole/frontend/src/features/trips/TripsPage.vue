@@ -4,7 +4,7 @@ import { tx } from '@/shared/i18n'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { REAL, api, type Trip, type TripsResponse } from '@/shared/api'
-import { store } from '@/shared/store'
+import { currentVehicle, store } from '@/shared/store'
 import { fmtDateTime, fmtDuration, fmtNum, fmtTime, localDate, monthOf } from '@/shared/time'
 import { icons } from '@/shared/icons'
 import { addDays, isDate } from '@/shared/datetime'
@@ -49,6 +49,11 @@ async function load() {
   }
 }
 watch(() => [runId.value, date.value], load, { immediate: true })
+/** Also reloads when today is already shown: recordings may have arrived since. */
+function showToday() {
+  if (!runId.value && date.value === today()) void load()
+  else setDate(today())
+}
 
 const trips = computed<Trip[]>(() => (resp.value?.trips ?? []).filter((t) => t.data_class !== 'synthetic_only').sort((a, b) => a.first_captured_at.localeCompare(b.first_captured_at)))
 const hasTrack = computed(() => trips.value.some((t) => t.track?.segments.length))
@@ -83,7 +88,7 @@ const tileOrigin = computed(() => store.status?.map_tiles.provider_origin ?? 'ht
         <v-text-field :model-value="shownDate" type="date" :label="tx('trips.date')" density="compact" variant="outlined" hide-details
                       style="max-width: 200px" data-test="trip-date" @update:model-value="setDate" />
         <v-btn icon size="small" :aria-label="tx('trips.nextDay')" data-test="trip-next" @click="shift(1)"><v-icon :icon="icons.next" /></v-btn>
-        <v-btn size="small" @click="setDate(today())">{{ tx('trips.today') }}</v-btn>
+        <v-btn size="small" data-test="trip-today" @click="showToday">{{ tx('trips.today') }}</v-btn>
         <v-chip v-if="runId" size="small" color="info" variant="tonal" label closable @click:close="setDate(shownDate || today())">
           {{ tx('trips.showingOneRecording') }}
         </v-chip>
@@ -93,7 +98,7 @@ const tileOrigin = computed(() => store.status?.map_tiles.provider_origin ?? 'ht
       </v-card-text>
     </v-card>
 
-    <StateBlock :loading="loading" :error="error" :empty="!trips.length" :empty-text="tx('common.noRecordingsOnThisDay')">
+    <StateBlock :loading="loading" :error="error" :empty="!trips.length" :empty-text="tx('trips.vehicleHasNoRecordingsOnThisDay', { vehicle: currentVehicle()?.display_name ?? '' })">
       <v-card>
         <v-card-text>
           <template v-if="hasTrack">
@@ -128,7 +133,7 @@ const tileOrigin = computed(() => store.status?.map_tiles.provider_origin ?? 'ht
               <span class="text-body-2 text-medium-emphasis">{{ fmtDuration(t.duration_s) }}</span>
               <v-chip v-if="t.spans_midnight" size="x-small" color="info" variant="tonal" label data-test="trip-midnight">{{ tx('common.crossesMidnight') }}</v-chip>
               <v-spacer />
-              <v-btn v-if="!runId && trips.length > 1" size="small" variant="text" :to="{ path: '/trips', query: { run: t.run_id } }" data-test="trip-only">{{ tx('trips.showOnlyThisRecording') }}</v-btn>
+              <v-btn v-if="!runId && (trips.length > 1 || t.spans_midnight)" size="small" variant="text" :to="{ path: '/trips', query: { run: t.run_id } }" data-test="trip-only">{{ t.spans_midnight ? tx('trips.showWholeRecording') : tx('trips.showOnlyThisRecording') }}</v-btn>
               <v-btn size="small" color="primary" :to="{ path: '/analysis', query: { run: t.run_id } }" :prepend-icon="icons.analysis" data-test="trip-analysis">{{ tx('common.analysis') }}</v-btn>
               <v-btn size="small" :to="{ path: '/export', query: { run: t.run_id } }" :prepend-icon="icons.export" data-test="trip-export">CSV</v-btn>
             </div>

@@ -36,7 +36,7 @@ describe('export estimate', () => {
     expect(a.level).toBe('over')
     expect(a.summary).toContain('1,000,000')
     expect(a.hints.join()).toContain('項目')
-    expect(a.hints.join()).toContain('すべて')
+    expect(a.hints.join()).toContain('ZIP')
   })
 
   it('warns on large exports, stays quiet on small ones', () => {
@@ -63,6 +63,14 @@ describe('export estimate', () => {
     expect(a.level).toBe('large')
     expect(a.summary).toContain('ZIP')
     expect(a.hints).toEqual([])
+  })
+
+  it('has no row limit for one recording or a period as a ZIP', () => {
+    const a = exportAdvice(est(1_200_000, true), { target: 'run', selectedParams: 0, zip: true })
+    expect(a.level).toBe('large')
+    expect(a.summary).toContain('ZIP')
+    expect(estimateUrl('/api/vehicles/v1/export.zip?data=real&run_id=r1&parameter_ids=P8'))
+      .toBe('/api/vehicles/v1/export/estimate?data=real&run_id=r1&parameter_ids=P8')
   })
 
   it('warns when a single CSV is too long for a spreadsheet', () => {

@@ -19,6 +19,7 @@ const qRun = String(route.query.run ?? '')
 // Everything unless the page was opened for a run or a day.
 const target = ref<ExportTarget>(qRun ? 'run' : route.query.from ? 'range' : 'all')
 const format = ref<ExportFormat>('long')
+const compress = ref(true) // one run or a period: ZIP unless the user wants the plain CSV
 const romraider = computed(() => format.value === 'romraider')
 const runId = ref(UUID_RE.test(qRun) ? qRun : '')
 const today = localDate(Date.now(), store.displayTz)
@@ -98,6 +99,7 @@ const url = computed(() => {
   // Latitude/longitude are added only with the explicit checkbox.
   const ids = selected.value.length && includePosition.value ? [...selected.value, ...POSITION_IDS] : selected.value
   return api.exportUrl(store.vehicleId, {
+    zip: compress.value,
     data: REAL,
     ...(target.value === 'run' ? { run_id: runId.value } : { from_date: from.value, to_date: to.value }),
     parameter_ids: ids, include_position: includePosition.value, include_markers: includeMarkers.value,
@@ -128,11 +130,11 @@ watch(url, (u) => {
 }, { immediate: true })
 onBeforeUnmount(() => { clearTimeout(estimateTimer); estimateAbort?.abort() })
 const advice = computed(() => estimate.value
-  ? exportAdvice(estimate.value, { target: target.value, selectedParams: selected.value.length, format: format.value }) : null)
+  ? exportAdvice(estimate.value, { target: target.value, selectedParams: selected.value.length, format: format.value, zip: compress.value }) : null)
 // An over-limit request would only return an error, so the link is not offered.
 const downloadUrl = computed(() => (advice.value?.level === 'over' ? null : url.value))
 const downloadLabel = computed(() => (target.value === 'all' ? tx('export.downloadAllZip')
-  : romraider.value ? tx('export.downloadZip') : tx('export.downloadCsv')))
+  : romraider.value || compress.value ? tx('export.downloadZip') : tx('export.downloadCsv')))
 const ADVICE_TYPE = { empty: 'info', ok: 'success', large: 'info', over: 'error', unknown: 'info' } as const
 
 const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_at_utc', 'captured_at_local(TZ)', 'received_at_utc',
@@ -180,6 +182,10 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
               <div v-if="romraider" class="text-caption text-medium-emphasis mt-1" data-test="export-romraider-note">
                 {{ tx('export.csvInTheSameLayout') }}
               </div>
+              <template v-else-if="target !== 'all'">
+                <v-checkbox v-model="compress" :label="tx('export.compressAsZip')" density="compact" hide-details data-test="export-compress" />
+                <div v-if="compress" class="text-caption text-medium-emphasis">{{ tx('export.zipHoldsOneCsvPer') }}</div>
+              </template>
             </div>
 
             <div v-if="!romraider">
@@ -215,7 +221,7 @@ const COLUMNS = ['record_id', 'run_id', 'segment_id', 'record_kind', 'captured_a
               <v-btn v-if="downloadUrl" :href="downloadUrl" download color="primary" variant="flat" size="large" :prepend-icon="icons.export" data-test="export-download">{{ downloadLabel }}</v-btn>
               <v-btn v-else disabled size="large" :prepend-icon="icons.export" data-test="export-download-disabled">{{ downloadLabel }}</v-btn>
               <div v-if="problem" class="text-caption text-error mt-1" data-test="export-problem">{{ problem }}</div>
-              <div v-if="!romraider && target !== 'all' && maxRows !== undefined" class="text-caption text-medium-emphasis mt-2">
+              <div v-if="!romraider && target !== 'all' && !compress && maxRows !== undefined" class="text-caption text-medium-emphasis mt-2">
                 {{ tx('export.oneCsvCanHoldUp', { max: fmtNum(maxRows, 0) }) }}
               </div>
             </div>
