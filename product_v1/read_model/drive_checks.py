@@ -108,6 +108,8 @@ RAW_SQL = """SELECT r.segment_id, r.captured_at, v.pids, v.numbers
 def check_run(db, vehicle_id, run_id, profiles: dict, synthetic: bool = False) -> dict:
     """``db``: a connection whose rows are dicts. Reads only."""
     pids = sorted(resolve(profiles))
+    # For this transaction only: compiling RAW_SQL (JIT) takes longer than it saves.
+    db.execute("SELECT set_config('jit', 'off', true)")
     cells = db.execute(CELLS_SQL, {"run": run_id, "synth": synthetic, "pids": pids}).fetchall()
 
     def read(steps):
@@ -319,10 +321,12 @@ def evaluate(profiles: dict, cells: list, read_raw) -> dict:
             records.append((at, segment, values))
     judged = {p for p, role in role_of.items() if role not in CONTEXT}
     in_step: dict = {}
-    for at, segment, values in records:
-        start = _step(at)
+    key = own = None
+    for at, segment, values in records:                # in time order: look the step up only when it changes
+        if (now := (segment, _step(at))) != key:
+            key, own = now, in_step.setdefault(now, {})
         for p in judged & values.keys():
-            in_step.setdefault((segment, start, p), []).append((at, at, values[p], values[p], 1))
+            own.setdefault(p, []).append((at, at, values[p], values[p], 1))
 
     read = set(steps)
     items: dict = {}
@@ -333,7 +337,7 @@ def evaluate(profiles: dict, cells: list, read_raw) -> dict:
         for x in own:
             key = (x["segment_id"], x["bucket_start"])
             if key in read:
-                out += in_step.get((*key, x["parameter_id"]), [])
+                out += in_step.get(key, {}).get(x["parameter_id"], [])
             elif not _wrong(x, _possible(role, x["unit"])):
                 out.append((x["first_at"], x["last_at"], x["lo"], x["hi"], x["n"]))
         out.sort(key=lambda i: i[0])

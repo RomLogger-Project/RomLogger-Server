@@ -8,7 +8,7 @@ import pytest
 
 from product_v1 import read_model as rm, store
 from product_v1.principal import Principal
-from product_v1.read_model import MockReadModel, drive_checks as dc, fixtures as f
+from product_v1.read_model import MockReadModel, drive_checks as dc, fixtures as f, pg
 from product_v1.read_model.analysis import floor_bucket
 from test_product_v1_read_model import client, code, make_device, obs, post, reader, register  # noqa: F401
 
@@ -271,6 +271,17 @@ def test_a_record_is_one_row(stored, monkeypatch):
     assert times == sorted(set(times)) and set(times) <= {t for t, _ in rows}
     at0, _, values = fetched[0]
     assert values and values.items() <= dict(rows)[at0].items()
+
+
+def test_no_time_is_spent_on_compiling_the_query(stored):
+    """JIT took 0.4 s of the 1.4 s the query needed on the production server."""
+    dev, run, _ = stored
+    show = "SELECT current_setting('jit') AS jit"
+    with pg._read() as db:
+        dc.check_run(db, dev["vehicle"], run, pg._profiles(db, dev["vehicle"]))
+        assert db.execute(show).fetchone()["jit"] == "off"
+        db.execute("COMMIT")
+        assert db.execute(show).fetchone()["jit"] == "on"      # only for this transaction
 
 
 def test_scope(stored, client):  # noqa: F811
