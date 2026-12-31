@@ -13,12 +13,16 @@ from .catalog import parameter_catalog, profiles
 
 # -------------------------------------------------------------------- calendar
 
-_CAL_AGENT_RUNS = """SELECT DISTINCT r.run_id FROM v1_records r WHERE r.vehicle_id=%(v)s
-      AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
-      AND r.kind='gap' AND r.source_kind='agent'"""
+# The gap/event records of the range, read once.
+_CAL_MARKS = """marks AS MATERIALIZED (
+        SELECT r.captured_at, r.run_id, r.kind, r.source_kind FROM v1_records r
+        WHERE r.vehicle_id=%(v)s AND r.kind IN ('gap','event')
+          AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s)"""
+_CAL_AGENT_RUNS = "SELECT DISTINCT run_id FROM marks WHERE kind='gap' AND source_kind='agent'"
 
-# A segment within one local day is counted from its summary. Records are read only for a
-# segment that crosses midnight or an end of the range.
+# A segment within one local day is counted from its summary. Records are counted only for a
+# segment that crosses midnight or an end of the range, from the index v1_records_run_time alone.
+# (All observations of a segment have the sensor kind of its profile, so it needs no check.)
 _CAL_ROWS = f"""segs AS MATERIALIZED (
         SELECT s.*, (s.first_at AT TIME ZONE %(tz)s)::date AS day,
                s.first_at >= %(lo)s AND s.last_at < %(hi)s
@@ -31,22 +35,20 @@ _CAL_ROWS = f"""segs AS MATERIALIZED (
         SELECT x.day, s.run_id, 'observation', s.source_kind, s.sensor_kind, x.n, NULL
         FROM segs s CROSS JOIN LATERAL (
           SELECT (r.captured_at AT TIME ZONE %(tz)s)::date AS day, count(*) AS n FROM v1_records r
-          WHERE r.vehicle_id=%(v)s AND r.segment_id=s.segment_id AND r.kind='observation'
-            AND r.source_kind=s.source_kind AND COALESCE(r.sensor_kind,'ecu')=s.sensor_kind
+          WHERE r.run_id=s.run_id AND r.vehicle_id=%(v)s AND r.segment_id=s.segment_id
+            AND r.kind='observation' AND r.source_kind=s.source_kind
             AND r.captured_at >= greatest(s.first_at, %(lo)s) AND r.captured_at <= s.last_at
             AND r.captured_at < %(hi)s
           GROUP BY 1) x WHERE NOT s.whole
         UNION ALL
         SELECT (r.captured_at AT TIME ZONE %(tz)s)::date, r.run_id, r.kind, r.source_kind, NULL, 1, {MARKER_CLASS}
-        FROM v1_records r LEFT JOIN arun ON arun.run_id = r.run_id
-        WHERE r.vehicle_id=%(v)s AND r.kind IN ('gap','event')
-          AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s)"""
+        FROM marks r LEFT JOIN arun ON arun.run_id = r.run_id)"""
 
 
 def calendar(conn, vid: UUID, tz: str, lo: datetime, hi: datetime) -> list[dict]:
     with read_scattered(conn):
         rows = conn.execute(
-            f"""WITH {_run_cls_ctes(_CAL_AGENT_RUNS)}, {_CAL_ROWS}
+            f"""WITH {_CAL_MARKS}, {_run_cls_ctes(_CAL_AGENT_RUNS)}, {_CAL_ROWS}
                SELECT day,
                       COALESCE(sum(n) FILTER (WHERE kind='observation' AND source_kind<>'synthetic'), 0)::bigint AS real_obs,
                       COALESCE(sum(n) FILTER (WHERE kind='observation' AND source_kind='synthetic'), 0)::bigint AS synth_obs,
