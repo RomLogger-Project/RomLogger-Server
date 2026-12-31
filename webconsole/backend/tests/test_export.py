@@ -54,6 +54,11 @@ def _uid(*p):
     return uuid.uuid5(uuid.UUID("0f7c3c55-2f0e-4d3a-9a39-5f2b8f0a1e11"), "/".join(map(str, p)))
 
 
+def _payload(values) -> str:
+    """As on the Server, an observation carries its own values."""
+    return json.dumps({"values": [{"parameter_id": p, "value": v} for p, v in values]})
+
+
 def _insert_edge(url: str, vid: str, did: uuid.UUID) -> dict:
     """Edge-case run(s) on vehicle A of the edge DB (owner connection, isolated DB)."""
     vid = uuid.UUID(vid)
@@ -77,18 +82,17 @@ def _insert_edge(url: str, vid: str, did: uuid.UUID) -> dict:
                 t = start + timedelta(seconds=i, microseconds=(0 if i % 2 else 123456 * i % 1000000))
                 rid = _uid("rec", name, i)
                 seq += 1
+                pid = EDGE_NAMES[i % len(EDGE_NAMES)][0]
+                # an undefined parameter id (no name/unit) and a formula-like id
+                values = [(pid, val), (UNDEF_PIDS[i % len(UNDEF_PIDS)], val)]
                 db.execute("""INSERT INTO v1_records(record_id, device_id, vehicle_id, run_id, segment_id, kind,
                               sequence, captured_at, source_kind, profile_revision_id, content_hash, payload,
                               ingest_seq, received_at, sensor_kind)
-                              VALUES (%s,%s,%s,%s,%s,'observation',%s,%s,'ecu',%s,%s,'{}',%s,%s,NULL)""",
+                              VALUES (%s,%s,%s,%s,%s,'observation',%s,%s,'ecu',%s,%s,%s,%s,%s,NULL)""",
                            (rid, did, vid, run, seg, i, t, prid, hashlib.sha256(str(rid).encode()).hexdigest(),
-                            seq, t + timedelta(milliseconds=500)))
-                pid = EDGE_NAMES[i % len(EDGE_NAMES)][0]
-                db.execute("INSERT INTO v1_values(record_id, parameter_id, value) VALUES (%s,%s,%s)",
-                           (rid, pid, val))
-                # an undefined parameter id (no name/unit) and a formula-like id
-                db.execute("INSERT INTO v1_values(record_id, parameter_id, value) VALUES (%s,%s,%s)",
-                           (rid, UNDEF_PIDS[i % len(UNDEF_PIDS)], val))
+                            _payload(values), seq, t + timedelta(milliseconds=500)))
+                for p, x in values:
+                    db.execute("INSERT INTO v1_values(record_id, parameter_id, value) VALUES (%s,%s,%s)", (rid, p, x))
             for j, ev in enumerate(EDGE_EVENTS):
                 rid = _uid("ev", name, j)
                 seq += 1
@@ -107,8 +111,9 @@ def _insert_edge(url: str, vid: str, did: uuid.UUID) -> dict:
         db.execute("""INSERT INTO v1_records(record_id, device_id, vehicle_id, run_id, segment_id, kind,
                       sequence, captured_at, source_kind, profile_revision_id, content_hash, payload,
                       ingest_seq, received_at, sensor_kind)
-                      VALUES (%s,%s,%s,%s,%s,'observation',999,%s,'ecu',%s,%s,'{}',%s,now() + interval '1 day',NULL)""",
-                   (late, did, vid, _uid("run", "edge"), _uid("seg", "edge"), t, prid, "f" * 64, seq))
+                      VALUES (%s,%s,%s,%s,%s,'observation',999,%s,'ecu',%s,%s,%s,%s,now() + interval '1 day',NULL)""",
+                   (late, did, vid, _uid("run", "edge"), _uid("seg", "edge"), t, prid, "f" * 64,
+                    _payload([("X1", 42.0)]), seq))
         db.execute("INSERT INTO v1_values(record_id, parameter_id, value) VALUES (%s,'X1',42.0)", (late,))
         db.execute("UPDATE v1_ingest_clock SET last_seq=%s WHERE vehicle_id=%s", (seq, vid))
         synthdb.summarize(db)
@@ -197,7 +202,8 @@ def reference_csv(web_url: str, vid: str, data: str, *, run_id=None, lo=None, hi
                 q._iso(r["received_at"]), r["data_class"],
                 r["source_kind"], r["sensor_kind"] or "", csv_safe(r["parameter_id"]),
                 csv_safe(name), csv_safe(unit),
-                "" if r["value"] is None else repr(float(r["value"])),
+                # + 0.0: the received record (jsonb) has no negative zero
+                "" if r["value"] is None else repr(float(r["value"]) + 0.0),
                 csv_safe(r["event_type"]), r["profile_revision_id"] or "",
                 "" if r["sequence"] is None else r["sequence"]])
     return buf.getvalue()
@@ -376,6 +382,12 @@ def test_timed_out_step_is_retried_with_fewer_records(edge, monkeypatch):
         raise DataError(504, "db_timeout", "x")
     monkeypatch.setattr(rx._Reader, "_read_step", never)
     assert "#EXPORT_INCOMPLETE" in _get(c, va, **RANGE).text
+
+
+def test_values_are_read_from_the_records():
+    """v1_values is spread over the disk: one hour took minutes when not in memory."""
+    for query in (qx.step_lines_query("real"), qx.step_wide_query("real")):
+        assert "v1_values" not in query
 
 
 def test_download_works_without_an_estimate(edge, monkeypatch):

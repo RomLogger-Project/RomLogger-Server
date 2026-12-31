@@ -1,7 +1,7 @@
 """Long-format CSV export: the row query (count / stream) and the CSV line built in SQL."""
 from __future__ import annotations
 
-from .common import MARKER_CLASS, _cls, _marker_keep, _run_cls_ctes
+from .common import MARKER_CLASS, RECORD_VALUES, _cls, _marker_keep, _run_cls_ctes
 
 
 # ---------------------------------------------------------------------- export
@@ -118,8 +118,7 @@ EXPORT_LINE_JOIN = """
 
 
 def step_lines_query(data: str) -> str:
-    """CSV lines (pre, value, post) of one step. ``OFFSET 0`` in the values lateral forces
-    an index lookup per record, whatever the planner estimates."""
+    """CSV lines (pre, value, post) of one step."""
     return f"""WITH r AS MATERIALIZED (
         SELECT r.record_id, r.run_id, r.segment_id, r.kind, r.captured_at, r.received_at,
           r.source_kind, r.sensor_kind, r.profile_revision_id, r.sequence, r.payload
@@ -131,8 +130,8 @@ def step_lines_query(data: str) -> str:
       FROM r
       LEFT JOIN unnest(%(ar_run)s::uuid[], %(ar_s)s::boolean[], %(ar_r)s::boolean[])
         AS arun(run_id, has_s, has_r) ON arun.run_id = r.run_id
-      LEFT JOIN LATERAL (SELECT v.parameter_id, v.value FROM v1_values v
-        WHERE r.kind='observation' AND v.record_id = r.record_id
+      LEFT JOIN LATERAL (SELECT v.parameter_id, v.value FROM {RECORD_VALUES}
+        WHERE r.kind='observation'
           AND (cardinality(%(pids)s::text[]) = 0 OR v.parameter_id = ANY(%(pids)s::text[]))
           AND (%(pos)s OR v.parameter_id <> ALL(%(posids)s::text[]))
         OFFSET 0) v ON true{EXPORT_LINE_JOIN}
@@ -146,7 +145,7 @@ def step_wide_query(data: str) -> str:
     """The ECU records of one step with their values as arrays (RomRaider format)."""
     return f"""WITH r AS MATERIALIZED (
         SELECT r.record_id, r.run_id, r.kind, r.captured_at, r.received_at,
-          r.source_kind, r.sensor_kind, r.profile_revision_id
+          r.source_kind, r.sensor_kind, r.profile_revision_id, r.payload
         FROM v1_records r
         WHERE r.vehicle_id=%(v)s AND r.captured_at < %(hi)s
           AND (r.captured_at, r.record_id) > (%(kt)s::timestamptz, %(kid)s::uuid)
@@ -154,8 +153,7 @@ def step_wide_query(data: str) -> str:
       SELECT r.captured_at, r.profile_revision_id, v.pids, v.vals
       FROM r CROSS JOIN LATERAL (
         SELECT array_agg(v.parameter_id) AS pids, array_agg(v.value) AS vals
-        FROM v1_values v WHERE v.record_id = r.record_id
-          AND v.parameter_id <> ALL(%(posids)s::text[]) OFFSET 0) v
+        FROM {RECORD_VALUES} WHERE v.parameter_id <> ALL(%(posids)s::text[]) OFFSET 0) v
       WHERE (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid) AND r.received_at <= %(cut)s
         AND r.kind='observation' AND COALESCE(r.sensor_kind,'ecu')='ecu' AND {_cls(data)}
         AND v.pids IS NOT NULL

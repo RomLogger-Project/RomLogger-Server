@@ -9,6 +9,7 @@ Conventions
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
@@ -32,6 +33,17 @@ def _cls(data: str) -> str:
 # most of it (tens of seconds when not in memory). The records of a drive lie next to each other.
 # Ingest writes both from the same list.
 RECORD_VALUES = "LATERAL jsonb_to_recordset(r.payload->'values') AS v(parameter_id text, value float8)"
+
+
+@contextmanager
+def read_scattered(conn):
+    """For a query whose rows lie on many separate pages (gap/event records, GNSS fixes): a plain
+    index scan waits for the pages one at a time (seconds when they are not in memory); a bitmap
+    scan asks for many at once (effective_io_concurrency, set by Database.read)."""
+    conn.execute("SELECT set_config('enable_indexscan', 'off', true)")
+    yield
+    # Not in a finally: after an error the transaction is over, and the setting with it.
+    conn.execute("SELECT set_config('enable_indexscan', 'on', true)")
 
 
 def _iso(t: datetime | None) -> str | None:

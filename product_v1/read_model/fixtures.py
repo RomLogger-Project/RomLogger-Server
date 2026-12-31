@@ -345,9 +345,9 @@ class MockReadModel:
         known = drive_checks.resolve(profiles)
 
         def read(steps):
-            return [{**r, "parameter_id": pid, "value": x} for r in rows
-                    if (r["segment_id"], a.floor_bucket(r["captured_at"])) in set(steps)
-                    for pid, x in r["values"].items() if pid in known]
+            wanted = set(steps)
+            return [(r["captured_at"], r["segment_id"], r["values"]) for r in rows
+                    if (r["segment_id"], a.floor_bucket(r["captured_at"])) in wanted]
         result = drive_checks.evaluate(profiles, [x for _, x in sorted(cells.items(), key=lambda kv: (
             kv[0][0], str(kv[0][1]), kv[0][2])) if x["parameter_id"] in known], read)
         return a.build_check({"run_id": rows[0]["run_id"], "first": rows[0]["captured_at"],
