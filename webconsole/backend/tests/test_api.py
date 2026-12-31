@@ -100,6 +100,15 @@ def test_run_markers_match_the_records(owner, va):
             assert {k: r[k] for k in want} == want
 
 
+def test_reads_do_not_use_jit(pg):
+    db = Database(make_settings(pg["web_url"]))
+    try:
+        with db.read() as conn:
+            assert conn.execute("SHOW jit").fetchone()["jit"] == "off"
+    finally:
+        db.close()
+
+
 def test_readers_leave_the_planner_setting_as_it_was(owner, va):
     lo, hi = datetime(2026, 12, 1, tzinfo=timezone.utc), datetime(2027, 1, 1, tzinfo=timezone.utc)
     with owner.transaction():

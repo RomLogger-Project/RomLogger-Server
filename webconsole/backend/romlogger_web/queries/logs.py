@@ -200,7 +200,8 @@ def _runs_in(conn, vid: UUID, lo: datetime, hi: datetime) -> list:
              AND s.first_at < %(hi)s AND s.last_at >= %(lo)s
              AND (s.first_at >= %(lo)s OR s.last_at < %(hi)s OR EXISTS (
                SELECT 1 FROM v1_records r WHERE r.vehicle_id=%(v)s AND r.segment_id=s.segment_id
-                 AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s AND r.kind='observation'))""", args)}
+                 AND r.run_id=s.run_id AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
+                 AND r.kind='observation'))""", args)}
     with read_scattered(conn):
         ids |= {r["run_id"] for r in conn.execute(
             """SELECT DISTINCT r.run_id FROM v1_records r WHERE r.vehicle_id=%(v)s AND r.kind IN ('gap','event')
