@@ -1,7 +1,8 @@
 """API behaviour on the synthetic scenario (tools/synthdb.py)."""
 import csv
 import io
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
 
 import psycopg
 import pytest
@@ -12,6 +13,7 @@ from romlogger_web.app import create_app
 from romlogger_web.db import Database
 from romlogger_web.queries import logs
 from romlogger_web.queries.logs import calendar
+from romlogger_web.queries.trips import gnss_points
 
 
 def runs_of(client, va, **params):
@@ -96,6 +98,17 @@ def test_run_markers_match_the_records(owner, va):
                      AND captured_at BETWEEN o.lo - interval '1 day' AND o.hi + interval '1 day'""",
                 {"r": r["run_id"]}).fetchone()
             assert {k: r[k] for k in want} == want
+
+
+def test_readers_leave_the_planner_setting_as_it_was(owner, va):
+    lo, hi = datetime(2026, 12, 1, tzinfo=timezone.utc), datetime(2027, 1, 1, tzinfo=timezone.utc)
+    with owner.transaction():
+        cur = owner.cursor(row_factory=dict_row)
+        assert calendar(cur, va, "Asia/Tokyo", lo, hi)
+        items = logs.runs(cur, va, lo, hi, "all", "Asia/Tokyo", 200, 0)["items"]
+        assert items and logs.run_detail(cur, va, UUID(items[0]["run_id"]), "Asia/Tokyo")
+        assert logs.markers(cur, va, lo=lo, hi=hi) and gnss_points(cur, va, lo, hi, "real", None, 100000)
+        assert cur.execute("SHOW enable_indexscan").fetchone()["enable_indexscan"] == "on"
 
 
 def test_calendar_classes_tokyo(client, va):

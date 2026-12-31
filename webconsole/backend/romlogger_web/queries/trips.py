@@ -7,7 +7,7 @@ from uuid import UUID  # noqa: F401
 
 from ..config import Settings  # noqa: F401
 from .common import (MARKER_CLASS, POSITION_IDS, REAL, RECORD_VALUES, SYNTH, UNKNOWN, _cls, _iso,  # noqa: F401
-                     _marker_keep, _ms, _run_cls_ctes)
+                     _marker_keep, _ms, _run_cls_ctes, read_scattered)
 
 
 # ----------------------------------------------------------------------- trips
@@ -94,17 +94,17 @@ def build_track(points: list[dict], s: Settings) -> dict:
 
 def gnss_points(conn, vid: UUID, lo: datetime, hi: datetime, data: str, run_id: UUID | None,
                 limit: int) -> list[dict]:
-    rows = conn.execute(
-        f"""SELECT r.record_id, r.run_id, r.segment_id, r.captured_at AS t,
-              max(v.value) FILTER (WHERE v.parameter_id='gnss.latitude') AS lat,
-              max(v.value) FILTER (WHERE v.parameter_id='gnss.longitude') AS lon,
-              max(v.value) FILTER (WHERE v.parameter_id='gnss.speed') AS speed,
-              max(v.value) FILTER (WHERE v.parameter_id='gnss.horizontal_accuracy') AS acc
-            FROM v1_records r LEFT JOIN {RECORD_VALUES}
-              ON v.parameter_id IN ('gnss.latitude','gnss.longitude','gnss.speed','gnss.horizontal_accuracy')
-            WHERE r.vehicle_id=%(v)s AND r.kind='observation' AND r.sensor_kind='gnss' AND {_cls(data)}
-              AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
-              AND (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid)
-            GROUP BY r.record_id ORDER BY r.run_id, r.captured_at, r.record_id LIMIT %(lim)s""",
-        {"v": vid, "lo": lo, "hi": hi, "run": run_id, "lim": limit + 1}).fetchall()
-    return rows
+    with read_scattered(conn):
+        return conn.execute(
+            f"""SELECT r.record_id, r.run_id, r.segment_id, r.captured_at AS t,
+                  max(v.value) FILTER (WHERE v.parameter_id='gnss.latitude') AS lat,
+                  max(v.value) FILTER (WHERE v.parameter_id='gnss.longitude') AS lon,
+                  max(v.value) FILTER (WHERE v.parameter_id='gnss.speed') AS speed,
+                  max(v.value) FILTER (WHERE v.parameter_id='gnss.horizontal_accuracy') AS acc
+                FROM v1_records r LEFT JOIN {RECORD_VALUES}
+                  ON v.parameter_id IN ('gnss.latitude','gnss.longitude','gnss.speed','gnss.horizontal_accuracy')
+                WHERE r.vehicle_id=%(v)s AND r.kind='observation' AND r.sensor_kind='gnss' AND {_cls(data)}
+                  AND r.captured_at >= %(lo)s AND r.captured_at < %(hi)s
+                  AND (%(run)s::uuid IS NULL OR r.run_id=%(run)s::uuid)
+                GROUP BY r.record_id ORDER BY r.run_id, r.captured_at, r.record_id LIMIT %(lim)s""",
+            {"v": vid, "lo": lo, "hi": hi, "run": run_id, "lim": limit + 1}).fetchall()
